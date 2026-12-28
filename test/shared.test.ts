@@ -4,6 +4,7 @@ import * as chat from '../src/shared/chat.ts'
 import { errorMessage } from '../src/shared/errors.ts'
 import * as native from '../src/shared/native.ts'
 import { SseParser } from '../src/shared/sse.ts'
+import { fullTime, sentAt, shortTime } from '../src/shared/time.ts'
 import { serverCandidates } from '../src/shared/url.ts'
 
 const msg = (id: string, parentId: string | null, role: string, content = id, extra = {}): chat.Message =>
@@ -230,4 +231,20 @@ test("the web page's choice on whether tools ask first is followed", () => {
   assert.equal(native.approvalMode({ tool_approval_mode: 'full' }, settings('ask')), 'full', "the chat's own choice wins")
   assert.equal(native.approvalMode({ tool_approval_mode: 'ask' }, settings('full')), 'ask')
   assert.equal(native.approvalMode({}, settings('something new')), 'ask')
+})
+
+test('when a message was sent', () => {
+  const at = (...parts: [number, number, number, number?, number?]): Date => new Date(...parts)
+  const now = at(2026, 11, 28, 10, 5)
+  assert.equal(shortTime(at(2026, 11, 28, 0, 0), now), '12:00 AM')
+  assert.equal(shortTime(at(2026, 11, 28, 9, 7), now), '9:07 AM')
+  assert.equal(shortTime(at(2026, 11, 27, 23, 59), now), 'Yesterday 11:59 PM')
+  assert.equal(shortTime(at(2026, 11, 27, 0, 0), now), 'Yesterday 12:00 AM')
+  assert.equal(shortTime(at(2026, 11, 26, 23, 59), now), 'Dec 26, 11:59 PM')
+  assert.equal(shortTime(at(2025, 11, 27, 15, 42), now), 'Dec 27, 2025, 3:42 PM')
+  assert.equal(shortTime(at(2025, 11, 31, 15, 42), at(2026, 0, 1, 1, 0)), 'Yesterday 3:42 PM', 'across a new year')
+  assert.equal(fullTime(at(2026, 11, 24, 15, 42)), 'Thursday, December 24, 2026 at 3:42 PM')
+  assert.equal(sentAt(1798000000)!.getTime(), 1798000000000)
+  assert.equal(sentAt(1798000000000)!.getTime(), 1798000000000, 'milliseconds')
+  for (const missing of [undefined, null, 0, NaN, '', Infinity]) assert.equal(sentAt(missing), null)
 })

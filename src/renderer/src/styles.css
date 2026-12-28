@@ -228,6 +228,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .tools { display: flex; align-items: center; opacity: 0; transition: opacity .12s; user-select: none; margin-left: -6px; min-height: 28px; }
 .question .tools { margin: -2px -4px 0 0; }
 .message:hover .tools, .message:focus-within .tools, .tools.always { opacity: 1; }
+.sent-at { color: var(--soft); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; margin: 0 6px; opacity: 0; transition: opacity .12s; }
+.message:hover .sent-at { opacity: 1; }
 .versions { display: inline-flex; align-items: center; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
 .failure { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 10px 14px; margin: 6px 0; overflow-wrap: anywhere; }
 .tool { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: .92em; padding: 4px 0 8px; }

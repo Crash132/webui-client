@@ -1,8 +1,9 @@
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { blocksOf, citations, isImage, plainText, type Attachment, type Block, type Message } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
 import { pendingQuestion } from '../../../shared/native'
+import { fullTime, sentAt, shortTime } from '../../../shared/time'
 import { answer, imageData, modelNameOf, send, showVersion, useStore, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
 import { QuestionCard } from './QuestionCard'
@@ -48,6 +49,7 @@ function Question({ chatKey, message, versions, busy, last }: Props) {
         </div>
       ) : message.content && <div className="bubble">{message.content}</div>}
       {!editing && <div className="tools">
+        <SentAt timestamp={message.timestamp} />
         <Versions chatKey={chatKey} id={message.id} versions={versions} busy={busy} />
         <CopyButton text={message.content} />
         <button className="icon small" aria-label="Edit message" title="Edit" disabled={busy} onClick={() => { setText(message.content); setEditing(true) }}><Pencil size={15} /></button>
@@ -96,6 +98,7 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
         <Versions chatKey={chatKey} id={message.id} versions={versions} busy={busy} />
         <CopyButton text={plainText(message)} />
         <button className="icon small" aria-label="Try again" title="Try again" disabled={busy || !message.parentId} onClick={() => answer(chatKey, message.parentId!)}><RefreshCw size={15} /></button>
+        <SentAt timestamp={message.timestamp} />
       </div>}
       {source && <Dialog title={source.name} onClose={() => setShownSource(null)} className="source">
         {source.url && <button className="link" onClick={() => window.app.openExternal(source.url!)}>{source.url} <ExternalLink size={13} /></button>}
@@ -155,6 +158,21 @@ function Versions({ chatKey, id, versions, busy }: { chatKey: string; id: string
       <button className="icon small" aria-label="Next version" disabled={busy || at >= versions.length - 1} onClick={() => showVersion(chatKey, versions[at + 1]!)}><ChevronRight size={15} /></button>
     </span>
   )
+}
+
+/** Shown while the pointer is over the message. Its place in the row is always kept, so nothing moves. */
+function SentAt({ timestamp }: { timestamp: unknown }) {
+  const ref = useRef<HTMLTimeElement>(null)
+  const date = sentAt(timestamp)
+  const [, setLabel] = useState('')
+  // "Today" may have become "Yesterday" since this was drawn.
+  useEffect(() => {
+    const message = ref.current?.closest('.message')
+    const refresh = (): void => setLabel(shortTime(sentAt(timestamp)!))
+    message?.addEventListener('pointerenter', refresh)
+    return () => message?.removeEventListener('pointerenter', refresh)
+  }, [timestamp])
+  return date && <time ref={ref} className="sent-at" dateTime={date.toISOString()} title={fullTime(date)}>{shortTime(date)}</time>
 }
 
 function CopyButton({ text }: { text: string }) {

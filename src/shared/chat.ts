@@ -27,6 +27,7 @@ export interface Message {
   childrenIds: string[]
   role: 'user' | 'assistant' | string
   content: string
+  /** Unix seconds. */
   timestamp: number
   files?: Attachment[]
   models?: string[]
