@@ -277,8 +277,8 @@ function forget(id: string): void {
 export function startNewChat(temporary = false): void {
   const model = currentChat(state).model
   const chat = newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary)
-  // Finished chats are cheap to load again; ones still being answered have to stay.
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError))
+  // Finished chats are cheap to load again; ones still being answered or saved have to stay.
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || saving.has(c.key)))
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
 }
 
@@ -295,7 +295,7 @@ export async function openChat(id: string): Promise<void> {
   const existing = keyOf(id)
   const item = [...state.pinned, ...state.chats].find((c) => c.id === id)
   const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: item?.title ?? 'Chat', loading: true }
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError))
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key)))
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   await reloadChat(chat.key)
 }
@@ -335,6 +335,7 @@ const saving = new Map<string, Promise<void>>()
 function save(key: string): Promise<void> {
   const run = (saving.get(key) ?? Promise.resolve()).then(() => saveNow(key))
   saving.set(key, run)
+  void run.finally(() => { if (saving.get(key) === run) saving.delete(key) })
   return run
 }
 
