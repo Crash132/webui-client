@@ -1,8 +1,8 @@
-/** A window with a caret in it: a chat box that lives on the desktop. */
+/** The app icon: a round speech bubble with a dot in it. Keep it the same as build/icon.svg. */
 export const Logo = ({ size }: { size: number }) => (
   <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-    <path d="M10 5h28a7 7 0 0 1 7 7v18a7 7 0 0 1-7 7H23l-9 7.2c-.8.6-2 .1-2-1V37h-2a7 7 0 0 1-7-7V12a7 7 0 0 1 7-7Z" fill="var(--logo, #0f6b63)" />
-    <path d="m14.5 15.5 6 5.5-6 5.5" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M25.5 27h8" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" />
+    <rect width="48" height="48" rx="11" fill="#12201f" />
+    <path d="M12.95 29.60A13.2 13.2 0 1 1 19.66 35.64L11.75 37.67Z" fill="none" stroke="#6fe0cf" strokeWidth="4.6" strokeLinejoin="round" />
+    <circle cx="24.6" cy="23.4" r="4.3" fill="#fff" />
   </svg>
 )

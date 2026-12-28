@@ -9,9 +9,9 @@ GitHub builds the app files on Windows after each change. Open the latest finish
 [Windows build](https://github.com/Crash132/webui-client/actions/workflows/windows.yml), download one
 of these under **Artifacts**, and unzip it:
 
-- `WebUI-Client-Setup-1.0.0.exe` installs the app for your Windows account, with a Start menu entry
+- `WebUI-Client-Setup-1.0.1.exe` installs the app for your Windows account, with a Start menu entry
   and an uninstaller.
-- `WebUI-Client-Portable-1.0.0.exe` runs without installing. It starts more slowly because it unpacks
+- `WebUI-Client-Portable-1.0.1.exe` runs without installing. It starts more slowly because it unpacks
   itself each time.
 
 The files are not code-signed, so Windows SmartScreen may warn you the first time. Choose

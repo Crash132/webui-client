@@ -1,7 +1,7 @@
 {
   "name": "webui-client",
   "productName": "WebUI Client",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A Windows desktop client for Open WebUI servers",
   "author": "WebUI Client",
   "license": "MIT",
