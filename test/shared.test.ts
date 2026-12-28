@@ -248,3 +248,16 @@ test('when a message was sent', () => {
   assert.equal(sentAt(1798000000000)!.getTime(), 1798000000000, 'milliseconds')
   for (const missing of [undefined, null, 0, NaN, '', Infinity]) assert.equal(sentAt(missing), null)
 })
+
+test('who decides when to search the web', () => {
+  const config = (version: string, features = {}): any => ({ version, features: { enable_web_search: true, ...features } })
+  const legacy = { params: { function_calling: 'legacy' } }
+  assert.equal(native.searchMode(config('0.14.3'), {}), 'auto')
+  assert.equal(native.searchMode(config('0.14.0'), { params: { function_calling: 'native' }, meta: { capabilities: { web_search: true } } }), 'auto')
+  assert.equal(native.searchMode(config('0.13.9'), {}), 'ask', 'an older server searches for every message')
+  assert.equal(native.searchMode(config('0.14.3'), legacy), 'ask', 'and so does a newer one for a model set to legacy')
+  assert.equal(native.searchMode(config('0.14.3', { enable_web_search_confirmation: true }), {}), 'ask', 'nothing is looked up without consent')
+  assert.equal(native.searchMode(config('0.14.3'), { meta: { capabilities: { web_search: false } } }), 'off', "the model's own setting")
+  assert.equal(native.searchMode(config('0.14.3', { enable_web_search: false }), {}), 'off')
+  assert.equal(native.searchMode(undefined, undefined), 'off')
+})

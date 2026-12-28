@@ -66,6 +66,11 @@ times in one reply, and the reply carries on if you switch chats or close the ap
 your approval or has a question for you, the app shows it in the chat. Whether tools have to ask is
 set on the Open WebUI web page, and the app follows that setting.
 
+If web search is set up on the server, the model decides for itself when to look something up. The app
+shows a **Search web** button instead where a search would otherwise run for every message, which is
+on servers older than 0.14 and for models set to legacy tool calling, and where the server is set to
+ask before searching. A model whose Web Search setting is off never searches.
+
 - On servers older than 0.14, tools run once, before the model starts to answer. Upgrade the server
   to get the rest.
 - With an API key, replies arrive in larger steps, tools can't ask you to confirm something while

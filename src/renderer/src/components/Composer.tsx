@@ -2,7 +2,7 @@ import { ArrowUp, FileText, Globe, LoaderCircle, Paperclip, Square, X } from 'lu
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { readImage, uploadDocument } from '../lib/files'
-import { canSearchWeb, currentChat, getState, send, setWebSearch, stop, toast, useStore } from '../lib/store'
+import { currentChat, getState, send, setWebSearch, stop, toast, useStore, webSearchFor } from '../lib/store'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
 
@@ -17,7 +17,8 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
   const usable = useStore((s) => s.models.some((m) => m.id === currentChat(s).model))
   const modelName = useStore((s) => s.models.find((m) => m.id === currentChat(s).model)?.name)
-  const searchable = useStore(canSearchWeb)
+  // Where the model can decide for itself when to search, there is nothing to switch on.
+  const asksToSearch = useStore((s) => webSearchFor(currentChat(s), s) === 'ask')
   const webSearch = useStore((s) => s.webSearch)
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -105,7 +106,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
       <div className="composer-bar">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
         <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
-        {searchable && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Let the model search the web"><Globe size={16} /> Search web</button>}
+        {asksToSearch && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Search the web for each message"><Globe size={16} /> Search web</button>}
         <span className="grow" />
         {streaming
           ? <button className="send" aria-label="Stop" title="Stop (Esc)" disabled={stopping} onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>

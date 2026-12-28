@@ -173,6 +173,23 @@ export const draftMessage = (message: Message, draft: Draft): Message => ({
 
 // ---------------------------------------------------------------- questions
 
+/** What a server says about how a model is set up. */
+export interface ModelInfo {
+  meta?: { capabilities?: Record<string, boolean> | null } | null
+  params?: { function_calling?: string } | null
+}
+
+/**
+ * How web search works for a model. With native tool calling it is one more tool, so it can always be on offer
+ * ("auto") and the model decides. Otherwise the server searches before every single message, and with some
+ * settings the user has to agree first, so there it takes a button ("ask").
+ */
+export function searchMode(config: { version?: string; features: Record<string, unknown> } | undefined, model: ModelInfo | undefined): 'off' | 'ask' | 'auto' {
+  if (!config?.features.enable_web_search || model?.meta?.capabilities?.web_search === false) return 'off'
+  const native = runsReplies(config.version) && model?.params?.function_calling !== 'legacy'
+  return native && !config.features.enable_web_search_confirmation ? 'auto' : 'ask'
+}
+
 /**
  * Whether tools may run without asking, as chosen in the web page for this chat or, failing that, for all chats.
  * The server takes a missing choice as a yes, so one we can't make out has to become "ask".

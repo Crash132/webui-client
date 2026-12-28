@@ -12,6 +12,7 @@ export interface Model {
   description: string
   /** Tools an administrator attached to this model. */
   tools: string[]
+  info?: native.ModelInfo
 }
 
 export interface ChatItem {
@@ -154,10 +155,11 @@ export async function updateSettings(patch: Partial<Settings>): Promise<string |
   return error
 }
 
-export function canSearchWeb(s: State): boolean {
+/** Whether a chat can search the web: only if the user asks for it, whenever the model sees fit, or not at all. */
+export function webSearchFor(chat: OpenChat, s: State): ReturnType<typeof native.searchMode> {
   const user = s.app?.user
-  return !!s.app?.server?.config.features.enable_web_search && !withoutTools(currentChat(s), s) &&
-    (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
+  const allowed = !withoutTools(chat, s) && (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
+  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info) : 'off'
 }
 
 /** Whether the server runs the whole reply itself, tools and saving included. */
@@ -178,7 +180,8 @@ export async function loadModels(): Promise<void> {
         id: m.id,
         name: m.name || m.id,
         description: m.info?.meta?.description ?? '',
-        tools: m.info?.meta?.toolIds ?? []
+        tools: m.info?.meta?.toolIds ?? [],
+        info: m.info
       }))
     set({ models, modelsError: null })
     const chat = currentChat(state)
@@ -480,6 +483,7 @@ async function request(key: string, reply: Message, history: History, live: bool
   const settings = state.app!.settings
   const now = new Date()
   const files = tree.documents(messages)
+  const search = webSearchFor(chat, state)
   const tools = withoutTools(chat, state) ? [] : state.models.find((m) => m.id === chat.model)?.tools ?? []
   const approval = live ? native.approvalMode(chat.params, await userSettings()) : undefined
   return {
@@ -493,7 +497,7 @@ async function request(key: string, reply: Message, history: History, live: bool
       ...(runsReplies() ? {} : { function_calling: 'legacy' }),
       ...(approval ? { tool_approval_mode: approval } : {})
     },
-    features: { web_search: state.webSearch && canSearchWeb(state) },
+    features: { web_search: search === 'auto' || (search === 'ask' && state.webSearch) },
     ...(tools.length ? { tool_ids: tools } : {}),
     ...(files.length ? { files } : {}),
     // Fills in the placeholders admins can use in a model's system prompt.
