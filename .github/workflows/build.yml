@@ -132,11 +132,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # A test build goes by the latest release, so its number can be compared with the Windows app's.
       - name: Use the release's version
-        if: github.event_name == 'release'
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+        run: |
+          TAG=${TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
       - run: npm test
       - run: npm run build
 
