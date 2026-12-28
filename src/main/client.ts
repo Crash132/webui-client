@@ -50,6 +50,9 @@ export class Client {
   readonly live = new LiveConnection((url, init) => this.ses.fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }), () => this.freshToken())
 
   private ses: Session
+  /** For requests that must not be repeated; see `once`. */
+  private single: Session
+  private singles = 0
   private failedCertificates = new Map<string, CertificateProblem>()
   private refreshing: Promise<void> | null = null
   private challenge = ''
@@ -58,6 +61,7 @@ export class Client {
 
   constructor(private store: Store) {
     this.ses = this.createSession()
+    this.single = this.createSession()
   }
 
   private createSession(): Session {
@@ -94,6 +98,7 @@ export class Client {
     this.failedCertificates.delete(host)
     // Chromium remembers its verdict on a certificate for as long as the session lives.
     this.ses = this.createSession()
+    this.single = this.createSession()
   }
 
   // ---------------------------------------------------------------- requests
@@ -102,7 +107,23 @@ export class Client {
     if (!base) throw new HttpError(0, 'Not connected to a server.')
     const target = new URL(base + path)
     if (target.origin !== new URL(base).origin) throw new HttpError(0, 'Refused a request outside the server.')
-    return this.ses.fetch(target.href, { ...init, credentials: 'omit', cache: 'no-store' })
+    init = { ...init, credentials: 'omit', cache: 'no-store' }
+    const once = init.method === 'POST' && (path === '/api/chat/completions' || path === '/api/v1/chats/new')
+    return once ? this.once(target.href, init) : this.ses.fetch(target.href, init)
+  }
+
+  /**
+   * When a connection it has used before breaks, Chromium quietly sends the request again, up to several times.
+   * That would start several replies or chats. It never does so on a new connection, so these get one each.
+   */
+  private async once(url: string, init: RequestInit): Promise<Response> {
+    const { single } = this
+    if (!this.singles++) await single.closeAllConnections()
+    try {
+      return await single.fetch(url, init)
+    } finally {
+      this.singles--
+    }
   }
 
   private async json<T>(response: Response): Promise<T> {

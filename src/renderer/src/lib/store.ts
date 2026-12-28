@@ -93,6 +93,8 @@ export const currentChat = (s: State): OpenChat => s.open[s.current]!
 
 class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
+  /** The connection or a proxy gave up, so the server may have done what was asked all the same. */
+  get unsure(): boolean { return [0, 408, 502, 503, 504].includes(this.status) || this.status >= 520 }
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -381,7 +383,9 @@ async function saveNow(key: string): Promise<void> {
   let chat = state.open[key]
   if (!chat || chat.temporary) return
   try {
-    if (chat.id) {
+    if (runsReplies()) {
+      await saveNew(key)
+    } else if (chat.id) {
       const saved = await api<any>('GET', `/api/v1/chats/${chat.id}`)
       chat = state.open[key]!
       const merged = tree.mergeHistories(saved?.chat?.history, chat.history)
@@ -397,6 +401,28 @@ async function saveNow(key: string): Promise<void> {
     setChat(key, { saveError: message(e) })
   }
 }
+/**
+ * Newer servers save replies themselves, so this is only for messages they never got. Whatever they do have is
+ * left alone: it may still be changing, and our copy of it may be old.
+ */
+async function saveNew(key: string): Promise<void> {
+  const saved = await findSaved(key)
+  const chat = state.open[key]!
+  if (!saved) {
+    const { id } = await api<{ id: string }>('POST', '/api/v1/chats/new', { chat: { ...payload(chat, chat.history), title: chat.title } })
+    return setChat(key, { id })
+  }
+  const theirs: History | undefined = saved.chat?.history
+  const messages = Object.fromEntries(Object.entries(chat.history.messages)
+    .filter(([id]) => !theirs?.messages?.[id] && id !== chat.streaming?.messageId))
+  setChat(key, { id: saved.id, history: tree.mergeHistories(theirs, chat.history) })
+  if (Object.keys(messages).length) {
+    const currentId = chat.streaming ? chat.history.messages[chat.streaming.messageId]!.parentId : chat.history.currentId
+    await api('POST', `/api/v1/chats/${saved.id}`, { chat: { history: { messages, currentId } } })
+  }
+  resumeRun(key, saved)
+}
+
 export const retrySave = (key: string): Promise<void> => save(key)
 
 function payload(chat: OpenChat, history: History): object {
@@ -619,27 +645,55 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
     })
     if (!temporary && !started?.chat_id) throw new Error("The server didn't start a reply.")
     if (!runs.has(messageId)) return
-    run.started = true
-    if (!temporary) {
-      setChat(key, { id: started.chat_id! })
-      void refreshChats()
-    }
-    if (streamingOf(messageId)?.stopping) void stopRun(messageId)
-    void check(messageId)
+    begun(messageId, started?.chat_id)
   } catch (e) {
+    const arrived = e instanceof RequestError && e.unsure ? await arrivedAnyway(messageId).catch(() => null) : null
     if (!runs.has(messageId)) return
-    // The request may have arrived even though its answer didn't.
-    const { id } = state.open[key]!
-    if (e instanceof RequestError && e.status === 0 && !temporary && id) {
-      const saved = await api<any>('GET', `/api/v1/chats/${id}`).catch(() => null)
-      if (!runs.has(messageId)) return
-      if (saved?.chat?.history?.messages?.[messageId]) {
-        run.started = true
-        return check(messageId)
-      }
-    }
-    fail(messageId, message(e))
+    if (arrived) begun(messageId, arrived)
+    else fail(messageId, message(e))
   }
+}
+
+/** The server has taken on the reply. */
+function begun(messageId: string, chatId?: string): void {
+  const run = runs.get(messageId)!
+  run.started = true
+  if (!run.temporary) {
+    setChat(run.key, { id: chatId! })
+    void refreshChats()
+  }
+  if (streamingOf(messageId)?.stopping) void stopRun(messageId)
+  void check(messageId)
+}
+
+/** The chat a reply is in, if the server got the request for it even though its answer never reached us. */
+async function arrivedAnyway(messageId: string): Promise<string | null> {
+  for (const delay of [0, 1000]) {
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    const run = runs.get(messageId)
+    if (!run) return null
+    if (run.temporary) {
+      const { run_ids } = await api<{ run_ids: string[] }>(
+        'POST', `/api/v1/chats/${run.temporary}/runs/resume`, { session_id: state.app!.liveId })
+      if (run_ids.length) return run.temporary
+    } else {
+      const saved = await findSaved(run.key, messageId)
+      if (saved?.chat.history.messages[messageId]) return saved.id
+    }
+  }
+  return null
+}
+
+/** The server's copy of a chat. Where we never learned its ID, it is known by the messages in it. */
+async function findSaved(key: string, messageId?: string): Promise<any> {
+  const { id, history } = state.open[key]!
+  if (id) return api('GET', `/api/v1/chats/${id}`)
+  const ours = messageId ? [messageId] : Object.keys(history.messages)
+  for (const item of (await api<ChatItem[]>('GET', '/api/v1/chats/?page=1&include_folders=true')).slice(0, 8)) {
+    const saved = await api<any>('GET', `/api/v1/chats/${item.id}`)
+    if (ours.some((message) => saved.chat?.history?.messages?.[message])) return saved
+  }
+  return null
 }
 
 /** The server can only add to messages it has, so any that failed to save go first. */
