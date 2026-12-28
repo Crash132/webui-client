@@ -13,5 +13,20 @@ nsis:
   artifactName: WebUI-Client-Setup-${version}.${ext}
 portable:
   artifactName: WebUI-Client-Portable-${version}.${ext}
+# scripts/dist.cjs adds how the app is signed.
+mac:
+  category: public.app-category.productivity
+  icon: build/icon-mac.png
+  target: [dmg, zip]
+  artifactName: WebUI-Client-Mac-${version}-${arch}.${ext}
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extraResources:
+    - { from: build/menubarTemplate.png, to: menubarTemplate.png }
+    - { from: build/menubarTemplate@2x.png, to: menubarTemplate@2x.png }
+  extendInfo:
+    NSLocalNetworkUsageDescription: WebUI Client needs this to reach an Open WebUI server on your own network.
+# The app updates from the zip, so the dmg isn't listed in latest-mac.yml. That also lets it be stapled last.
+dmg: { writeUpdateInfo: false }
 # Where the installed app looks for updates.
 publish: { provider: github, owner: Crash132, repo: webui-client }

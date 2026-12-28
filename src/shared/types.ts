@@ -17,16 +17,19 @@ export interface Settings {
 }
 
 export type UpdateStatus =
-  /** Not a Windows build, so there is nothing to update. */
+  /** Not an installed app, so there is nothing to update. */
   | { state: 'unsupported' }
   | { state: 'idle'; checked?: boolean }
   | { state: 'checking' }
   | { state: 'downloading'; version: string; percent: number }
   /** Downloaded; installs on restart. */
   | { state: 'ready'; version: string }
-  /** A newer version exists, but the portable app can't replace itself. */
+  /** A newer version exists, but the portable app and Mac test builds can't replace themselves. */
   | { state: 'available'; version: string }
   | { state: 'error' }
+
+/** What the menus and the menu bar icon can ask the window to do. */
+export type Command = 'new-chat' | 'focus-composer' | 'settings' | 'search' | 'toggle-sidebar'
 
 export const DOWNLOAD_PAGE = 'https://github.com/Crash132/webui-client/releases/latest'
 
@@ -143,5 +146,5 @@ export interface AppBridge {
   onChat(handler: (event: ChatEvent) => void): () => void
   onLive(handler: (live: Live) => void): () => void
   onSignedOut(handler: (message: string) => void): () => void
-  onCommand(handler: (command: 'new-chat' | 'focus-composer' | 'settings') => void): () => void
+  onCommand(handler: (command: Command) => void): () => void
 }

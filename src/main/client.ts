@@ -9,6 +9,7 @@ import { SseParser } from '../shared/sse'
 import { serverCandidates } from '../shared/url'
 import type { CertificateProblem, ConnectResult, Credentials, Server, ServerConfig, SignInResult, User } from '../shared/types'
 import { LiveConnection } from './live'
+import { isMac } from './build'
 import type { Auth, Store } from './store'
 
 export class HttpError extends Error {
@@ -27,7 +28,8 @@ const NETWORK_ERRORS: Record<string, string> = {
   ERR_NAME_NOT_RESOLVED: "That address couldn't be found. Check the spelling, or your VPN if the server needs one.",
   ERR_CONNECTION_REFUSED: 'Nothing is answering at that address. Is the server running, and is the port right?',
   ERR_CONNECTION_TIMED_OUT: "The server didn't respond in time.",
-  ERR_ADDRESS_UNREACHABLE: "That address can't be reached from this network.",
+  ERR_ADDRESS_UNREACHABLE: "That address can't be reached from this network." + (isMac
+    ? ' If the server is on your own network, check that WebUI Client is turned on in System Settings → Privacy & Security → Local Network.' : ''),
   ERR_INTERNET_DISCONNECTED: "You're offline.",
   ERR_SSL_PROTOCOL_ERROR: "The server doesn't speak HTTPS on that port. Try http:// instead."
 }
@@ -325,6 +327,7 @@ export class Client {
   async resume(): Promise<void> {
     if (!this.store.serverUrl) return
     const result = await this.connect(this.store.serverUrl)
+    if (this.store.signInLost) this.problem = "This copy of the app can't read the sign-in saved by the one it replaced, so you need to sign in again. Your settings are still here."
     if (result.status === 'error') this.problem = result.message
     if (result.status === 'certificate') this.problem = "The server's certificate isn't trusted, or has changed. Connect again to check it."
   }

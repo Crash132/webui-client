@@ -119,13 +119,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 /* --------------------------------------------------------------- workspace */
 .workspace { height: 100%; display: grid; grid-template-columns: 268px minmax(0, 1fr); }
 .workspace.no-sidebar { grid-template-columns: minmax(0, 1fr); }
+/* Clear of the window buttons, which are on this side on a Mac. Elsewhere titlebar-area-x is 0. */
+.workspace.no-sidebar .top { padding-left: calc(10px + env(titlebar-area-x, 0px)); }
 .workspace > main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .scrim { display: none; }
 .top { height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding-left: 10px;
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px); }
 
 .sidebar { background: var(--side); display: flex; flex-direction: column; min-height: 0; font-size: 14px; }
-.sidebar-top { height: 44px; display: flex; align-items: center; padding: 0 9px; flex: none; }
+.sidebar-top { height: 44px; display: flex; align-items: center; padding: 0 9px 0 calc(9px + env(titlebar-area-x, 0px)); flex: none; }
 .new-chat { display: flex; align-items: center; gap: 10px; margin: 2px 8px 6px; padding: 8px 10px; border-radius: 8px; font-weight: 500; }
 .new-chat:hover { background: var(--hover); }
 .search { margin: 0 8px 8px; position: relative; display: flex; align-items: center; color: var(--soft); }

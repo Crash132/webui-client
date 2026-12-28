@@ -1,14 +1,15 @@
 import { DOWNLOAD_PAGE, type UpdateStatus } from '../../../shared/types'
+import { isMac } from '../lib/platform'
 import { useStore } from '../lib/store'
 
 export function updateHint(status: UpdateStatus): string {
   switch (status.state) {
-    case 'unsupported': return 'Only the Windows app updates itself.'
+    case 'unsupported': return 'Only the installed app updates itself.'
     case 'idle': return status.checked ? 'This is the latest version.' : ''
     case 'checking': return 'Checking for a new version…'
     case 'downloading': return `Downloading version ${status.version}: ${status.percent}%`
     case 'ready': return `Version ${status.version} is ready to install.`
-    case 'available': return `Version ${status.version} is out. The portable app has to be replaced by hand.`
+    case 'available': return `Version ${status.version} is out. ${isMac ? 'This test build' : 'The portable app'} has to be replaced by hand.`
     case 'error': return "Couldn't get the update. Check your internet connection and try again."
   }
 }

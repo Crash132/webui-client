@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   archiveChat, deleteChat, exportChat, loadMoreChats, openChat, refreshChats, renameChat, searchChats, startNewChat, togglePin, useStore, type ChatItem
 } from '../lib/store'
+import { hasShortcutKey, shortcut } from '../lib/platform'
 import { UpdateBanner } from './Updates'
 import { Confirm, Popup } from './ui'
 
@@ -44,10 +45,12 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); searchBox.current?.focus() }
+      if (hasShortcutKey(e) && e.key === 'k') { e.preventDefault(); focus() }
     }
+    const focus = (): void => searchBox.current?.focus()
     addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
+    addEventListener('search:focus', focus)
+    return () => { removeEventListener('keydown', onKey); removeEventListener('search:focus', focus) }
   }, [])
 
   const groups = useMemo(() => {
@@ -58,9 +61,9 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   return (
     <nav className="sidebar" aria-label="Chats">
       <div className="sidebar-top drag">
-        <button className="icon" aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)" onClick={onHide}><PanelLeft size={18} /></button>
+        <button className="icon" aria-label="Hide sidebar" title={`Hide sidebar (${shortcut('B')})`} onClick={onHide}><PanelLeft size={18} /></button>
       </div>
-      <button className="new-chat" onClick={() => startNewChat()} title="New chat (Ctrl+N)"><SquarePen size={17} /> New chat</button>
+      <button className="new-chat" onClick={() => startNewChat()} title={`New chat (${shortcut('N')})`}><SquarePen size={17} /> New chat</button>
       <div className="search">
         <Search size={15} />
         <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"
@@ -80,7 +83,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
         </>}
       </div>
       <UpdateBanner />
-      <button className="account" onClick={onSettings} title="Settings (Ctrl+,)">
+      <button className="account" onClick={onSettings} title={`Settings (${shortcut(',')})`}>
         <span className="avatar">{(user?.name || '?').slice(0, 1).toUpperCase()}</span>
         <span className="who"><b>{user?.name}</b><small>{serverName}</small></span>
         <Settings size={17} />

@@ -3,3 +3,13 @@ out/
 dist/
 *.log
 dist-next/
+dist-test/
+# Signing keys and certificates never belong in here.
+*.p12
+*.pfx
+*.p8
+*.key
+*.pem
+*.cer
+*.csr
+*.certSigningRequest

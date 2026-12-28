@@ -7,16 +7,22 @@ import { setTimeout as wait } from 'node:timers/promises'
 /** Calls `check` until it returns something, and fails after `seconds`. */
 export async function until(what, seconds, check) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) {
-    const value = await check()
+    // An app that hangs never answers.
+    const value = await Promise.race([check(), wait(end - Date.now())])
     if (value) return value
   }
   throw new Error(`Gave up after ${seconds} seconds waiting for ${what}`)
 }
 
-/** Starts a built app with its own empty profile, and waits until its first screen shows. */
-export async function launch(exe, extraArgs = []) {
+export const newProfile = () => mkdtempSync(join(tmpdir(), 'webui-client-'))
+
+/**
+ * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
+ * unless it is given one from an earlier start.
+ */
+export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address' } = {}) {
   const port = 9222
-  const env = { ...process.env, WEBUI_CLIENT_PROFILE: mkdtempSync(join(tmpdir(), 'webui-client-')) }
+  const env = { ...process.env, WEBUI_CLIENT_PROFILE: profile }
   const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio: 'ignore', detached: true })
   app.on('error', (error) => { console.error(error); process.exit(1) })
 
@@ -41,7 +47,7 @@ export async function launch(exe, extraArgs = []) {
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value
 
-  await until('the first screen', 30, async () => (await evaluate('document.body.innerText'))?.includes('Server address'))
+  await until(`the screen with "${shows}"`, 30, async () => (await evaluate('document.body.innerText'))?.includes(shows))
   return {
     evaluate,
     async screenshot(file) {
@@ -53,6 +59,7 @@ export async function launch(exe, extraArgs = []) {
       await wait(2000)
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
       else app.kill()
+      await until('the app to close', 20, () => app.exitCode !== null || app.signalCode !== null)
     }
   }
 }

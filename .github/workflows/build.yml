@@ -1,0 +1,312 @@
+# Builds the app for Windows and Mac and checks that both start, update and (on Windows) uninstall.
+# Publishing a release on GitHub also runs this: the version comes from the release's tag, and the
+# files are attached to the release once every check has passed.
+#
+# The Mac app is only signed and released once the secrets in docs/mac-signing.md are there. Until then
+# its builds can be downloaded from this workflow's runs, and releases are Windows only.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  # Decides whether this run signs the Mac app. Only releases, and runs started by hand from the main branch,
+  # get to use the environment that holds the secrets. Pull requests and other branches never do.
+  signing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && 'apple-signing' || '' }}
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          TRUSTED: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+          # Only whether each one is there, not what it is.
+          HAVE: >-
+            MAC_CERTIFICATE_P12_BASE64=${{ secrets.MAC_CERTIFICATE_P12_BASE64 != '' }}
+            MAC_CERTIFICATE_PASSWORD=${{ secrets.MAC_CERTIFICATE_PASSWORD != '' }}
+            APPLE_API_KEY_P8=${{ secrets.APPLE_API_KEY_P8 != '' }}
+            APPLE_API_KEY_ID=${{ secrets.APPLE_API_KEY_ID != '' }}
+            APPLE_API_ISSUER_ID=${{ secrets.APPLE_API_ISSUER_ID != '' }}
+        run: |
+          missing=$(tr ' ' '\n' <<< "$HAVE" | sed -n 's/=false$//p' | xargs)
+          if [ "$TRUSTED" != true ]; then
+            echo 'This run never signs the Mac app.'; ready=false
+          elif [ -z "$missing" ]; then
+            echo 'The Mac app will be signed and notarized.'; ready=true
+          elif [ "$(wc -w <<< "$missing")" = 5 ]; then
+            echo '::notice::Mac signing is not set up yet, so the Mac app is only a test build. See docs/mac-signing.md.'; ready=false
+          else
+            echo "::error::Mac signing is only partly set up. Missing secrets: $missing. See docs/mac-signing.md."; exit 1
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Use the release's version
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Build a newer version for the update test
+        run: node scripts/dist.cjs --next 99.0.0
+
+      - name: Install, start, update and uninstall
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory shots | Out-Null
+          $setup = (Get-Item dist/WebUI-Client-Setup-*.exe).FullName
+          $p = Start-Process $setup '/S', '/currentuser' -Wait -PassThru
+          if ($p.ExitCode) { throw "The installer failed with code $($p.ExitCode)" }
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'WebUI Client.exe' | Select-Object -First 1
+          if (!$app) { throw 'The app was not installed' }
+          Get-Content "$($app.DirectoryName)/resources/app-update.yml"
+          node scripts/smoke-test.mjs $app.FullName shots/installed.png
+          if ($LASTEXITCODE) { throw 'The installed app did not start' }
+          node scripts/update-test.mjs $app.FullName dist-next 99.0.0
+          if ($LASTEXITCODE) { throw 'The app did not update itself' }
+          node scripts/smoke-test.mjs $app.FullName shots/updated.png
+          if ($LASTEXITCODE) { throw 'The updated app did not start' }
+          Start-Process "$($app.DirectoryName)/Uninstall WebUI Client.exe" '/S', '/currentuser' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $app.FullName); $i++) { Start-Sleep 1 }
+          if (Test-Path $app.FullName) { throw 'The uninstaller left the app behind' }
+
+      - name: Start the portable version
+        shell: pwsh
+        run: |
+          node scripts/smoke-test.mjs (Get-Item dist/WebUI-Client-Portable-*.exe).FullName shots/portable.png
+          if ($LASTEXITCODE) { throw 'The portable app did not start' }
+
+      - uses: actions/upload-artifact@v7
+        with: { name: WebUI-Client-Setup, path: dist/WebUI-Client-Setup-*.exe, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: WebUI-Client-Portable, path: dist/WebUI-Client-Portable-*.exe, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-info-windows
+          path: |
+            dist/latest.yml
+            dist/*.blockmap
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots-windows, path: shots/, if-no-files-found: ignore }
+
+  mac:
+    needs: signing
+    # A release without signing has no use for the Mac app, so it doesn't wait for a Mac.
+    if: github.event_name != 'release' || needs.signing.outputs.ready == 'true'
+    runs-on: macos-latest # Apple Silicon
+    timeout-minutes: 60
+    environment: ${{ needs.signing.outputs.ready == 'true' && 'apple-signing' || '' }}
+    env:
+      SIGNED: ${{ needs.signing.outputs.ready }}
+      APP: /Applications/WebUI Client.app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Use the release's version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+      - run: npm test
+      - run: npm run build
+
+      - name: Build without a certificate
+        run: node scripts/dist.cjs --signing adhoc --out dist-test
+
+      # Without the real certificate, the update test uses one that only this machine trusts. Those builds are
+      # never uploaded.
+      - name: Build with a throwaway certificate
+        if: env.SIGNED != 'true'
+        run: |
+          scripts/throwaway-certificate.sh
+          CSC_KEY_PASSWORD=$(cat "$RUNNER_TEMP/throwaway.password")
+          export CSC_KEY_PASSWORD CSC_LINK="$RUNNER_TEMP/throwaway.p12"
+          node scripts/dist.cjs --signing throwaway
+          node scripts/dist.cjs --signing throwaway --next 99.0.0
+
+      # The only step that gets the credentials.
+      - name: Build, sign, notarize and staple
+        if: env.SIGNED == 'true'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY")
+          unset APPLE_API_KEY_P8
+          node scripts/dist.cjs --signing developer-id
+          node scripts/dist.cjs --signing developer-id --next 99.0.0
+
+      - name: Check the signature
+        run: |
+          app='dist/mac-arm64/WebUI Client.app'
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 "$app" 2>&1 | tee signature.txt
+          grep -q 'flags=.*runtime' signature.txt || { echo '::error::The hardened runtime is off'; exit 1; }
+          if [ "$SIGNED" = true ]; then
+            grep -q '^Authority=Developer ID Application: ' signature.txt
+            xcrun stapler validate "$app"
+            xcrun stapler validate dist/*.dmg
+            spctl --assess --type execute --verbose=2 "$app"
+            spctl --assess --type open --context context:primary-signature --verbose=2 dist/*.dmg
+          fi
+
+      - name: Install and start the test build, then replace it with the signed one
+        run: |
+          mkdir -p shots
+          disk=$(mktemp -d)
+          hdiutil attach dist-test/*.dmg -nobrowse -readonly -mountpoint "$disk"
+          ls -la "$disk"
+          # Opened from the disk image, the app offers to move itself.
+          open "$disk/WebUI Client.app"
+          osascript scripts/mac-move.applescript
+          for ((i = 0; i < 30; i++)); do pgrep -f "^$APP/Contents/MacOS/" && break; sleep 1; done
+          sleep 2
+          pkill -f "^$APP/Contents/MacOS/"
+          sleep 2
+          rm -rf "$HOME/Library/Application Support/WebUI Client"
+          hdiutil detach "$disk"
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/WebUI Client"
+          node scripts/smoke-test.mjs "$APP/Contents/MacOS/WebUI Client" shots/test-build.png
+          node scripts/mac-test.mjs "$APP" shots 'dist/mac-arm64/WebUI Client.app'
+
+      - name: Install, start and update the signed app
+        run: |
+          if [ "$SIGNED" != true ]; then
+            # See update-test.mjs. The key has to be made anew, in a keychain with a known password.
+            security delete-generic-password -s 'WebUI Client Safe Storage' > /dev/null
+            export TEST_KEYCHAIN="$RUNNER_TEMP/test.keychain-db"
+            security create-keychain -p test "$TEST_KEYCHAIN"
+            security set-keychain-settings "$TEST_KEYCHAIN"
+            security unlock-keychain -p test "$TEST_KEYCHAIN"
+            security list-keychains -d user -s "$TEST_KEYCHAIN" login.keychain-db
+            security default-keychain -d user -s "$TEST_KEYCHAIN"
+          fi
+          rm -rf "$APP"
+          disk=$(mktemp -d)
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$disk"
+          ditto "$disk/WebUI Client.app" "$APP"
+          hdiutil detach "$disk"
+          exe="$APP/Contents/MacOS/WebUI Client"
+          cat "$APP/Contents/Resources/app-update.yml"
+          node scripts/smoke-test.mjs "$exe" shots/installed.png
+          node scripts/update-test.mjs "$exe" dist-next 99.0.0
+          codesign --verify --deep --strict "$APP"
+          node scripts/smoke-test.mjs "$exe" shots/updated.png
+
+      - if: failure()
+        run: screencapture -x shots/failure.png
+
+      - uses: actions/upload-artifact@v7
+        if: env.SIGNED != 'true'
+        with:
+          name: WebUI-Client-Mac-test-build
+          path: |
+            dist-test/*.dmg
+            dist-test/*.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.SIGNED == 'true'
+        with:
+          name: WebUI-Client-Mac
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.zip.blockmap
+            dist/latest-mac.yml
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots-mac, path: shots/, if-no-files-found: ignore }
+
+  # Fills in the title and description if they were left blank. Doesn't wait for the build, or hold it up.
+  notes:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Write what was left blank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # Read first: if that fails, this stops here instead of taking them for blank.
+          title=$(gh release view "$TAG" --json name --jq .name)
+          body=$(gh release view "$TAG" --json body --jq .body)
+          if [ -z "${title//[[:space:]]/}" ]; then gh release edit "$TAG" --title "$TAG"; fi
+          if [ -z "${body//[[:space:]]/}" ]; then
+            scripts/release-notes.sh "$TAG" > notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi
+
+  attach:
+    # Once the Mac app is signed, nothing is published until both platforms have passed.
+    if: >-
+      !cancelled() && github.event_name == 'release' && needs.signing.result == 'success' && needs.windows.result == 'success'
+      && (needs.mac.result == 'success' || needs.signing.outputs.ready == 'false')
+    needs: [signing, windows, mac] # `mac` is skipped while signing isn't set up.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: WebUI-Client-Setup, path: files }
+      - uses: actions/download-artifact@v8
+        with: { name: WebUI-Client-Portable, path: files }
+      - uses: actions/download-artifact@v8
+        with: { name: update-info-windows, path: files }
+      # Never the test build: that has another name, and is no use to anyone else.
+      - uses: actions/download-artifact@v8
+        if: needs.signing.outputs.ready == 'true'
+        with: { name: WebUI-Client-Mac, path: files }
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        # Installed apps update once latest.yml (or latest-mac.yml) is there, so those go last.
+        run: |
+          mkdir info && mv files/latest*.yml info/
+          ls -l files info
+          gh release upload "$TAG" files/* --clobber
+          gh release upload "$TAG" info/* --clobber

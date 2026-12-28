@@ -1,10 +1,12 @@
 import {
-  app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, Tray,
+  app, autoUpdater as squirrel, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, Tray,
   type MenuItemConstructorOptions
 } from 'electron'
+import { accessSync, constants } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AppState, Credentials, Reply, Settings } from '../shared/types'
+import { DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Reply, type Settings } from '../shared/types'
+import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
 import { Store } from './store'
 import { Updates } from './updates'
@@ -14,6 +16,8 @@ const profile = process.env.WEBUI_CLIENT_PROFILE
 if (profile) app.setPath('userData', profile)
 
 const HIDDEN_FLAG = '--hidden'
+/** The height of the strip at the top of the window that holds the window buttons. */
+const TITLE_BAR = 44
 const resources = app.isPackaged ? process.resourcesPath : join(import.meta.dirname, '../../build')
 
 let window: BrowserWindow | null = null
@@ -36,14 +40,26 @@ function show(): void {
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
+  if (isMac) app.focus({ steal: true }) // Otherwise a hidden app stays behind the one in use.
 }
 
-function command(name: 'new-chat' | 'focus-composer' | 'settings'): void {
+/** Puts the window away while the app keeps running. */
+function hide(): void {
+  // A full-screen window has its own space on a Mac, which would be left behind empty.
+  if (isMac && window?.isFullScreen()) {
+    window.once('leave-full-screen', () => window?.hide())
+    window.setFullScreen(false)
+  } else {
+    window?.hide()
+  }
+}
+
+function command(name: Command): void {
   show()
   window?.webContents.send('command', name)
 }
 
-function createWindow(): void {
+function createWindow(hidden = false): void {
   const saved = store.bounds
   const visible = saved?.x !== undefined && saved.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) =>
     saved.x! < a.x + a.width - 80 && saved.x! + saved.width > a.x + 80 && saved.y! >= a.y - 10 && saved.y! < a.y + a.height - 40)
@@ -58,7 +74,8 @@ function createWindow(): void {
     icon: join(resources, 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191a' : '#fbfcfb',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { ...titleBarColors(), height: 44 },
+    titleBarOverlay: { ...(isMac ? {} : titleBarColors()), height: TITLE_BAR },
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 15 } } : {}),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true
@@ -66,13 +83,13 @@ function createWindow(): void {
   })
   if (saved?.maximized) window.maximize()
 
-  window.once('ready-to-show', () => { if (!process.argv.includes(HIDDEN_FLAG)) window?.show() })
+  window.once('ready-to-show', () => { if (!hidden) window?.show() })
   window.on('close', (event) => {
     if (!window) return
     store.bounds = { ...window.getNormalBounds(), maximized: window.isMaximized() }
-    if (store.settings.closeToTray && !quitting) {
+    if ((isMac || store.settings.closeToTray) && !quitting) {
       event.preventDefault()
-      window.hide()
+      hide()
     }
   })
   window.on('closed', () => { window = null })
@@ -111,8 +128,50 @@ function createWindow(): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
-/** The menu bar is hidden; this is what makes the keyboard shortcuts work. */
+function createMacMenu(): void {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: app.getName(),
+      submenu: [
+        { role: 'about' },
+        { label: 'Check for Updates…', click: () => { command('settings'); void updates.check() } },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'Cmd+,', click: () => command('settings') },
+        { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+        { type: 'separator' }, { role: 'quit' }
+      ]
+    },
+    {
+      label: 'File',
+      submenu: [
+        { label: 'New Chat', accelerator: 'Cmd+N', click: () => command('new-chat') },
+        { label: 'Search Chats', accelerator: 'Cmd+K', click: () => command('search') },
+        { type: 'separator' }, { role: 'close' }
+      ]
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Show or Hide Sidebar', accelerator: 'Cmd+B', click: () => command('toggle-sidebar') },
+        { type: 'separator' }, ...viewItems
+      ]
+    },
+    { role: 'windowMenu' },
+    { role: 'help', submenu: [{ label: 'WebUI Client on GitHub', click: () => openExternal(DOWNLOAD_PAGE.replace('/releases/latest', '')) }] }
+  ]))
+}
+
+const viewItems: MenuItemConstructorOptions[] = [
+  { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' },
+  { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'CmdOrCtrl+=', visible: false }, { role: 'zoomOut' },
+  { type: 'separator' }, { role: 'togglefullscreen' }
+]
+
+/** On Windows the menu bar is hidden; this is what makes the keyboard shortcuts work. */
 function createMenu(): void {
+  if (isMac) return createMacMenu()
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
       label: 'File',
@@ -124,15 +183,48 @@ function createMenu(): void {
       ]
     },
     { role: 'editMenu' },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' },
-        { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'CmdOrCtrl+=', visible: false }, { role: 'zoomOut' },
-        { type: 'separator' }, { role: 'togglefullscreen' }
-      ]
-    }
+    { label: 'View', submenu: viewItems }
   ]))
+}
+
+/** The Mac menu bar takes a black and transparent picture and colours it to match the others. */
+function trayIcon(): Electron.NativeImage {
+  if (isMac) return nativeImage.createFromPath(join(resources, 'menubarTemplate.png'))
+  return nativeImage.createFromPath(join(resources, 'icon.png')).resize({ width: 16, height: 16, quality: 'best' })
+}
+
+/** Returns what to tell the user who `asked` for it, if macOS won't do it. */
+function setMacLoginItem(on: boolean, asked = false): string | undefined {
+  if (!isMac || !app.isPackaged) return undefined
+  const { status } = app.getLoginItemSettings()
+  // It can also be switched off in System Settings, and only the user may undo that.
+  if (on ? ['not-registered', 'not-found'].includes(status) : ['enabled', 'requires-approval'].includes(status)) {
+    app.setLoginItemSettings({ openAtLogin: on })
+  }
+  if (on && asked && app.getLoginItemSettings().status !== 'enabled') {
+    return 'To finish, turn on WebUI Client in System Settings → General → Login Items.'
+  }
+  return undefined
+}
+
+/** In the disk image or the Downloads folder macOS keeps the app read-only, so it couldn't be updated. */
+function movedToApplications(): boolean {
+  if (!isMac || !app.isPackaged || profile || app.isInApplicationsFolder()) return false
+  try {
+    accessSync(join(process.execPath, '../../../..'), constants.W_OK)
+    return false
+  } catch { /* read-only */ }
+  const answer = dialog.showMessageBoxSync({
+    message: 'Move WebUI Client to the Applications folder?',
+    detail: "It can't update itself from where it is now.",
+    buttons: ['Move to Applications', 'Not Now'], defaultId: 0, cancelId: 1
+  })
+  try {
+    return answer === 0 && app.moveToApplicationsFolder()
+  } catch (e) {
+    dialog.showErrorBox("WebUI Client couldn't be moved", `Drag it to the Applications folder in Finder instead.\n\n${describe(e)}`)
+    return false
+  }
 }
 
 function applySettings(settings: Settings): string | undefined {
@@ -142,7 +234,7 @@ function applySettings(settings: Settings): string | undefined {
     app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: settings.closeToTray ? [HIDDEN_FLAG] : [] })
   }
   if (settings.closeToTray && !tray) {
-    tray = new Tray(nativeImage.createFromPath(join(resources, 'icon.png')).resize({ width: 16, height: 16, quality: 'best' }))
+    tray = new Tray(trayIcon())
     tray.setToolTip(app.getName())
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open', click: show },
@@ -150,7 +242,7 @@ function applySettings(settings: Settings): string | undefined {
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() }
     ]))
-    tray.on('click', show)
+    if (!isMac) tray.on('click', show) // On a Mac a click opens the menu.
   } else if (!settings.closeToTray && tray) {
     tray.destroy()
     tray = null
@@ -159,7 +251,7 @@ function applySettings(settings: Settings): string | undefined {
   if (settings.hotkey) {
     try {
       const registered = globalShortcut.register(settings.hotkey, () => {
-        if (window?.isFocused()) window.minimize()
+        if (window?.isFocused()) isMac ? app.hide() : window.minimize()
         else command('focus-composer')
       })
       if (!registered) return `Another app is already using ${settings.hotkey}.`
@@ -210,9 +302,10 @@ function registerIpc(resumed: Promise<void>): void {
   ipcMain.on('live-answer', (_e, ack: number, value: unknown) => client.live.answer(ack, value))
   ipcMain.handle('set-settings', (_e, patch: Partial<Settings>) => {
     const settings = store.patchSettings(patch)
+    const loginError = setMacLoginItem(settings.openAtLogin, patch.openAtLogin)
     const error = applySettings(settings)
     if (error) return { settings: store.patchSettings({ hotkey: '' }), error }
-    return { settings }
+    return { settings, error: loginError }
   })
   ipcMain.handle('save-text', async (_e, name: string, text: string) => {
     if (!window) return false
@@ -229,7 +322,8 @@ function registerIpc(resumed: Promise<void>): void {
   ipcMain.on('open-external', (_e, url: string) => openExternal(url))
   ipcMain.on('notify', (_e, title: string, body: string) => {
     if (window?.isFocused() || !Notification.isSupported()) return
-    const notification = new Notification({ title, body, icon: join(resources, 'icon.png') })
+    // A Mac already shows the app's own icon, and would put this one next to it.
+    const notification = new Notification({ title, body, ...(isMac ? {} : { icon: join(resources, 'icon.png') }) })
     notification.on('click', show)
     notification.show()
   })
@@ -241,10 +335,23 @@ if (!app.requestSingleInstanceLock()) {
   app.setAppUserModelId('com.webuiclient.app')
   app.on('second-instance', show)
   app.on('before-quit', () => { quitting = true })
+  if (isMac) {
+    // Installing an update closes the windows before the app says that it is quitting.
+    squirrel.on('before-quit-for-update', () => { quitting = true })
+    // A click on the Dock icon, or opening the app again while it runs.
+    app.on('activate', () => {
+      if (window) return show()
+      if (!store) return // Still starting.
+      quitting = false
+      createWindow()
+    })
+  }
   app.on('will-quit', () => globalShortcut.unregisterAll())
-  app.on('window-all-closed', () => app.quit())
-  nativeTheme.on('updated', () => { if (process.platform !== 'darwin') window?.setTitleBarOverlay({ ...titleBarColors(), height: 44 }) })
+  // On a Mac that only happens while quitting or installing an update, which carry on by themselves.
+  app.on('window-all-closed', () => { if (!isMac) app.quit() })
+  nativeTheme.on('updated', () => { if (!isMac) window?.setTitleBarOverlay({ ...titleBarColors(), height: TITLE_BAR }) })
   void app.whenReady().then(() => {
+    if (movedToApplications()) return // It opens again from there.
     // Windows always has encryption; a bare Linux test machine doesn't.
     if (profile && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true)
     store = new Store()
@@ -254,8 +361,9 @@ if (!app.requestSingleInstanceLock()) {
     updates = new Updates()
     updates.onChange = (status) => window?.webContents.send('updates', status)
     applySettings(store.settings)
+    setMacLoginItem(store.settings.openAtLogin)
     createMenu()
     registerIpc(client.resume())
-    createWindow()
+    createWindow(isMac ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes(HIDDEN_FLAG))
   })
 }

@@ -5,6 +5,7 @@ import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
 import { SignIn } from './components/SignIn'
+import { hasShortcutKey, shortcut } from './lib/platform'
 import { catchUp, currentChat, startNewChat, useStore } from './lib/store'
 
 const NARROW = 760
@@ -28,11 +29,16 @@ function Workspace() {
   useEffect(() => window.app.onCommand((command) => {
     if (command === 'new-chat') startNewChat()
     if (command === 'settings') setSettings(true)
+    if (command === 'toggle-sidebar') setSidebar((on) => !on)
+    if (command === 'search') {
+      setSidebar(true)
+      setTimeout(() => dispatchEvent(new Event('search:focus'))) // Once the sidebar is there.
+    }
     if (command === 'focus-composer') dispatchEvent(new Event('composer:focus'))
   }), [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'b') { e.preventDefault(); setSidebar((on) => !on) }
+      if (hasShortcutKey(e) && e.key === 'b') { e.preventDefault(); setSidebar((on) => !on) }
     }
     addEventListener('keydown', onKey)
     addEventListener('focus', catchUp)
@@ -54,8 +60,8 @@ function Workspace() {
       <main>
         <header className="top drag">
           {!sidebar && <>
-            <button className="icon" aria-label="Show sidebar" title="Show sidebar (Ctrl+B)" onClick={() => setSidebar(true)}><PanelLeft size={18} /></button>
-            <button className="icon" aria-label="New chat" title="New chat (Ctrl+N)" onClick={() => startNewChat()}><SquarePen size={18} /></button>
+            <button className="icon" aria-label="Show sidebar" title={`Show sidebar (${shortcut('B')})`} onClick={() => setSidebar(true)}><PanelLeft size={18} /></button>
+            <button className="icon" aria-label="New chat" title={`New chat (${shortcut('N')})`} onClick={() => startNewChat()}><SquarePen size={18} /></button>
           </>}
           <ModelPicker />
           <span className="grow" />

@@ -1,10 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import type { Settings } from '../../../shared/types'
+import { isMac, systemName } from '../lib/platform'
 import { signOut, updateSettings, useStore } from '../lib/store'
 import { Dialog } from './ui'
 import { UpdateControl, updateHint } from './Updates'
 
-const KEYS: Record<string, string> = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' }
+// Option+Space types a non-breaking space on a Mac.
+const KEYS: Record<string, string> = { ' ': 'Space', '\u00a0': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' }
+
+const tray = isMac ? 'Show in the menu bar' : 'Keep running in the tray when closed'
+const login = isMac ? 'Open at login' : 'Open when I sign in to Windows'
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const app = useStore((s) => s.app)!
@@ -18,7 +23,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <section>
         <h3>Appearance</h3>
         <Row label="Theme">
-          <Choice value={settings.theme} options={{ system: 'Match Windows', light: 'Light', dark: 'Dark' }} onChange={(theme) => change({ theme })} />
+          <Choice value={settings.theme} options={{ system: `Match ${systemName}`, light: 'Light', dark: 'Dark' }} onChange={(theme) => change({ theme })} />
         </Row>
         <Row label="Text size">
           <Choice value={settings.textSize} options={{ small: 'Small', medium: 'Medium', large: 'Large' }} onChange={(textSize) => change({ textSize })} />
@@ -43,7 +48,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <output>{settings.temperature.toFixed(1)}</output>
           </>}
         </Row>
-        <Row label="Send with Enter" hint={settings.sendWithEnter ? 'Shift+Enter starts a new line.' : 'Ctrl+Enter sends.'}>
+        <Row label="Send with Enter" hint={settings.sendWithEnter ? 'Shift+Enter starts a new line.' : `${isMac ? '⌘' : 'Ctrl+'}Enter sends.`}>
           <Check checked={settings.sendWithEnter} onChange={(sendWithEnter) => change({ sendWithEnter })} label="Send with Enter" />
         </Row>
         <Row label="Notify me when a reply is ready" hint="Only when the window is in the background.">
@@ -51,12 +56,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </Row>
       </section>
       <section>
-        <h3>Windows</h3>
-        <Row label="Keep running in the tray when closed">
-          <Check checked={settings.closeToTray} onChange={(closeToTray) => change({ closeToTray })} label="Keep running in the tray when closed" />
+        <h3>{systemName}</h3>
+        <Row label={tray}>
+          <Check checked={settings.closeToTray} onChange={(closeToTray) => change({ closeToTray })} label={tray} />
         </Row>
-        <Row label="Open when I sign in to Windows">
-          <Check checked={settings.openAtLogin} onChange={(openAtLogin) => change({ openAtLogin })} label="Open when I sign in to Windows" />
+        <Row label={login} hint={isMac ? 'Starts without opening the window.' : undefined}>
+          <Check checked={settings.openAtLogin} onChange={(openAtLogin) => change({ openAtLogin })} label={login} />
         </Row>
         <Row label="Shortcut to show the window" hint="Works from any app while this one is running.">
           <Hotkey value={settings.hotkey} onChange={(hotkey) => change({ hotkey })} />
@@ -109,11 +114,11 @@ function Hotkey({ value, onChange }: { value: string; onChange: (value: string) 
         if (e.key === 'Escape') return setRecording(false)
         if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
         // Without a modifier it would swallow an ordinary key in every other app.
-        if (!e.ctrlKey && !e.altKey) return
+        if (!e.ctrlKey && !e.altKey && !(isMac && e.metaKey)) return
         const key = KEYS[e.key] ?? (e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key)
         setRecording(false)
-        onChange([e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+'))
-      }}>{recording ? 'Press keys with Ctrl or Alt' : value || 'Set shortcut'}</button>
+        onChange([e.ctrlKey && 'Ctrl', e.altKey && (isMac ? 'Option' : 'Alt'), e.shiftKey && 'Shift', isMac && e.metaKey && 'Cmd', key].filter(Boolean).join('+'))
+      }}>{recording ? `Press keys with ${isMac ? 'Cmd, Option or Ctrl' : 'Ctrl or Alt'}` : value || 'Set shortcut'}</button>
     {value && !recording && <button className="link" onClick={() => onChange('')}>Remove</button>}
   </>
 }

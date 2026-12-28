@@ -1,7 +1,9 @@
 import { app, safeStorage } from 'electron'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
+import { isMac, signedAs } from './build'
 
 /**
  * How we are signed in.
@@ -22,12 +24,16 @@ interface File {
   settings: Partial<Settings>
   trustedCertificates: Record<string, string>
   bounds?: Bounds
+  /** The Mac build that encrypted `auth`. */
+  signedAs?: string
 }
 
 export class Store {
   private path = join(app.getPath('userData'), 'config.json')
   private data: File = { serverUrl: '', auth: '', settings: {}, trustedCertificates: {} }
   private auth: Auth | null = null
+  /** There was a saved sign-in, but this Mac app can't read it. */
+  signInLost = false
 
   constructor() {
     try {
@@ -35,11 +41,30 @@ export class Store {
     } catch (e) {
       console.error('Could not read settings, starting fresh:', e)
     }
+    if (isMac && this.data.signedAs !== signedAs) this.changeSigner()
     try {
       if (this.data.auth) this.auth = JSON.parse(safeStorage.decryptString(Buffer.from(this.data.auth, 'base64')))
     } catch {
-      this.data.auth = '' // Encrypted for another Windows account; sign in again.
+      this.data.auth = '' // Encrypted for another account on this computer; sign in again.
+      this.signInLost = isMac
     }
+  }
+
+  /**
+   * The key that encrypts the sign-in is in the Keychain, which only gives it to the app that made it,
+   * going by its signature. To any other build, such as a release that replaces a test build, macOS
+   * would show a password prompt that is hard to make sense of. So drop the key and sign in again.
+   */
+  private changeSigner(): void {
+    if (this.data.auth) this.signInLost = true
+    this.data.auth = ''
+    if (this.data.signedAs !== undefined) {
+      try {
+        execFileSync('/usr/bin/security', ['delete-generic-password', '-s', `${app.getName()} Safe Storage`], { stdio: 'ignore', timeout: 10_000 })
+      } catch { /* it was already gone */ }
+    }
+    this.data.signedAs = signedAs
+    this.save()
   }
 
   private save(): void {
@@ -62,7 +87,8 @@ export class Store {
     this.save()
   }
 
-  get settings(): Settings { return { ...DEFAULT_SETTINGS, ...this.data.settings } }
+  // On a Mac, `closeToTray` is the menu bar icon, which is on to begin with.
+  get settings(): Settings { return { ...DEFAULT_SETTINGS, closeToTray: isMac, ...this.data.settings } }
   patchSettings(patch: Partial<Settings>): Settings {
     const known = Object.fromEntries(Object.entries(patch).filter(([key]) => key in DEFAULT_SETTINGS))
     this.data.settings = { ...this.data.settings, ...known }

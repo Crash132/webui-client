@@ -1,9 +1,11 @@
 # WebUI Client
 
-A Windows desktop app for [Open WebUI](https://github.com/open-webui/open-webui). It connects to an
+A Windows and Mac desktop app for [Open WebUI](https://github.com/open-webui/open-webui). It connects to an
 Open WebUI server you already have and uses the models there. It does not contain or run a server.
 
 ## Install
+
+### Windows
 
 Download one of these from the [latest release](https://github.com/Crash132/webui-client/releases/latest):
 
@@ -15,13 +17,37 @@ Download one of these from the [latest release](https://github.com/Crash132/webu
 The files are not code-signed, so Windows SmartScreen may warn you the first time. Choose
 **More info**, then **Run anyway**.
 
+### Mac
+
+The Mac app needs Apple Silicon (M1 or newer) and macOS 13 or newer. Download
+`WebUI-Client-Mac-….dmg` from the [latest release](https://github.com/Crash132/webui-client/releases/latest),
+open it, and drag WebUI Client to Applications.
+
+If the release has no Mac file, signing isn't set up yet (see
+[docs/mac-signing.md](docs/mac-signing.md)). Until then you can use a test build:
+
+1. Open the newest successful run of the
+   [Build workflow](https://github.com/Crash132/webui-client/actions/workflows/build.yml), and download
+   `WebUI-Client-Mac-test-build` under **Artifacts**. You have to be signed in to GitHub.
+2. Unzip it, open the `.dmg`, and drag WebUI Client to Applications.
+3. macOS blocks it the first time you open it. Go to **System Settings** → **Privacy & Security**, scroll
+   down, and choose **Open Anyway**.
+
+If your server is on your own network, macOS asks whether WebUI Client may find devices there. Choose **Allow**.
+
+Test builds don't update themselves. When you replace one with a newer test build or with the first signed
+release, you have to sign in once more. Your settings stay.
+
 ## Updates
 
-The installed app checks this repository's releases when it starts and every few hours. It downloads
+The installed Windows app checks this repository's releases when it starts and every few hours. It downloads
 a newer version in the background, and installs it when you choose **Restart** or close the app. You
 can turn this off in Settings. Versions before 1.1.0 can't do this and have to be updated by hand.
 
 The portable app can't replace itself, so it only tells you when a newer version is out.
+
+The signed Mac app updates itself in the same way. It has to be in the Applications folder for that, and
+offers to move itself there.
 
 ## First use
 
@@ -30,7 +56,8 @@ The portable app can't replace itself, so it only tells you when a newer version
    (for servers that use single sign-on).
 
 Chats are saved on the server, so they also appear on the Open WebUI web page. Settings and the
-sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows.
+sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows. On a Mac they are in
+`~/Library/Application Support`, with the sign-in encrypted by a key in your Keychain.
 
 ## Tools
 
@@ -46,12 +73,15 @@ set on the Open WebUI web page, and the app follows that setting.
 
 ## Shortcuts
 
-| Keys | Action |
-| --- | --- |
-| Ctrl+N | New chat |
-| Ctrl+K | Search chats |
-| Ctrl+B | Show or hide the sidebar |
-| Ctrl+, | Settings |
+| Windows | Mac | Action |
+| --- | --- | --- |
+| Ctrl+N | ⌘N | New chat |
+| Ctrl+K | ⌘K | Search chats |
+| Ctrl+B | ⌘B | Show or hide the sidebar |
+| Ctrl+, | ⌘, | Settings |
+
+On a Mac, closing the window leaves the app running. Click its Dock icon or the menu bar icon to get the
+window back, or press ⌘Q to quit.
 
 ## Not included
 
@@ -67,23 +97,28 @@ npm install
 npm run dev        # run the app from source
 npm run typecheck
 npm test
-npm run dist       # build the installer and portable exe into dist/
+npm run dist       # build the installers into dist/
 ```
 
-`npm run dist` works on Windows and on Linux (Wine is not needed).
+On Windows and Linux, `npm run dist` builds the Windows installer and portable exe (Wine is not needed). On a Mac
+it builds the `.dmg` and `.zip`, without a certificate.
 
 ### Releasing a new version
 
-Publish a release on GitHub with the version as its tag, such as `1.2.0`. The **Windows build**
+Publish a release on GitHub with the version as its tag, such as `1.2.0`. The **Build**
 workflow then builds that version, tests it (including updating itself), and attaches the files.
 Installed apps update once that has finished. There is nothing to upload by hand.
 
 If you leave the title or description blank, they are filled in with the version and the first line
 of each commit since the last release. Anything you write yourself is kept.
 
+The Mac app is part of a release only once its signing secrets are there.
+[docs/mac-signing.md](docs/mac-signing.md) has the steps. From then on, nothing is attached until both
+platforms have passed.
+
 ### Code
 
-- `src/main`: the window, tray, updates, stored settings, and all communication with the server
+- `src/main`: the window, menus, tray, updates, stored settings, and all communication with the server
 - `src/preload`: the bridge between the window and the main process
 - `src/renderer`: the interface (React)
 - `src/shared`: chat format, streaming, the server's reply events, and address handling, covered by `test/`

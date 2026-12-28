@@ -1,6 +1,8 @@
-import { app } from 'electron'
+import { app, autoUpdater as squirrel } from 'electron'
 import electronUpdater from 'electron-updater'
+import { once } from 'node:events'
 import type { UpdateStatus } from '../shared/types'
+import { isMac, isTestBuild } from './build'
 
 const FIRST_CHECK = 10_000
 const CHECK_EVERY = 4 * 60 * 60 * 1000
@@ -10,13 +12,14 @@ const NOTHING_YET = ['ERR_UPDATER_CHANNEL_FILE_NOT_FOUND', 'ERR_UPDATER_LATEST_V
 
 /**
  * Keeps the installed app up to date from the project's GitHub releases. The download is checked
- * against the hash in the release before it is used. The portable exe can't replace itself, so
- * there this only reports that a newer version exists.
+ * against the hash in the release before it is used, and on a Mac against the app's own signature too.
+ * The portable exe and Mac test builds can't replace themselves, so there this only reports that a
+ * newer version exists.
  */
 export class Updates {
-  status: UpdateStatus = app.isPackaged && process.platform === 'win32' ? { state: 'idle' } : { state: 'unsupported' }
+  status: UpdateStatus = app.isPackaged && (isMac || process.platform === 'win32') ? { state: 'idle' } : { state: 'unsupported' }
   onChange: (status: UpdateStatus) => void = () => {}
-  private portable = !!process.env.PORTABLE_EXECUTABLE_FILE
+  private byHand = !!process.env.PORTABLE_EXECUTABLE_FILE || isTestBuild
   private automatic = false
   private timer: NodeJS.Timeout | undefined
 
@@ -57,17 +60,29 @@ export class Updates {
       const result = await autoUpdater.checkForUpdates()
       if (!result?.isUpdateAvailable) return this.set({ state: 'idle', checked: true })
       const { version } = result.updateInfo
-      if (this.portable) return this.set({ state: 'available', version })
+      if (this.byHand) return this.set({ state: 'available', version })
       this.set({ state: 'downloading', version, percent: 0 })
       // The updater only prepares to install on exit if this is on while it downloads.
       autoUpdater.autoInstallOnAppQuit = true
-      await autoUpdater.downloadUpdate()
+      if (isMac) await this.downloadOnMac()
+      else await autoUpdater.downloadUpdate()
       autoUpdater.autoInstallOnAppQuit = this.automatic
       this.set({ state: 'ready', version })
     } catch (e) {
       if (NOTHING_YET.includes((e as { code?: string }).code ?? '')) return this.set({ state: 'idle', checked: true })
       console.error('Update failed:', e)
       this.set({ state: 'error' })
+    }
+  }
+
+  /** The download finishes before macOS has checked its signature and set it aside, so wait for that too. */
+  private async downloadOnMac(): Promise<void> {
+    const waiting = new AbortController()
+    const accepted = once(squirrel, 'update-downloaded', { signal: waiting.signal })
+    try {
+      await Promise.all([electronUpdater.autoUpdater.downloadUpdate(), accepted])
+    } finally {
+      waiting.abort()
     }
   }
 

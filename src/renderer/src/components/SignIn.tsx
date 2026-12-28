@@ -2,6 +2,7 @@ import { ArrowLeft, Globe, KeyRound, LoaderCircle, ShieldAlert } from 'lucide-re
 import { useEffect, useState, type FormEvent } from 'react'
 import { isPrivateHost } from '../../../shared/url'
 import type { CertificateProblem, Credentials, Server, SignInResult } from '../../../shared/types'
+import { systemName } from '../lib/platform'
 import { getState, signedIn, useStore } from '../lib/store'
 import { Logo } from './Logo'
 
@@ -82,7 +83,7 @@ export function SignIn() {
 
         {step === 'certificate' && certificate && <>
           <h1><ShieldAlert size={22} /> Certificate not trusted</h1>
-          <p>Windows can't confirm that <b>{certificate.host}</b> is really your server. That's normal if you made its
+          <p>{systemName} can't confirm that <b>{certificate.host}</b> is really your server. That's normal if you made its
             certificate yourself. Otherwise, someone could be intercepting the connection.</p>
           <dl>
             <dt>Issued to</dt><dd>{certificate.subject || 'Unknown'}</dd>
