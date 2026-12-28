@@ -78,6 +78,9 @@ Publish a release on GitHub with the version as its tag, such as `1.2.0`. The **
 workflow then builds that version, tests it (including updating itself), and attaches the files.
 Installed apps update once that has finished. There is nothing to upload by hand.
 
+If you leave the title or description blank, they are filled in with the version and the first line
+of each commit since the last release. Anything you write yourself is kept.
+
 ### Code
 
 - `src/main`: the window, tray, updates, stored settings, and all communication with the server

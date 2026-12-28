@@ -78,6 +78,29 @@ jobs:
         if: always()
         with: { name: screenshots, path: shots/, if-no-files-found: ignore }
 
+  # Fills in the title and description if they were left blank. Doesn't wait for the build, or hold it up.
+  notes:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Write what was left blank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # Read first: if that fails, this stops here instead of taking them for blank.
+          title=$(gh release view "$TAG" --json name --jq .name)
+          body=$(gh release view "$TAG" --json body --jq .body)
+          if [ -z "${title//[[:space:]]/}" ]; then gh release edit "$TAG" --title "$TAG"; fi
+          if [ -z "${body//[[:space:]]/}" ]; then
+            scripts/release-notes.sh "$TAG" > notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi
+
   attach:
     if: github.event_name == 'release'
     needs: build
