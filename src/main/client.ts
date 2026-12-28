@@ -4,9 +4,11 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { hostname } from 'node:os'
 import { errorMessage } from '../shared/errors'
+import { runsReplies } from '../shared/native'
 import { SseParser } from '../shared/sse'
 import { serverCandidates } from '../shared/url'
 import type { CertificateProblem, ConnectResult, Credentials, Server, ServerConfig, SignInResult, User } from '../shared/types'
+import { LiveConnection } from './live'
 import type { Auth, Store } from './store'
 
 export class HttpError extends Error {
@@ -45,6 +47,7 @@ export class Client {
   user: User | null = null
   problem: string | null = null
   onSignedOut: (message: string) => void = () => {}
+  readonly live = new LiveConnection((url, init) => this.ses.fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }), () => this.freshToken())
 
   private ses: Session
   private failedCertificates = new Map<string, CertificateProblem>()
@@ -121,23 +124,32 @@ export class Client {
     }).then((r) => this.json<T>(r))
   }
 
+  /** The token to use now, renewed first if it is about to run out. */
+  private async freshToken(): Promise<string> {
+    const auth = this.store.getAuth()
+    if (!auth) throw new HttpError(401, 'You are signed out.')
+    if (auth.kind === 'session' && auth.expiresAt - Date.now() / 1000 < (auth.margin ?? 60)) {
+      await this.refresh(auth.token)
+      const renewed = this.store.getAuth()
+      if (!renewed) throw new HttpError(401, 'You are signed out.')
+      return renewed.token
+    }
+    return auth.token
+  }
+
   /** A signed-in request, renewing the session when it has run out. */
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
-    let auth = this.store.getAuth()
-    if (!auth) throw new HttpError(401, 'You are signed out.')
-    if (auth.kind === 'session' && auth.expiresAt - Date.now() / 1000 < 60) {
-      await this.refresh(auth.token)
-      auth = this.store.getAuth()!
-    }
+    const token = await this.freshToken()
+    const auth = this.store.getAuth()!
     const attempt = (token: string): Promise<Response> =>
       this.send(path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } })
 
-    const response = await attempt(auth.token)
+    const response = await attempt(token)
     if (response.status !== 401) return response
     // Open WebUI also answers 401 for things that don't exist, so ask it whether the sign-in itself is bad.
-    if ((await this.send('/api/v1/auths/', { headers: { Authorization: `Bearer ${auth.token}` } })).status !== 401) return response
+    if ((await this.send('/api/v1/auths/', { headers: { Authorization: `Bearer ${token}` } })).status !== 401) return response
     if (auth.kind === 'session') {
-      await this.refresh(auth.token)
+      await this.refresh(token)
       return attempt(this.store.getAuth()!.token)
     }
     // Some servers don't let API keys read the profile; that alone doesn't mean the key is bad.
@@ -160,6 +172,7 @@ export class Client {
           request_id: refreshId
         })
         this.store.setAuth(this.sessionFrom(reply))
+        this.live.renew()
       } catch (e) {
         if (e instanceof HttpError && (e.status === 401 || e.status === 403)) {
           this.expire()
@@ -172,6 +185,7 @@ export class Client {
   }
 
   private expire(): void {
+    this.live.stop()
     this.store.setAuth(null)
     this.user = null
     this.onSignedOut('Your sign-in has expired. Sign in again to continue.')
@@ -269,6 +283,7 @@ export class Client {
           throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
         }
         if (landed !== this.store.serverUrl) {
+          this.live.stop()
           this.store.setAuth(null)
           this.store.serverUrl = landed
           this.user = null
@@ -307,10 +322,14 @@ export class Client {
   // ---------------------------------------------------------------- sign-in
 
   private sessionFrom(reply: TokenReply): Auth {
+    const now = Date.now() / 1000
+    const expiresAt = reply.expires_at ?? now + 600
     return {
       kind: 'session',
       token: reply.token!,
-      expiresAt: reply.expires_at ?? Date.now() / 1000 + 600,
+      expiresAt,
+      // Servers can be set to very short sign-ins. Renewing those on every request would hit a rate limit.
+      margin: Math.min(60, Math.max(1, (expiresAt - now) / 3)),
       refreshToken: reply.refresh_token!
     }
   }
@@ -333,6 +352,8 @@ export class Client {
     }
     const config = await this.json<ServerConfig>(await this.fetch('/api/config')).catch(() => null)
     if (config?.features && this.server) this.server = { ...this.server, config }
+    // The server doesn't take API keys here; without this, replies are followed by asking for them.
+    if (this.server && auth.kind !== 'apikey' && runsReplies(this.server.config.version)) this.live.start(this.server.url)
     return this.user
   }
 
@@ -479,6 +500,7 @@ export class Client {
   }
 
   async signOut(): Promise<void> {
+    this.live.stop()
     const auth = this.store.getAuth()
     for (const controller of this.streams.values()) controller.abort()
     this.store.setAuth(null)

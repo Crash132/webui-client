@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
  * - apikey: a key the user pasted
  */
 export type Auth =
-  | { kind: 'session'; token: string; expiresAt: number; refreshToken: string; refreshId?: string }
+  | { kind: 'session'; token: string; expiresAt: number; margin?: number; refreshToken: string; refreshId?: string }
   | { kind: 'token'; token: string }
   | { kind: 'apikey'; token: string }
 

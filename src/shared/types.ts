@@ -1,3 +1,5 @@
+import type { LiveEvent } from './native'
+
 export type Theme = 'system' | 'light' | 'dark'
 
 export interface Settings {
@@ -103,7 +105,11 @@ export interface AppState {
   /** Why a saved sign-in could not be used right now, e.g. the server is offline. */
   problem: string | null
   updates: UpdateStatus
+  liveId: string | null
 }
+
+/** News from the server. `id` is there when the connection comes (its ID) or goes (null). */
+export interface Live { id?: string | null; events?: LiveEvent[] }
 
 export type ChatEvent =
   | { id: string; type: 'data'; events: unknown[] }
@@ -125,6 +131,8 @@ export interface AppBridge {
   dataUrl(path: string): Promise<Reply<string>>
   startChat(id: string, body: unknown): void
   stopChat(id: string): void
+  /** Answers a live event the server is waiting on. */
+  answerLive(ack: number, value: unknown): void
   setSettings(patch: Partial<Settings>): Promise<{ settings: Settings; error?: string }>
   saveText(name: string, text: string): Promise<boolean>
   openExternal(url: string): void
@@ -133,6 +141,7 @@ export interface AppBridge {
   installUpdate(): void
   onUpdates(handler: (status: UpdateStatus) => void): () => void
   onChat(handler: (event: ChatEvent) => void): () => void
+  onLive(handler: (live: Live) => void): () => void
   onSignedOut(handler: (message: string) => void): () => void
   onCommand(handler: (command: 'new-chat' | 'focus-composer' | 'settings') => void): () => void
 }

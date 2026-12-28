@@ -90,7 +90,7 @@ h1, h2, h3, p { margin: 0; }
 .button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .button.wide { width: 100%; min-height: 40px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
-input:not([type='checkbox'], [type='range']), textarea, select { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; outline: none; }
+input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; outline: none; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { border-color: var(--accent); }
 ::placeholder { color: color-mix(in srgb, var(--soft) 80%, transparent); }
 
@@ -231,6 +231,21 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .versions { display: inline-flex; align-items: center; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
 .failure { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 10px 14px; margin: 6px 0; overflow-wrap: anywhere; }
 .tool { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: .92em; padding: 4px 0 8px; }
+.ask { border: 1px solid var(--line); background: var(--raised); border-radius: 12px; padding: 14px 16px; margin: 6px 0 10px; display: grid; gap: 10px; }
+.ask pre { margin: 0; font-size: 12.5px; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); }
+.ask p { margin: 0; color: var(--soft); }
+.ask fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.ask legend { font-weight: 600; padding: 0 0 8px; }
+.ask label { display: flex; align-items: baseline; gap: 9px; color: var(--soft); }
+.ask label b { color: var(--ink); font-weight: 500; }
+.tool.details { display: block; }
+.tool.details > button { display: inline-flex; align-items: center; gap: 8px; color: inherit; }
+.tool.details > button:hover { color: var(--ink); }
+.tool svg { transition: rotate .12s; }
+.tool .turned { rotate: 90deg; }
+.tool.details > div { border-left: 2px solid var(--line); margin: 8px 0 0 6px; padding-left: 16px; display: grid; gap: 8px; }
+.tool pre { margin: 0; font-size: 12.5px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool pre + pre { border-top: 1px solid var(--line); padding-top: 8px; }
 .waiting-reply { display: flex; align-items: center; gap: 10px; color: var(--soft); height: 26px; font-size: .92em; }
 .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; scale: .75; } }

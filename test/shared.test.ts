@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as chat from '../src/shared/chat.ts'
 import { errorMessage } from '../src/shared/errors.ts'
+import * as native from '../src/shared/native.ts'
 import { SseParser } from '../src/shared/sse.ts'
 import { serverCandidates } from '../src/shared/url.ts'
 
@@ -61,6 +62,8 @@ test('merging keeps messages written elsewhere', () => {
   const merged = chat.mergeHistories(server, local)
   assert.deepEqual(merged.messages.a1!.childrenIds, ['phone', 'desktop'])
   assert.equal(merged.currentId, 'desktop')
+  const finished = { ...server, messages: { ...server.messages, a1: { ...server.messages.a1!, content: 'full' } } }
+  assert.equal(chat.mergeHistories(finished, local).messages.a1!.content, 'full', "the server's copy wins")
   assert.ok(merged.messages.phone)
 })
 
@@ -145,4 +148,86 @@ test('titles', () => {
   assert.equal(chat.titleFromReply(reply('Fib')), null)
   assert.equal(chat.titleFromReply({ detail: 'disabled' }), null)
   assert.ok(chat.titleFromText('word '.repeat(40)).length <= 61)
+})
+
+test('which servers run replies themselves', () => {
+  for (const [version, expected] of [['0.14.0', true], ['0.14.3-dev', true], ['1.0.0', true], ['0.13.5', false], ['0.6.32', false], [undefined, false]] as const) {
+    assert.equal(native.runsReplies(version), expected, String(version))
+  }
+})
+
+test('live events build a reply with several tool calls', () => {
+  const step = (sequence: number, data: object) => ({ type: 'response:completion', data: { ...data, sequence } })
+  const call = (id: string, name: string) => ({ type: 'function_call', id, call_id: id, name, arguments: '{}', status: 'completed' })
+  const events = [
+    step(1, { type: 'response.output_text.delta', output_index: 0, item_id: 'm1', delta: 'Let me ' }),
+    step(2, { type: 'response.output_text.delta', output_index: 0, item_id: 'm1', delta: 'look.' }),
+    step(3, { type: 'response.output_item.added', output_index: 1, item: { ...call('c1', 'first'), arguments: '', status: 'in_progress' } }),
+    step(4, { type: 'response.function_call_arguments.delta', output_index: 1, item_id: 'c1', delta: '{"a":' }),
+    step(5, { type: 'response.function_call_arguments.delta', output_index: 1, item_id: 'c1', delta: '1}' }),
+    step(6, { type: 'response.output_item.done', output_index: 1, item: call('c1', 'first') })
+  ]
+  let draft = events.reduce(native.applyLive, chat.emptyDraft())
+  const shown = (): string[] => chat.blocksOf({ ...msg('a', null, 'assistant', ''), output: draft.output }, false)
+    .map((b) => (b.kind === 'tool' ? `${b.name}:${b.done}` : b.text))
+  assert.deepEqual(shown(), ['Let me look.', 'first:false'], 'a call without a result is still running')
+
+  // A snapshot after the round, then the next round.
+  const output = [...draft.output!, { type: 'function_call_output', call_id: 'c1', output: [] }]
+  draft = native.applyLive(draft, { type: 'chat:completion', data: { output, sequence: 7 } })
+  draft = native.applyLive(draft, step(7, { type: 'response.output_text.delta', output_index: 3, delta: 'old' }))
+  draft = native.applyLive(draft, step(8, { type: 'response.output_item.added', output_index: 3, item: call('c2', 'second') }))
+  assert.deepEqual(shown(), ['Let me look.', 'first:true', 'second:false'], 'an event from before the snapshot is ignored')
+
+  // One goes missing: hold the rest until there is a fresh copy, then carry on from it.
+  const held = [10, 11].map((n) => step(n, { type: 'response.output_text.delta', output_index: 4, item_id: 'm2', delta: `${n} ` }))
+  draft = held.reduce(native.applyLive, draft)
+  assert.equal(draft.held?.length, 2)
+  draft = native.applySnapshot(draft, [...draft.output!, { type: 'message', id: 'm2', content: [{ type: 'output_text', text: '9 10 ' }] }], 10)
+  assert.equal(draft.held, undefined)
+  assert.equal(shown().at(-1), '9 10 11 ')
+
+  draft = native.applyLive(draft, { type: 'chat:completion', data: { done: true, output: draft.output, usage: { total_tokens: 1 } } })
+  assert.equal(draft.ended, true)
+  assert.equal(chat.toolInput('{"q":"x","n":[1]}'), 'q: x\nn: [1]')
+  assert.equal(chat.toolInput('{"q":'), '{"q":', 'inputs still arriving')
+  assert.equal(native.draftMessage(msg('a', null, 'assistant', ''), draft).content, 'Let me look.\n\n9 10 11 ')
+})
+
+test('counting starts over when a reply goes on after a question', () => {
+  let draft: chat.Draft = { ...chat.emptyDraft(), output: [], sequence: 40 }
+  draft = native.applyLive(draft, { type: 'chat:completion', data: { output: [{ type: 'message', id: 'm', content: [] }] } })
+  draft = native.applyLive(draft, { type: 'response:completion', data: { type: 'response.output_text.delta', output_index: 0, delta: 'on', sequence: 1 } })
+  assert.equal(chat.plainText({ ...msg('a', null, 'assistant', ''), output: draft.output }), 'on')
+})
+
+test('stopped and failed replies', () => {
+  const draft = chat.emptyDraft()
+  assert.equal(native.applyLive(draft, { type: 'chat:runs:cancel' }).ended, true)
+  const failed = native.applyLive(draft, { type: 'chat:message:error', data: { error: { content: 'no memory' }, done: true } })
+  assert.equal(errorMessage(failed.error, 'x'), 'no memory')
+  assert.equal(failed.ended, true)
+  const output = [{ type: 'function_call', call_id: 'c', name: 'slow', status: 'incomplete' }]
+  assert.deepEqual(chat.blocksOf(msg('a', null, 'assistant', '', { output })), [{ kind: 'tool', name: 'slow', done: true, failed: true }])
+})
+
+test('questions that hold up a reply', () => {
+  const call = (extra: object) => [{ type: 'function_call', call_id: 'c1', name: 'delete_file', arguments: '{"path":"a.txt"}', status: 'pending', ...extra }]
+  assert.deepEqual(native.pendingQuestion(call({})), { kind: 'allow', id: 'c1', title: 'Allow delete file?', detail: 'path: a.txt' })
+  assert.equal(native.pendingQuestion(call({ status: 'queued', approved: true })), null)
+  assert.equal(native.pendingQuestion([...call({}), { type: 'function_call_output', call_id: 'c1' }]), null)
+  assert.equal(native.pendingQuestion(undefined), null)
+  const ask = native.pendingQuestion(call({ name: 'ask_user', arguments: JSON.stringify({ questions: [{ id: 'q', question: 'Which?', options: [{ label: 'A' }] }] }) }))
+  assert.deepEqual(ask, { kind: 'choose', id: 'c1', questions: [{ id: 'q', title: '', text: 'Which?', options: [{ label: 'A', description: undefined }], other: true }] })
+  assert.equal(native.liveQuestion({ ack: 3, data: { type: 'execute', data: { code: 'x' } } }), null, "code for the web page is never run")
+  assert.equal(native.liveQuestion({ data: { type: 'confirmation', data: {} } }), null)
+})
+
+test("the web page's choice on whether tools ask first is followed", () => {
+  const settings = (mode: unknown): object => ({ ui: { params: { tool_approval_mode: mode } } })
+  assert.equal(native.approvalMode(undefined, null), undefined, "not chosen: the server's default")
+  assert.equal(native.approvalMode({}, settings('ask')), 'ask')
+  assert.equal(native.approvalMode({ tool_approval_mode: 'full' }, settings('ask')), 'full', "the chat's own choice wins")
+  assert.equal(native.approvalMode({ tool_approval_mode: 'ask' }, settings('full')), 'ask')
+  assert.equal(native.approvalMode({}, settings('something new')), 'ask')
 })

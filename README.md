@@ -32,6 +32,18 @@ The portable app can't replace itself, so it only tells you when a newer version
 Chats are saved on the server, so they also appear on the Open WebUI web page. Settings and the
 sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows.
 
+## Tools
+
+On Open WebUI 0.14 or newer, the server runs the whole reply. The model can use its tools several
+times in one reply, and the reply carries on if you switch chats or close the app. If a tool needs
+your approval or has a question for you, the app shows it in the chat. Whether tools have to ask is
+set on the Open WebUI web page, and the app follows that setting.
+
+- On servers older than 0.14, tools run once, before the model starts to answer. Upgrade the server
+  to get the rest.
+- With an API key, replies arrive in larger steps, tools can't ask you to confirm something while
+  they run, and temporary chats have no tools or web search.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -43,8 +55,8 @@ sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows.
 
 ## Not included
 
-Folders, image generation, voice, comparing several models at once, and tools that ask for approval
-or run a terminal.
+Folders, image generation, voice, comparing several models at once, terminals, and tools that need
+the web page itself, such as ones that run code in the browser.
 
 ## Development
 
@@ -71,4 +83,4 @@ Installed apps update once that has finished. There is nothing to upload by hand
 - `src/main`: the window, tray, updates, stored settings, and all communication with the server
 - `src/preload`: the bridge between the window and the main process
 - `src/renderer`: the interface (React)
-- `src/shared`: chat format, streaming, and address handling, covered by `test/`
+- `src/shared`: chat format, streaming, the server's reply events, and address handling, covered by `test/`

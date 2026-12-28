@@ -43,7 +43,7 @@ export function ChatView() {
           {messages.map((message, i) => {
             const live = chat.streaming?.messageId === message.id ? chat.streaming : null
             return <MessageView key={message.id} chatKey={chat.key} message={message} versions={siblings(chat.history, message)}
-              draft={live?.draft} startedAt={live?.startedAt} busy={!!chat.streaming} last={i === messages.length - 1} />
+              live={live} busy={!!chat.streaming} last={i === messages.length - 1} />
           })}
         </div>
       </div>}

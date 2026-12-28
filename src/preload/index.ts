@@ -23,6 +23,7 @@ const bridge: AppBridge = {
   dataUrl: (path) => ipcRenderer.invoke('data-url', path),
   startChat: (id, body) => ipcRenderer.send('chat-start', id, body),
   stopChat: (id) => ipcRenderer.send('chat-stop', id),
+  answerLive: (ack, value) => ipcRenderer.send('live-answer', ack, value),
   setSettings: (patch) => ipcRenderer.invoke('set-settings', patch),
   saveText: (name, text) => ipcRenderer.invoke('save-text', name, text),
   openExternal: (url) => ipcRenderer.send('open-external', url),
@@ -31,6 +32,7 @@ const bridge: AppBridge = {
   installUpdate: () => ipcRenderer.send('install-update'),
   onUpdates: listen('updates'),
   onChat: listen('chat'),
+  onLive: listen('live'),
   onSignedOut: listen('signed-out'),
   onCommand: listen('command')
 }

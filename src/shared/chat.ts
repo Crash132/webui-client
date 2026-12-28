@@ -1,4 +1,5 @@
 import { errorMessage } from './errors.ts'
+import type { Item, LiveEvent } from './native.ts'
 
 /** One attachment, as Open WebUI stores it on a message. */
 export interface Attachment {
@@ -47,7 +48,7 @@ export interface History {
 export type Block =
   | { kind: 'text'; text: string }
   | { kind: 'reasoning'; text: string; seconds?: number; done: boolean }
-  | { kind: 'tool'; name: string; done: boolean }
+  | { kind: 'tool'; name: string; done: boolean; failed?: boolean; input?: string; result?: string }
 
 export const emptyHistory = (): History => ({ currentId: null, messages: {} })
 
@@ -110,7 +111,8 @@ export function newestLeaf(history: History, id: string): string {
 export function mergeHistories(server: History | undefined, local: History): History {
   if (!server?.messages) return local
   const messages: Record<string, Message> = {}
-  for (const [id, message] of Object.entries({ ...server.messages, ...local.messages })) {
+  // A sent message never changes here, so where both have one, the server's is the full one.
+  for (const [id, message] of Object.entries({ ...local.messages, ...server.messages })) {
     const children = [...(server.messages[id]?.childrenIds ?? []), ...(local.messages[id]?.childrenIds ?? [])]
     messages[id] = { ...message, childrenIds: [...new Set(children)] }
   }
@@ -127,22 +129,41 @@ const textOf = (parts: unknown): string => Array.isArray(parts)
   ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
   : typeof parts === 'string' ? parts : ''
 
-function blocksFromOutput(output: unknown[]): Block[] {
-  const blocks: Block[] = []
-  for (const raw of output) {
-    const item = raw as Record<string, unknown>
-    if (item?.type === 'message') {
+/** What a tool was given, one input per line. */
+export function toolInput(given: unknown): string {
+  let args = given
+  if (typeof args === 'string') try { args = JSON.parse(args || '{}') } catch { return String(given) }
+  return args && typeof args === 'object'
+    ? Object.entries(args).map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n')
+    : String(args ?? '')
+}
+
+function blocksFromOutput(output: unknown[], finished: boolean): Block[] {
+  const items = output.filter((raw): raw is Item => !!raw && typeof raw === 'object')
+  const results = new Map(items.filter((item) => item.type === 'function_call_output').map((item) => [item.call_id, item]))
+  return items.flatMap((item, i): Block[] => {
+    if (item.type === 'message') {
       const text = textOf(item.content)
-      if (text) blocks.push({ kind: 'text', text })
-    } else if (item?.type === 'reasoning') {
+      return text ? [{ kind: 'text', text }] : []
+    }
+    if (item.type === 'reasoning') {
       const text = textOf(item.content) || textOf(item.summary)
       const seconds = typeof item.duration === 'number' ? item.duration : undefined
-      if (text) blocks.push({ kind: 'reasoning', text, seconds, done: true })
-    } else if (item?.type === 'function_call') {
-      blocks.push({ kind: 'tool', name: String(item.name ?? 'tool'), done: true })
+      return text ? [{ kind: 'reasoning', text, seconds, done: finished || i < items.length - 1 || item.status === 'completed' }] : []
     }
-  }
-  return blocks
+    // Hidden ones are the server's own bookkeeping, not something the model chose to do.
+    if (item.type === 'function_call' && !item.hidden) {
+      const result = results.get(item.call_id ?? item.id)
+      const failed = [item.status, result?.status].some((status) => ['failed', 'rejected', 'incomplete'].includes(status ?? ''))
+      const input = toolInput(item.arguments)
+      const text = textOf(result?.output)
+      return [{
+        kind: 'tool', name: String(item.name ?? 'tool'), done: finished || !!result,
+        ...(failed ? { failed } : {}), ...(input ? { input } : {}), ...(text ? { result: text } : {})
+      }]
+    }
+    return []
+  })
 }
 
 const SPECIAL = /<details\s+type="(reasoning|tool_calls|code_interpreter)"([^>]*)>([\s\S]*?)<\/details>|<(think|thinking|reasoning)>([\s\S]*?)(?:<\/\4>|$)/g
@@ -175,9 +196,9 @@ export function blocksFromText(content: string): Block[] {
   return blocks
 }
 
-export function blocksOf(message: Message): Block[] {
+export function blocksOf(message: Message, finished = true): Block[] {
   if (Array.isArray(message.output) && message.output.length) {
-    const blocks = blocksFromOutput(message.output)
+    const blocks = blocksFromOutput(message.output, finished)
     if (blocks.some((block) => block.kind === 'text') || !message.content) return blocks
     return [...blocks, ...blocksFromText(message.content).filter((block) => block.kind === 'text')]
   }
@@ -233,7 +254,15 @@ export interface Draft {
   reasoningEnded?: number
   sources: Source[]
   usage?: Record<string, unknown>
-  error?: string
+  error?: unknown
+  // The rest is for servers that run the reply themselves; see native.ts.
+  output?: Item[]
+  /** The number of the last event in `output`. */
+  sequence?: number
+  /** Events that can't be used until a missing one is made up for. */
+  held?: LiveEvent['data'][]
+  files?: Attachment[]
+  ended?: boolean
 }
 
 export const emptyDraft = (): Draft => ({ text: '', reasoning: '', sources: [] })

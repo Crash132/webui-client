@@ -13,6 +13,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const [text, setText] = useState(() => drafts.get(chatKey)?.text ?? '')
   const [files, setFiles] = useState<Pending[]>(() => drafts.get(chatKey)?.files ?? [])
   const streaming = useStore((s) => !!s.open[chatKey]?.streaming)
+  const stopping = useStore((s) => !!s.open[chatKey]?.streaming?.stopping)
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
   const usable = useStore((s) => s.models.some((m) => m.id === currentChat(s).model))
   const modelName = useStore((s) => s.models.find((m) => m.id === currentChat(s).model)?.name)
@@ -96,7 +97,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
           if (pasted.length) { e.preventDefault(); attach(pasted) }
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && streaming) stop(chatKey)
+          if (e.key === 'Escape' && streaming && !stopping) void stop(chatKey)
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
           const withEnter = getState().app?.settings.sendWithEnter ?? true
           if (withEnter ? !e.shiftKey : e.ctrlKey || e.metaKey) { e.preventDefault(); submit() }
@@ -104,10 +105,10 @@ export function Composer({ chatKey }: { chatKey: string }) {
       <div className="composer-bar">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
         <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
-        {searchable && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Let the server search the web first"><Globe size={16} /> Search web</button>}
+        {searchable && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Let the model search the web"><Globe size={16} /> Search web</button>}
         <span className="grow" />
         {streaming
-          ? <button className="send" aria-label="Stop" title="Stop (Esc)" onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>
+          ? <button className="send" aria-label="Stop" title="Stop (Esc)" disabled={stopping} onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>
           : <button className="send" aria-label="Send" title="Send" disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
       </div>
     </div>

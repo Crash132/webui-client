@@ -1,7 +1,7 @@
 {
   "name": "webui-client",
   "productName": "WebUI Client",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A Windows desktop client for Open WebUI servers",
   "author": "WebUI Client",
   "license": "MIT",
@@ -25,12 +25,14 @@
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "electron-vite": "^6.0.0",
+    "engine.io-client": "^6.6.9",
     "highlight.js": "^11.13.0",
     "katex": "^0.19.4",
     "lucide-react": "^1.96.0",
     "marked": "^18.4.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

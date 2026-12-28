@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
-import type { AppState, ChatEvent, Settings } from '../../../shared/types'
+import { errorMessage } from '../../../shared/errors'
+import * as native from '../../../shared/native'
+import type { LiveEvent, Question } from '../../../shared/native'
+import type { AppState, ChatEvent, Live, Settings } from '../../../shared/types'
 
 export interface Model {
   id: string
@@ -28,8 +31,19 @@ export interface OpenChat {
   loading: boolean
   loadError: string | null
   saveError: string | null
+  /** The chat's settings from the web page. */
+  params?: Record<string, unknown>
   /** The reply being written, if any. */
-  streaming: { messageId: string; draft: Draft; startedAt: number } | null
+  streaming: Streaming | null
+}
+
+export interface Streaming {
+  messageId: string
+  draft: Draft
+  startedAt: number
+  stopping?: boolean
+  /** Asked over the live connection. Questions saved with the reply are found in the draft. */
+  question?: Question
 }
 
 export interface State {
@@ -99,6 +113,7 @@ export function toast(text: string): void {
 
 export async function start(): Promise<void> {
   window.app.onChat(receive)
+  window.app.onLive(receiveLive)
   window.app.onSignedOut((notice) => leave(notice))
   window.app.onUpdates((updates) => { if (state.app) set({ app: { ...state.app, updates } }) })
   const app = await window.app.state()
@@ -118,6 +133,7 @@ async function enter(): Promise<void> {
 }
 
 function leave(notice: string | null): void {
+  for (const id of runs.keys()) forgetRun(id)
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], pinned: [], chats: [], current: blank.key, open: { [blank.key]: blank },
@@ -138,9 +154,15 @@ export async function updateSettings(patch: Partial<Settings>): Promise<string |
 
 export function canSearchWeb(s: State): boolean {
   const user = s.app?.user
-  return !!s.app?.server?.config.features.enable_web_search &&
+  return !!s.app?.server?.config.features.enable_web_search && !withoutTools(currentChat(s), s) &&
     (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
 }
+
+/** Whether the server runs the whole reply itself, tools and saving included. */
+const runsReplies = (s: State = state): boolean => native.runsReplies(s.app?.server?.config.version)
+/** Newer servers only give a temporary chat its tools over the live connection, which needs a full sign-in. */
+export const withoutTools = (chat: OpenChat, s: State): boolean => chat.temporary && runsReplies(s) && !s.app?.liveId
+
 export const setWebSearch = (on: boolean): void => set({ webSearch: on })
 
 // ------------------------------------------------------------------- models
@@ -164,6 +186,10 @@ export async function loadModels(): Promise<void> {
   }
 }
 
+/** Newer servers save only the model's ID with a reply. */
+export const modelNameOf = (s: State, m: Message): string =>
+  m.modelName ?? s.models.find((model) => model.id === m.model)?.name ?? m.model ?? 'Assistant'
+
 function preferredModel(): string {
   const wanted = [state.app?.settings.defaultModel, ...(state.app?.server?.config.default_models ?? '').split(',')]
   return wanted.find((id) => id && state.models.some((m) => m.id === id.trim()))?.trim() ?? state.models[0]?.id ?? ''
@@ -185,10 +211,17 @@ export async function refreshChats(): Promise<void> {
       ...Array.from({ length: pages }, (_, i) => api<ChatItem[]>('GET', `/api/v1/chats/?page=${i + 1}&include_folders=true`))
     ])
     if (request !== listRequest) return
-    set({ pinned: pinned!, chats: unique(loaded.flat()), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null })
+    set({ pinned: pinned!, chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null })
   } catch (e) {
     if (request === listRequest) set({ chatsError: message(e) })
   }
+}
+
+const UNNAMED = 'New Chat'
+/** Until the server has named a new chat, show the start of its first question. */
+const named = (item: ChatItem): ChatItem => {
+  const key = item.title === UNNAMED ? keyOf(item.id) : undefined
+  return key ? { ...item, title: state.open[key]!.title } : item
 }
 
 const unique = (items: ChatItem[]): ChatItem[] => [...new Map(items.map((item) => [item.id, item])).values()]
@@ -255,7 +288,7 @@ export async function archiveChat(id: string): Promise<void> {
 export async function deleteChat(id: string): Promise<void> {
   try {
     const key = keyOf(id)
-    if (key) stop(key)
+    if (key) await stop(key)
     await api('DELETE', `/api/v1/chats/${id}`)
     forget(id)
   } catch (e) {
@@ -267,6 +300,8 @@ export async function deleteChat(id: string): Promise<void> {
 function forget(id: string): void {
   const key = keyOf(id)
   if (!key) return
+  const run = state.open[key]!.streaming?.messageId
+  if (run) forgetRun(run)
   if (state.current === key) startNewChat()
   const { [key]: _gone, ...open } = state.open
   set({ open })
@@ -282,11 +317,11 @@ export function startNewChat(temporary = false): void {
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
 }
 
-const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model'> => {
+const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params'> => {
   const history: History = saved.chat?.history?.messages ? saved.chat.history : tree.emptyHistory()
   const last = tree.thread(history).findLast((m) => m.role === 'assistant')
   return {
-    id: saved.id, title: saved.title, model: last?.model ?? saved.chat?.models?.[0] ?? '',
+    id: saved.id, title: saved.title, model: last?.model ?? saved.chat?.models?.[0] ?? '', params: saved.chat?.params,
     history: { currentId: history.currentId ?? null, messages: history.messages }
   }
 }
@@ -318,11 +353,13 @@ export async function reloadChat(key: string): Promise<void> {
     const now = state.open[key]
     if (!now || now.streaming || now.history !== chat.history) return
     const next = fromServer(saved)
+    if (next.title === UNNAMED && !now.loading) next.title = now.title
     const same = JSON.stringify(next.history) === JSON.stringify(now.history)
     setChat(key, {
       ...next, history: same ? now.history : next.history, loading: false, loadError: null,
       model: now.loading ? next.model : now.model
     })
+    resumeRun(key, saved)
   } catch (e) {
     if (state.open[key]?.loading || state.open[key]?.loadError) setChat(key, { loading: false, loadError: message(e) })
   }
@@ -383,8 +420,8 @@ export async function send(key: string, text: string, files: Attachment[], paren
   }
   const isFirst = Object.keys(chat.history.messages).length === 0
   setChat(key, { history: tree.append(chat.history, user), ...(isFirst ? { title: tree.titleFromText(text || files[0]?.name || '') } : {}) })
-  // Saved right away: the question is kept even if the reply never comes.
-  void save(key)
+  // Saved right away: the question is kept even if the reply never comes. Newer servers do that themselves.
+  if (!runsReplies()) void save(key)
   await answer(key, user.id, isFirst)
 }
 
@@ -404,23 +441,34 @@ export async function answer(key: string, userId: string, isFirst = false): Prom
   setChat(key, { history, streaming: { messageId: reply.id, draft: tree.emptyDraft(), startedAt } })
   replies.set(reply.id, { key, isFirst })
 
-  const messages = tree.thread(history, userId)
+  if (runsReplies() && !withoutTools(state.open[key]!, state)) return startRun(key, reply, history, isFirst)
+  const body = await request(key, reply, history, false)
+  // Stopped while the images were loading.
+  if (state.open[key]?.streaming?.messageId === reply.id) window.app.startChat(reply.id, body)
+}
+
+/** What to send for a reply. `live` replies are run by the server; the others are streamed back to us directly. */
+async function request(key: string, reply: Message, history: History, live: boolean): Promise<Record<string, unknown>> {
+  const chat = state.open[key]!
+  const messages = tree.thread(history, reply.parentId)
   const settings = state.app!.settings
   const now = new Date()
   const files = tree.documents(messages)
-  const search = state.webSearch && canSearchWeb(state)
-  const body = {
+  const tools = withoutTools(chat, state) ? [] : state.models.find((m) => m.id === chat.model)?.tools ?? []
+  const approval = live ? native.approvalMode(chat.params, await userSettings()) : undefined
+  return {
     model: chat.model,
     stream: true,
-    messages: await tree.buildMessages(messages, settings.instructions, imageData),
+    // The server knows a saved chat's earlier messages, and has more of them than we do: what each tool returned.
+    messages: await tree.buildMessages(live && !chat.temporary ? [] : messages, settings.instructions, imageData),
     params: {
       ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
-      // Has the server look things up (web, knowledge, tools) before the model answers. In its other mode
-      // the model asks for tools as it goes, which the server only supports for its own web page.
-      function_calling: 'legacy'
+      // Older servers only run tools for other apps before the model answers, never when it asks for them.
+      ...(runsReplies() ? {} : { function_calling: 'legacy' }),
+      ...(approval ? { tool_approval_mode: approval } : {})
     },
-    features: { web_search: search },
-    ...(model?.tools.length ? { tool_ids: model.tools } : {}),
+    features: { web_search: state.webSearch && canSearchWeb(state) },
+    ...(tools.length ? { tool_ids: tools } : {}),
     ...(files.length ? { files } : {}),
     // Fills in the placeholders admins can use in a model's system prompt.
     variables: {
@@ -433,10 +481,11 @@ export async function answer(key: string, userId: string, isFirst = false): Prom
       '{{CURRENT_TIMEZONE}}': Intl.DateTimeFormat().resolvedOptions().timeZone
     }
   }
-  // Stopped while the images were loading.
-  if (state.open[key]?.streaming?.messageId !== reply.id) return
-  window.app.startChat(reply.id, body)
 }
+
+/** The user's settings from the web page. If they can't be read, tools have to ask. */
+const userSettings = (): Promise<unknown> => api('GET', '/api/v1/users/user/settings')
+  .catch(() => ({ ui: { params: { tool_approval_mode: 'ask' } } }))
 
 const images = new Map<string, Promise<string | null>>()
 export function imageData(file: Attachment): Promise<string | null> {
@@ -474,7 +523,7 @@ function finish(messageId: string, error?: string, stopped = false): void {
   if (!chat?.streaming) return
   const { draft } = chat.streaming
   const empty = !draft.text && !draft.reasoning
-  const failure = error ?? draft.error ?? (empty && !stopped ? 'The model sent back an empty reply.' : undefined)
+  const failure = error ?? (draft.error as string | undefined) ?? (empty && !stopped ? 'The model sent back an empty reply.' : undefined)
   if (empty && !failure) {
     // Stopped before anything arrived: go back to the unanswered question.
     setChat(key, { streaming: null, history: tree.removeLeaf(chat.history, messageId) })
@@ -494,16 +543,311 @@ function finish(messageId: string, error?: string, stopped = false): void {
   })
   void save(key)
   if (isFirst && !failure && !chat.temporary && draft.text) void nameChat(key)
-  if (!failure && state.app?.settings.notifyWhenDone && !document.hasFocus()) {
-    window.app.notify(chat.title, tree.plainText(reply).slice(0, 160))
+  if (!failure) announce(chat.title, reply)
+}
+
+function announce(title: string, reply: Message): void {
+  if (state.app?.settings.notifyWhenDone && !document.hasFocus()) window.app.notify(title, tree.plainText(reply).slice(0, 160))
+}
+
+export async function stop(key: string): Promise<void> {
+  const streaming = state.open[key]?.streaming
+  if (!streaming) return
+  if (runs.has(streaming.messageId)) return stopRun(streaming.messageId)
+  window.app.stopChat(streaming.messageId)
+  finish(streaming.messageId, undefined, true)
+}
+
+// ------------------------------------------------ replies run by the server
+
+/**
+ * On newer servers a reply belongs to the server: it saves the question, runs the model and its tools, and
+ * keeps going if this app closes. Here we follow along, by live events where possible and otherwise by asking
+ * for the chat again and again. When the reply ends, the saved copy replaces ours.
+ */
+interface Run {
+  key: string
+  /** Temporary chats exist only on the server's side of the live connection, under this name. */
+  temporary: string | null
+  /** Set once the server has taken on the reply. */
+  started: boolean
+  timer?: ReturnType<typeof setTimeout>
+  checking: boolean
+  /** Checks in a row that found nothing running. */
+  idle: number
+}
+const runs = new Map<string, Run>()
+
+function forgetRun(messageId: string): void {
+  clearTimeout(runs.get(messageId)?.timer)
+  runs.delete(messageId)
+}
+
+const streamingOf = (messageId: string): Streaming | null => {
+  const run = runs.get(messageId)
+  const streaming = run && state.open[run.key]?.streaming
+  return streaming?.messageId === messageId ? streaming : null
+}
+const setStreaming = (messageId: string, patch: Partial<Streaming>): void => {
+  const streaming = streamingOf(messageId)
+  if (streaming) setChat(runs.get(messageId)!.key, { streaming: { ...streaming, ...patch } })
+}
+
+async function startRun(key: string, reply: Message, history: History, isFirst: boolean): Promise<void> {
+  const messageId = reply.id
+  replies.delete(messageId)
+  const temporary = state.open[key]!.temporary ? `temporary:${state.app!.liveId}` : null
+  const run: Run = { key, temporary, started: false, checking: false, idle: 0 }
+  // Before anything that takes time, so that Stop waits for the server to have the question.
+  runs.set(messageId, run)
+  try {
+    const body = await request(key, reply, history, true)
+    if (temporary && temporary !== `temporary:${state.app?.liveId}`) throw new Error('Lost the connection to the server. Try again.')
+    if (!temporary) await saveMissing(key)
+    if (!runs.has(messageId)) return
+    const chat = state.open[key]!
+    const { childrenIds: _, ...question } = chat.history.messages[chat.history.messages[messageId]!.parentId!]!
+    const started = await api<{ chat_id?: string }>('POST', '/api/chat/completions', {
+      ...body,
+      id: messageId,
+      // Any name will do for the server to run its built-in tools. A real one also lets them ask questions.
+      session_id: state.app!.liveId ?? crypto.randomUUID(),
+      parent_id: question.parentId,
+      user_message: question,
+      ...(temporary ?? chat.id ? { chat_id: temporary ?? chat.id } : {}),
+      background_tasks: { title_generation: isFirst && !temporary, tags_generation: isFirst && !temporary, follow_up_generation: false }
+    })
+    if (!temporary && !started?.chat_id) throw new Error("The server didn't start a reply.")
+    if (!runs.has(messageId)) return
+    run.started = true
+    if (!temporary) {
+      setChat(key, { id: started.chat_id! })
+      void refreshChats()
+    }
+    if (streamingOf(messageId)?.stopping) void stopRun(messageId)
+    void check(messageId)
+  } catch (e) {
+    if (!runs.has(messageId)) return
+    // The request may have arrived even though its answer didn't.
+    const { id } = state.open[key]!
+    if (e instanceof RequestError && e.status === 0 && !temporary && id) {
+      const saved = await api<any>('GET', `/api/v1/chats/${id}`).catch(() => null)
+      if (!runs.has(messageId)) return
+      if (saved?.chat?.history?.messages?.[messageId]) {
+        run.started = true
+        return check(messageId)
+      }
+    }
+    fail(messageId, message(e))
   }
 }
 
-export function stop(key: string): void {
-  const streaming = state.open[key]?.streaming
+/** The server can only add to messages it has, so any that failed to save go first. */
+async function saveMissing(key: string): Promise<void> {
+  const { id, saveError, history } = state.open[key]!
+  if (saving.has(key)) await saving.get(key)
+  if (saveError || (!id && Object.keys(history.messages).length > 2)) await save(key)
+  const error = state.open[key]?.saveError
+  if (error) throw new Error(error)
+}
+
+/** Ends a reply the server never took on, so it has to be saved from here. */
+function fail(messageId: string, error: string): void {
+  const run = runs.get(messageId)
+  const streaming = streamingOf(messageId)
+  forgetRun(messageId)
+  if (!run || !streaming) return
+  const { history, temporary } = state.open[run.key]!
+  const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, error: { content: error } }
+  setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
+  if (!temporary) void save(run.key)
+}
+
+/** Takes the server's copy of a finished chat. */
+function complete(messageId: string, saved: any): void {
+  const run = runs.get(messageId)
+  const chat = run && state.open[run.key]
+  forgetRun(messageId)
+  if (!run || !chat) return
+  const next = fromServer(saved)
+  const history = tree.mergeHistories(next.history, chat.history)
+  setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null })
+  const reply = history.messages[messageId]!
+  if (!reply.error && !chat.streaming?.stopping) announce(state.open[run.key]!.title, reply)
+  void refreshChats()
+  // The server names a new chat, and may let functions rework the reply, just after this.
+  if (!state.app?.liveId) for (const delay of [2000, 8000]) setTimeout(() => { void refreshChats(); void reloadChat(run.key) }, delay)
+}
+
+/** Ends a reply in a temporary chat, of which there is no copy but ours. */
+function completeTemporary(messageId: string, error?: string): void {
+  const run = runs.get(messageId)
+  const streaming = streamingOf(messageId)
+  forgetRun(messageId)
+  if (!run || !streaming) return
+  const { history, title } = state.open[run.key]!
+  const failure = streaming.draft.error ?? error
+  const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, ...(failure ? { error: { content: errorMessage(failure, 'The model returned an error.') } } : {}) }
+  setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
+  if (!failure && !streaming.stopping) announce(title, reply)
+}
+
+/** Compares notes with the server: the way to follow without live events, and to make up for lost ones. */
+async function check(messageId: string): Promise<void> {
+  const run = runs.get(messageId)
+  if (!run?.started || run.checking) return
+  clearTimeout(run.timer)
+  run.checking = true
+  try {
+    if (run.temporary) await checkTemporary(messageId, run)
+    else await checkSaved(messageId, run)
+  } catch (e) {
+    if (e instanceof RequestError && e.status === 404) fail(messageId, message(e))
+    // Otherwise we're offline or the server is busy. The reply carries on without us.
+  } finally {
+    run.checking = false
+  }
+  if (!runs.has(messageId)) return
+  const urgent = streamingOf(messageId)?.draft.ended
+  run.timer = setTimeout(() => check(messageId), urgent ? 250 : state.app?.liveId && !run.idle ? 8000 : 800)
+}
+
+async function checkSaved(messageId: string, run: Run): Promise<void> {
+  const { id } = state.open[run.key]!
+  const saved = await api<any>('GET', `/api/v1/chats/${id}`)
+  const streaming = streamingOf(messageId)
   if (!streaming) return
-  window.app.stopChat(streaming.messageId)
-  finish(streaming.messageId, undefined, true)
+  const reply: Message | undefined = saved.chat?.history?.messages?.[messageId]
+  if (reply && reply.done !== false) return complete(messageId, saved)
+  if (reply?.output) {
+    const sequence: number | undefined = saved.stream_sequences?.[messageId]
+    if (!state.app?.liveId || streaming.draft.held || (sequence ?? 0) > (streaming.draft.sequence ?? 0)) {
+      setStreaming(messageId, { draft: { ...native.applySnapshot(streaming.draft, reply.output as native.Item[], sequence), sources: reply.sources ?? streaming.draft.sources } })
+    }
+  }
+  if (reply && native.pendingQuestion(reply.output)) { run.idle = 0; return }
+  run.idle = await running(id!) ? 0 : run.idle + 1
+  if (run.idle < 4) return
+  if (!reply) return fail(messageId, "The server didn't keep this reply.")
+  // Nothing is working on it any more, as after a server restart. This closes it off with what there is.
+  toast('The server stopped before this reply was finished.')
+  await api('POST', `/api/v1/chats/${id}/runs/cancel`)
+}
+
+const running = async (chatId: string): Promise<boolean> =>
+  (await api<{ run_ids?: string[] }>('GET', `/api/v1/chats/${chatId}/runs`)).run_ids?.length !== 0
+
+async function checkTemporary(messageId: string, run: Run): Promise<void> {
+  if (streamingOf(messageId)?.draft.ended) return completeTemporary(messageId)
+  if (!state.app?.liveId) return
+  const { run_ids, streams } = await api<{ run_ids: string[]; streams: any[] }>(
+    'POST', `/api/v1/chats/${run.temporary}/runs/resume`, { session_id: state.app.liveId })
+  const streaming = streamingOf(messageId)
+  if (!streaming) return
+  const stream = streams.find((s) => s.message_id === messageId)
+  if (stream && (streaming.draft.held || (stream.sequence ?? 0) > (streaming.draft.sequence ?? 0))) {
+    setStreaming(messageId, { draft: native.applySnapshot(streaming.draft, stream.output, stream.sequence) })
+  }
+  run.idle = run_ids.length ? 0 : run.idle + 1
+  if (run.idle >= 3) completeTemporary(messageId, 'The connection was lost before the end of this reply.')
+}
+
+/** Picks up a reply that is still being written, or waiting for an answer, in a chat that was just loaded. */
+function resumeRun(key: string, saved: any): void {
+  const chat = state.open[key]!
+  const last = tree.thread(chat.history).at(-1)
+  if (!runsReplies() || chat.streaming || last?.role !== 'assistant' || last.done !== false) return
+  if (saved.run_ids && !saved.run_ids.length && !native.pendingQuestion(last.output)) return
+  runs.set(last.id, { key, temporary: null, started: true, checking: false, idle: 0 })
+  setChat(key, { streaming: {
+    messageId: last.id, startedAt: last.timestamp * 1000,
+    draft: { ...tree.emptyDraft(), output: last.output as native.Item[] | undefined, sequence: saved.stream_sequences?.[last.id], sources: last.sources ?? [] }
+  } })
+  void check(last.id)
+}
+
+async function stopRun(messageId: string): Promise<void> {
+  const run = runs.get(messageId)!
+  setStreaming(messageId, { stopping: true, question: undefined })
+  // Sent as soon as the server has it.
+  if (!run.started) return
+  try {
+    await api('POST', `/api/v1/chats/${run.temporary ?? state.open[run.key]!.id}/runs/cancel`)
+    await check(messageId)
+  } catch (e) {
+    setStreaming(messageId, { stopping: false })
+    toast(`Couldn't stop the reply. ${message(e)}`)
+  }
+}
+
+/** Sends the person's answer to a question that is holding up a reply. `null` means no. */
+export async function answerQuestion(messageId: string, question: Question, value: unknown): Promise<void> {
+  const run = runs.get(messageId)
+  if (!run) return
+  const answers = value as Record<string, unknown> | null
+  if (question.ack !== undefined) {
+    setStreaming(messageId, { question: undefined })
+    window.app.answerLive(question.ack, question.kind === 'choose'
+      ? answers ? { status: 'answered', answers } : { status: 'cancelled', answers: {} }
+      : question.kind === 'allow' ? value !== null : value ?? false)
+    return
+  }
+  try {
+    await api('POST', `/api/v1/chats/${state.open[run.key]!.id}/messages/${messageId}/resolve`, {
+      call_id: question.id, ...(value === null ? { action: 'reject' } : question.kind === 'choose' ? { action: 'answer', answers } : { action: 'approve' })
+    })
+  } catch (e) {
+    toast(`Couldn't send that. ${message(e)}`)
+  }
+  await check(messageId)
+}
+
+let listTimer: ReturnType<typeof setTimeout> | undefined
+
+function receiveLive({ id, events }: Live): void {
+  if (id !== undefined) {
+    if (state.app) set({ app: { ...state.app, liveId: id } })
+    // Catch up on whatever was missed.
+    for (const messageId of runs.keys()) void check(messageId)
+  }
+  const drafts = new Map<string, Draft>()
+  for (const event of events ?? []) {
+    const { message_id: messageId = '' } = event
+    const streaming = streamingOf(messageId)
+    const run = runs.get(messageId)
+    // The first event can name a new chat before the request that made it returns, or if it never does.
+    if (run && !run.temporary && event.chat_id && !state.open[run.key]?.id) setChat(run.key, { id: event.chat_id })
+    if (event.ack !== undefined) ask(messageId, event)
+    else if (streaming) drafts.set(messageId, native.applyLive(drafts.get(messageId) ?? streaming.draft, event.data))
+    if (streaming && event.data.type === 'request:interaction:done') setStreaming(messageId, { question: undefined })
+    aside(event)
+  }
+  for (const [messageId, draft] of drafts) {
+    setStreaming(messageId, { draft })
+    if (draft.ended || draft.held) void check(messageId)
+  }
+}
+
+/** Events about a chat as a whole. */
+function aside({ chat_id: chatId, data: { type, data } }: LiveEvent): void {
+  const key = chatId ? keyOf(chatId) : undefined
+  if (type === 'chat:title' && typeof data === 'string') {
+    if (key) setChat(key, { title: data })
+  } else if (type === 'chat:active') {
+    // Also how a reply started in the web page shows up here while the chat is open.
+    if (key) void reloadChat(key)
+  } else if (type !== 'chat:list') {
+    return
+  }
+  clearTimeout(listTimer)
+  listTimer = setTimeout(refreshChats, 300)
+}
+
+function ask(messageId: string, event: LiveEvent): void {
+  const question = native.liveQuestion(event)
+  if (question && streamingOf(messageId)) setStreaming(messageId, { question })
+  // For the web page only, such as running code in it. An answer keeps the tool from waiting for one.
+  else window.app.answerLive(event.ack!, { error: 'This app does not support that.' })
 }
 
 async function nameChat(key: string): Promise<void> {
@@ -536,7 +880,7 @@ export async function exportChat(id: string): Promise<void> {
     const saved = await api<any>('GET', `/api/v1/chats/${id}`)
     const { history, title } = fromServer(saved)
     const body = tree.thread(history).map((m) =>
-      `## ${m.role === 'user' ? 'You' : m.modelName ?? m.model ?? 'Assistant'}\n\n${tree.plainText(m)}`).join('\n\n')
+      `## ${m.role === 'user' ? 'You' : modelNameOf(state, m)}\n\n${tree.plainText(m)}`).join('\n\n')
     if (await window.app.saveText(`${title}.md`, `# ${title}\n\n${body}\n`)) toast('Chat exported.')
   } catch (e) {
     toast(`Couldn't export the chat. ${message(e)}`)

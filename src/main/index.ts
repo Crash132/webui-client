@@ -183,7 +183,8 @@ function registerIpc(resumed: Promise<void>): void {
     await resumed
     return {
       version: app.getVersion(), platform: process.platform, settings: store.settings, serverUrl: store.serverUrl,
-      server: client.server, user: client.user, problem: client.problem, updates: updates.status
+      server: client.server, user: client.user, problem: client.problem, updates: updates.status,
+      liveId: client.live.id
     }
   })
   ipcMain.handle('connect', (_e, url: string) => client.connect(url))
@@ -206,6 +207,7 @@ function registerIpc(resumed: Promise<void>): void {
       .then(() => emit({ type: 'done' }), (e) => emit({ type: 'error', message: describe(e) }))
   })
   ipcMain.on('chat-stop', (_e, id: string) => client.stopChat(id))
+  ipcMain.on('live-answer', (_e, ack: number, value: unknown) => client.live.answer(ack, value))
   ipcMain.handle('set-settings', (_e, patch: Partial<Settings>) => {
     const settings = store.patchSettings(patch)
     const error = applySettings(settings)
@@ -248,6 +250,7 @@ if (!app.requestSingleInstanceLock()) {
     store = new Store()
     client = new Client(store)
     client.onSignedOut = (message) => window?.webContents.send('signed-out', message)
+    client.live.emit = (news) => window?.webContents.send('live', news)
     updates = new Updates()
     updates.onChange = (status) => window?.webContents.send('updates', status)
     applySettings(store.settings)

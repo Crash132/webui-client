@@ -1,9 +1,11 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, Pencil, RefreshCw, Wrench } from 'lucide-react'
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { blocksOf, citations, isImage, plainText, type Attachment, type Block, type Draft, type Message } from '../../../shared/chat'
+import { blocksOf, citations, isImage, plainText, type Attachment, type Block, type Message } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
-import { answer, imageData, send, showVersion } from '../lib/store'
+import { pendingQuestion } from '../../../shared/native'
+import { answer, imageData, modelNameOf, send, showVersion, useStore, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
+import { QuestionCard } from './QuestionCard'
 import { Dialog } from './ui'
 
 interface Props {
@@ -11,15 +13,14 @@ interface Props {
   message: Message
   versions: string[]
   /** Set while this reply is being written. */
-  draft?: Draft
-  startedAt?: number
+  live: Streaming | null
   busy: boolean
   last: boolean
 }
 
 export const MessageView = memo((props: Props) =>
   props.message.role === 'user' ? <Question {...props} /> : <Answer {...props} />,
-(a, b) => a.message === b.message && a.draft === b.draft && a.busy === b.busy && a.last === b.last && a.versions.join() === b.versions.join())
+(a, b) => a.message === b.message && a.live === b.live && a.busy === b.busy && a.last === b.last && a.versions.join() === b.versions.join())
 
 function Question({ chatKey, message, versions, busy, last }: Props) {
   const [editing, setEditing] = useState(false)
@@ -56,30 +57,37 @@ function Question({ chatKey, message, versions, busy, last }: Props) {
   )
 }
 
-function Answer({ chatKey, message, versions, draft, startedAt, busy, last }: Props) {
+function Answer({ chatKey, message, versions, live, busy, last }: Props) {
+  const draft = live?.draft
+  const modelName = useStore((s) => modelNameOf(s, message))
   const [shownSource, setShownSource] = useState<number | null>(null)
   const sources = useMemo(() => citations(draft?.sources ?? message.sources), [draft?.sources, message.sources])
   const highest = sources.at(-1)?.number ?? 0
   const blocks = useMemo<Block[]>(() => {
     if (!draft) return blocksOf(message)
+    if (draft.output) return blocksOf({ ...message, output: draft.output, content: draft.text }, false)
     const body = blocksOf({ ...message, output: undefined, content: draft.text })
     return draft.reasoning
       ? [{ kind: 'reasoning', text: draft.reasoning, done: !!draft.reasoningEnded, seconds: draft.reasoningEnded && Math.max(1, Math.round((draft.reasoningEnded - draft.reasoningStarted!) / 1000)) }, ...body]
       : body
   }, [message, draft])
   const failure = message.error ? errorMessage(message.error, 'Something went wrong with this reply.') : ''
+  const question = live && !live.stopping ? live.question ?? pendingQuestion(live.draft.output) : null
+  const working = !!draft && !question && (!blocks.length || blocks.at(-1)!.kind === 'tool')
   const images = (message.files ?? []).filter(isImage)
   const source = sources.find((s) => s.number === shownSource)
 
   return (
     <article className="message answer" aria-busy={!!draft}>
-      <div className="model-name">{message.modelName ?? message.model}</div>
+      <div className="model-name">{modelName}</div>
       {blocks.map((block, i) => block.kind === 'text'
         ? <Markdown key={i} text={block.text} sources={highest} onCite={setShownSource} />
         : block.kind === 'reasoning' ? <Reasoning key={i} block={block} live={!!draft && !block.done} />
-          : <div key={i} className="tool"><Wrench size={14} /> Used {block.name.replace(/_/g, ' ')}</div>)}
+          : <Tool key={i} block={block} />)}
       {images.length > 0 && <div className="attachments">{images.map((file, i) => <FileView key={i} file={file} />)}</div>}
-      {draft && !blocks.length && <Waiting startedAt={startedAt!} />}
+      {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
+      {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
+      {!draft && !blocks.length && !failure && !images.length && <div className="unanswered">No reply.</div>}
       {failure && <div className="failure" role="alert">{failure}</div>}
       {sources.length > 0 && !draft && <div className="sources">
         {sources.map((s) => <button key={s.number} onClick={() => setShownSource(s.number)} title={s.name}><b>{s.number}</b> {s.name}</button>)}
@@ -97,6 +105,23 @@ function Answer({ chatKey, message, versions, draft, startedAt, busy, last }: Pr
   )
 }
 
+function Tool({ block: { name, done, failed, input, result } }: { block: Extract<Block, { kind: 'tool' }> }) {
+  const [open, setOpen] = useState(false)
+  if (name === 'ask_user') return <div className="tool"><MessageCircleQuestion size={14} /> {done && !failed ? 'Asked you' : 'Question for you'}</div>
+  const label = failed ? "Couldn't use" : done ? 'Used' : 'Using'
+  const title = <><Wrench size={14} /> {label} {name.replace(/_/g, ' ')}{done || failed ? '' : '…'}</>
+  if (!input && !result) return <div className="tool">{title}</div>
+  return (
+    <div className="tool details">
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>{title} <ChevronRight size={14} className={open ? 'turned' : ''} /></button>
+      {open && <div>
+        {input && <pre aria-label="Given to the tool">{input}</pre>}
+        {result && <pre aria-label="What the tool returned">{result.length > 5000 ? `${result.slice(0, 5000)}…` : result}</pre>}
+      </div>}
+    </div>
+  )
+}
+
 function Reasoning({ block, live }: { block: Extract<Block, { kind: 'reasoning' }>; live: boolean }) {
   const [open, setOpen] = useState(false)
   const label = live ? 'Thinking…' : block.seconds ? `Thought for ${block.seconds} second${block.seconds === 1 ? '' : 's'}` : 'Thoughts'
@@ -111,13 +136,13 @@ function Reasoning({ block, live }: { block: Extract<Block, { kind: 'reasoning' 
 }
 
 /** Local models can take a while to load; past a few seconds, say so. */
-function Waiting({ startedAt }: { startedAt: number }) {
+function Waiting({ startedAt, started }: { startedAt: number; started: boolean }) {
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - startedAt) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [startedAt])
-  return <div className="waiting-reply"><span className="pulse" />{elapsed >= 8 && ` Waiting for the model to start, ${elapsed} s`}</div>
+  return <div className="waiting-reply"><span className="pulse" />{!started && elapsed >= 8 && ` Waiting for the model to start, ${elapsed} s`}</div>
 }
 
 function Versions({ chatKey, id, versions, busy }: { chatKey: string; id: string; versions: string[]; busy: boolean }) {
