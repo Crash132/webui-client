@@ -311,7 +311,8 @@ export function catchUp(): void {
 /** Picks up changes made in the web page or on another device. */
 export async function reloadChat(key: string): Promise<void> {
   const chat = state.open[key]
-  if (!chat?.id || chat.streaming || chat.saveError) return
+  // Until a save is done, the server's copy is older than this one.
+  if (!chat?.id || chat.streaming || chat.saveError || saving.has(key)) return
   try {
     const saved = await api<any>('GET', `/api/v1/chats/${chat.id}`)
     const now = state.open[key]
