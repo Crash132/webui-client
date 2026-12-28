@@ -1,0 +1,56 @@
+# Builds the installer and portable exe on Windows, and checks that both start.
+# Download them from the finished run, under Artifacts.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+
+      - name: Install, start and uninstall
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory shots | Out-Null
+          $setup = (Get-Item dist/WebUI-Client-Setup-*.exe).FullName
+          $p = Start-Process $setup '/S', '/currentuser' -Wait -PassThru
+          if ($p.ExitCode) { throw "The installer failed with code $($p.ExitCode)" }
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'WebUI Client.exe' | Select-Object -First 1
+          if (!$app) { throw 'The app was not installed' }
+          node scripts/smoke-test.mjs $app.FullName shots/installed.png
+          if ($LASTEXITCODE) { throw 'The installed app did not start' }
+          Start-Process "$($app.DirectoryName)/Uninstall WebUI Client.exe" '/S', '/currentuser' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $app.FullName); $i++) { Start-Sleep 1 }
+          if (Test-Path $app.FullName) { throw 'The uninstaller left the app behind' }
+
+      - name: Start the portable version
+        shell: pwsh
+        run: |
+          node scripts/smoke-test.mjs (Get-Item dist/WebUI-Client-Portable-*.exe).FullName shots/portable.png
+          if ($LASTEXITCODE) { throw 'The portable app did not start' }
+
+      - uses: actions/upload-artifact@v7
+        with: { name: WebUI-Client-Setup, path: dist/WebUI-Client-Setup-*.exe, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: WebUI-Client-Portable, path: dist/WebUI-Client-Portable-*.exe, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots, path: shots/, if-no-files-found: ignore }

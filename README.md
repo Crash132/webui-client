@@ -5,8 +5,9 @@ Open WebUI server you already have and uses the models there. It does not contai
 
 ## Install
 
-The app files are not in this repository. Build them with `npm run dist` (see Development), then run
-one of these from `dist/`:
+GitHub builds the app files on Windows after each change. Open the latest finished
+[Windows build](https://github.com/Crash132/webui-client/actions/workflows/windows.yml), download one
+of these under **Artifacts**, and unzip it:
 
 - `WebUI-Client-Setup-1.0.0.exe` installs the app for your Windows account, with a Start menu entry
   and an uninstaller.
