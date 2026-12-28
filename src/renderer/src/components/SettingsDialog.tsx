@@ -1,0 +1,111 @@
+import { useState, type ReactNode } from 'react'
+import type { Settings } from '../../../shared/types'
+import { signOut, updateSettings, useStore } from '../lib/store'
+import { Dialog } from './ui'
+
+const KEYS: Record<string, string> = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' }
+
+export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const app = useStore((s) => s.app)!
+  const models = useStore((s) => s.models)
+  const { settings, server, user } = app
+  const [error, setError] = useState('')
+  const change = async (patch: Partial<Settings>): Promise<void> => setError((await updateSettings(patch)) ?? '')
+
+  return (
+    <Dialog title="Settings" onClose={onClose} className="settings">
+      <section>
+        <h3>Appearance</h3>
+        <Row label="Theme">
+          <Choice value={settings.theme} options={{ system: 'Match Windows', light: 'Light', dark: 'Dark' }} onChange={(theme) => change({ theme })} />
+        </Row>
+        <Row label="Text size">
+          <Choice value={settings.textSize} options={{ small: 'Small', medium: 'Medium', large: 'Large' }} onChange={(textSize) => change({ textSize })} />
+        </Row>
+      </section>
+      <section>
+        <h3>Chat</h3>
+        <Row label="Model for new chats">
+          <select value={settings.defaultModel} onChange={(e) => change({ defaultModel: e.target.value })}>
+            <option value="">Server's default</option>
+            {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Row>
+        <label className="stacked">Instructions for every chat
+          <textarea rows={4} defaultValue={settings.instructions} placeholder="For example: keep answers short, and use metric units."
+            onBlur={(e) => { if (e.target.value !== settings.instructions) void change({ instructions: e.target.value }) }} />
+        </label>
+        <Row label="Temperature" hint="Higher is more varied, lower is more predictable.">
+          <Check checked={settings.temperature !== null} onChange={(on) => change({ temperature: on ? 0.8 : null })} label="Set temperature myself" text={settings.temperature === null ? "Model's own" : ''} />
+          {settings.temperature !== null && <>
+            <input type="range" min={0} max={2} step={0.1} value={settings.temperature} aria-label="Temperature" onChange={(e) => change({ temperature: Number(e.target.value) })} />
+            <output>{settings.temperature.toFixed(1)}</output>
+          </>}
+        </Row>
+        <Row label="Send with Enter" hint={settings.sendWithEnter ? 'Shift+Enter starts a new line.' : 'Ctrl+Enter sends.'}>
+          <Check checked={settings.sendWithEnter} onChange={(sendWithEnter) => change({ sendWithEnter })} label="Send with Enter" />
+        </Row>
+        <Row label="Notify me when a reply is ready" hint="Only when the window is in the background.">
+          <Check checked={settings.notifyWhenDone} onChange={(notifyWhenDone) => change({ notifyWhenDone })} label="Notify me when a reply is ready" />
+        </Row>
+      </section>
+      <section>
+        <h3>Windows</h3>
+        <Row label="Keep running in the tray when closed">
+          <Check checked={settings.closeToTray} onChange={(closeToTray) => change({ closeToTray })} label="Keep running in the tray when closed" />
+        </Row>
+        <Row label="Open when I sign in to Windows">
+          <Check checked={settings.openAtLogin} onChange={(openAtLogin) => change({ openAtLogin })} label="Open when I sign in to Windows" />
+        </Row>
+        <Row label="Shortcut to show the window" hint="Works from any app while this one is running.">
+          <Hotkey value={settings.hotkey} onChange={(hotkey) => change({ hotkey })} />
+        </Row>
+        {error && <p className="error" role="alert">{error}</p>}
+      </section>
+      <section>
+        <h3>Account</h3>
+        <Row label={user?.name ?? ''} hint={user?.email}><button className="button" onClick={() => { onClose(); void signOut() }}>Sign out</button></Row>
+        <Row label={server?.config.name ?? 'Server'} hint={`${server?.url} · Open WebUI ${server?.config.version}`}>
+          <button className="button" onClick={() => window.app.openExternal(server!.url)}>Open web page</button>
+        </Row>
+      </section>
+      <p className="fine">WebUI Client {app.version}. Not affiliated with Open WebUI.</p>
+    </Dialog>
+  )
+}
+
+const Row = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+  <div className="row"><div><span>{label}</span>{hint && <small>{hint}</small>}</div><div className="control">{children}</div></div>
+)
+
+const Check = ({ checked, onChange, label, text }: { checked: boolean; onChange: (on: boolean) => void; label: string; text?: string }) => (
+  <label className="switch">{text}<input type="checkbox" role="switch" checked={checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} /></label>
+)
+
+function Choice<T extends string>({ value, options, onChange }: { value: T; options: Record<T, string>; onChange: (value: T) => void }) {
+  return (
+    <div className="choice">
+      {(Object.keys(options) as T[]).map((key) => <button key={key} aria-pressed={key === value} onClick={() => onChange(key)}>{options[key]}</button>)}
+    </div>
+  )
+}
+
+function Hotkey({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [recording, setRecording] = useState(false)
+  return <>
+    <button className="button" aria-pressed={recording} onClick={() => setRecording(true)} onBlur={() => setRecording(false)}
+      onKeyDown={(e) => {
+        if (!recording) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.key === 'Escape') return setRecording(false)
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
+        // Without a modifier it would swallow an ordinary key in every other app.
+        if (!e.ctrlKey && !e.altKey) return
+        const key = KEYS[e.key] ?? (e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key)
+        setRecording(false)
+        onChange([e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+'))
+      }}>{recording ? 'Press keys with Ctrl or Alt' : value || 'Set shortcut'}</button>
+    {value && !recording && <button className="link" onClick={() => onChange('')}>Remove</button>}
+  </>
+}

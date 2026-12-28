@@ -1,0 +1,36 @@
+{
+  "name": "webui-client",
+  "productName": "WebUI Client",
+  "version": "1.0.0",
+  "description": "A Windows desktop client for Open WebUI servers",
+  "author": "WebUI Client",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "dist": "npm run build && node scripts/dist.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "dompurify": "^3.5.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.4",
+    "lucide-react": "^1.96.0",
+    "marked": "^18.4.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

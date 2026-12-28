@@ -1,0 +1,115 @@
+import { ArrowUp, FileText, Globe, LoaderCircle, Paperclip, Square, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Attachment } from '../../../shared/chat'
+import { readImage, uploadDocument } from '../lib/files'
+import { canSearchWeb, currentChat, getState, send, setWebSearch, stop, toast, useStore } from '../lib/store'
+
+interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
+
+/** What was being typed in each chat, so switching away and back doesn't lose it. */
+const drafts = new Map<string, { text: string; files: Pending[] }>()
+
+export function Composer({ chatKey }: { chatKey: string }) {
+  const [text, setText] = useState(() => drafts.get(chatKey)?.text ?? '')
+  const [files, setFiles] = useState<Pending[]>(() => drafts.get(chatKey)?.files ?? [])
+  const streaming = useStore((s) => !!s.open[chatKey]?.streaming)
+  const loading = useStore((s) => !!s.open[chatKey]?.loading)
+  const usable = useStore((s) => s.models.some((m) => m.id === currentChat(s).model))
+  const modelName = useStore((s) => s.models.find((m) => m.id === currentChat(s).model)?.name)
+  const searchable = useStore(canSearchWeb)
+  const webSearch = useStore((s) => s.webSearch)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const [dragging, setDragging] = useState(false)
+
+  useEffect(() => { drafts.set(chatKey, { text, files }) }, [text, files])
+  useLayoutEffect(() => {
+    const el = box.current!
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, innerHeight * 0.4)}px`
+  }, [text])
+  useEffect(() => {
+    box.current?.focus()
+    const use = (e: Event): void => { setText((e as CustomEvent<string>).detail); box.current?.focus() }
+    const focus = (): void => box.current?.focus()
+    addEventListener('composer:use', use)
+    addEventListener('composer:focus', focus)
+    return () => { removeEventListener('composer:use', use); removeEventListener('composer:focus', focus) }
+  }, [])
+
+  // Files can be dropped anywhere in the window.
+  useEffect(() => {
+    const over = (e: DragEvent): void => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      setDragging(true)
+    }
+    const leave = (e: DragEvent): void => { if (!e.relatedTarget) setDragging(false) }
+    const drop = (e: DragEvent): void => { e.preventDefault(); setDragging(false); attach([...(e.dataTransfer?.files ?? [])]) }
+    addEventListener('dragover', over)
+    addEventListener('dragleave', leave)
+    addEventListener('drop', drop)
+    return () => { removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop) }
+  }, [])
+
+  function attach(list: File[]): void {
+    for (const file of list) {
+      const image = file.type.startsWith('image/') && file.type !== 'image/svg+xml'
+      const key = crypto.randomUUID()
+      setFiles((now) => [...now, { key, name: file.name, image, ready: null }])
+      ;(image ? readImage(file) : uploadDocument(file)).then(
+        (ready) => setFiles((now) => now.map((f) => (f.key === key ? { ...f, ready } : f))),
+        (e) => {
+          setFiles((now) => now.filter((f) => f.key !== key))
+          toast(`Couldn't attach ${file.name}. ${e instanceof Error ? e.message : ''}`)
+        }
+      )
+    }
+  }
+
+  const uploading = files.some((f) => !f.ready)
+  const ready = !streaming && !loading && usable && !uploading && (!!text.trim() || files.length > 0)
+  function submit(): void {
+    if (!ready) return
+    const attachments = files.map((f) => f.ready!)
+    setText('')
+    setFiles([])
+    drafts.delete(chatKey)
+    void send(chatKey, text.trim(), attachments)
+  }
+
+  return (
+    <div className={`composer ${dragging ? 'dragging' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); box.current?.focus() } }}>
+      {files.length > 0 && <div className="attachments">
+        {files.map((f) => (
+          <span key={f.key} className={`file ${f.image && f.ready ? 'picture' : ''}`}>
+            {!f.ready ? <LoaderCircle className="spin" size={16} /> : f.image ? <img src={f.ready.url} alt="" /> : <FileText size={16} />}
+            {!(f.image && f.ready) && <span>{f.name}</span>}
+            <button className="icon small" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((other) => other.key !== f.key))}><X size={13} /></button>
+          </span>
+        ))}
+      </div>}
+      <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message"
+        placeholder={dragging ? 'Drop files to attach them' : modelName ? `Message ${modelName}` : 'Write a message'}
+        onPaste={(e) => {
+          const pasted = [...e.clipboardData.files]
+          if (pasted.length) { e.preventDefault(); attach(pasted) }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && streaming) stop(chatKey)
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+          const withEnter = getState().app?.settings.sendWithEnter ?? true
+          if (withEnter ? !e.shiftKey : e.ctrlKey || e.metaKey) { e.preventDefault(); submit() }
+        }} />
+      <div className="composer-bar">
+        <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
+        <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
+        {searchable && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Let the server search the web first"><Globe size={16} /> Search web</button>}
+        <span className="grow" />
+        {streaming
+          ? <button className="send" aria-label="Stop" title="Stop (Esc)" onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>
+          : <button className="send" aria-label="Send" title="Send" disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
+      </div>
+    </div>
+  )
+}

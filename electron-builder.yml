@@ -1,0 +1,17 @@
+appId: com.webuiclient.app
+productName: WebUI Client
+electronLanguages: [en-US]
+files: [out/**, package.json, '!node_modules/**']
+extraResources: [{ from: build/icon.png, to: icon.png }]
+win:
+  icon: build/icon.png
+  target: [nsis, portable]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  differentialPackage: false
+  artifactName: WebUI-Client-Setup-${version}.${ext}
+portable:
+  artifactName: WebUI-Client-Portable-${version}.${ext}
+publish: null

@@ -1,0 +1,79 @@
+import { ArrowDown, LoaderCircle } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { siblings, thread } from '../../../shared/chat'
+import { currentChat, openChat, retrySave, useStore } from '../lib/store'
+import { Composer } from './Composer'
+import { MessageView } from './MessageView'
+
+export function ChatView() {
+  const chat = useStore(currentChat)
+  const messages = useMemo(() => thread(chat.history), [chat.history])
+  const empty = !messages.length && !chat.loading && !chat.loadError
+  const scroller = useRef<HTMLDivElement>(null)
+  const column = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  const [away, setAway] = useState(false)
+
+  const toBottom = (smooth = false): void => {
+    following.current = true
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
+  }
+  useLayoutEffect(() => toBottom(), [chat.key, chat.loading])
+  // A question just sent always comes into view; after that, stay put if the reader has scrolled up.
+  useLayoutEffect(() => { if (chat.streaming) toBottom() }, [chat.streaming?.messageId])
+  useLayoutEffect(() => {
+    if (!column.current) return
+    // Catches everything that makes the page longer: new words, but also pictures that finish loading.
+    const observer = new ResizeObserver(() => { if (following.current) toBottom() })
+    observer.observe(column.current)
+    return () => observer.disconnect()
+  }, [empty])
+
+  return (
+    <div className={`chat ${empty ? 'empty' : ''}`}>
+      {!empty && <div className="scroller" ref={scroller} onScroll={(e) => {
+        const el = e.currentTarget
+        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+        following.current = atBottom
+        setAway(!atBottom)
+      }}>
+        <div className="column" ref={column}>
+          {chat.loading && <div className="center"><LoaderCircle className="spin" /></div>}
+          {chat.loadError && <div className="center">Couldn't open this chat. {chat.loadError} <button className="link" onClick={() => openChat(chat.id!)}>Try again</button></div>}
+          {messages.map((message, i) => {
+            const live = chat.streaming?.messageId === message.id ? chat.streaming : null
+            return <MessageView key={message.id} chatKey={chat.key} message={message} versions={siblings(chat.history, message)}
+              draft={live?.draft} startedAt={live?.startedAt} busy={!!chat.streaming} last={i === messages.length - 1} />
+          })}
+        </div>
+      </div>}
+      <div className="dock">
+        {empty && <Greeting temporary={chat.temporary} />}
+        {away && !empty && <button className="to-bottom" aria-label="Go to the latest message" onClick={() => toBottom(true)}><ArrowDown size={17} /></button>}
+        {chat.saveError && <div className="banner" role="alert">This chat isn't saved on the server. {chat.saveError} <button className="link" onClick={() => retrySave(chat.key)}>Try again</button></div>}
+        <Composer key={chat.key} chatKey={chat.key} />
+        {empty ? <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>}
+      </div>
+    </div>
+  )
+}
+
+function Greeting({ temporary }: { temporary: boolean }) {
+  const name = useStore((s) => s.app?.user?.name.split(' ')[0])
+  return temporary
+    ? <div className="greeting"><h1>Temporary chat</h1><p>This one won't be saved or show up in your list.</p></div>
+    : <div className="greeting"><h1>Hello{name && name !== 'API' ? `, ${name}` : ''}</h1></div>
+}
+
+function Suggestions() {
+  const all = useStore((s) => s.app?.server?.config.default_prompt_suggestions)
+  const some = useMemo(() => [...(all ?? [])].filter((s) => s?.content).sort(() => Math.random() - 0.5).slice(0, 4), [all])
+  return (
+    <div className="suggestions">
+      {some.map((s, i) => {
+        const [title, detail] = Array.isArray(s.title) ? s.title : [s.title]
+        return <button key={i} onClick={() => dispatchEvent(new CustomEvent('composer:use', { detail: s.content }))}><b>{title || s.content}</b> {detail}</button>
+      })}
+    </div>
+  )
+}

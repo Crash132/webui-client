@@ -1,0 +1,337 @@
+import { errorMessage } from './errors.ts'
+
+/** One attachment, as Open WebUI stores it on a message. */
+export interface Attachment {
+  type: string
+  id?: string
+  url?: string
+  name?: string
+  size?: number
+  content_type?: string
+  [key: string]: unknown
+}
+
+export interface Source {
+  source?: { id?: string; name?: string; url?: string; type?: string }
+  document?: string[]
+  metadata?: { source?: string; name?: string; url?: string; title?: string }[]
+  /** The number the model was given for each document; only newer servers send it. */
+  citation_ids?: number[]
+}
+
+/** One message in Open WebUI's saved format. Unknown fields are carried along untouched. */
+export interface Message {
+  id: string
+  parentId: string | null
+  childrenIds: string[]
+  role: 'user' | 'assistant' | string
+  content: string
+  timestamp: number
+  files?: Attachment[]
+  models?: string[]
+  model?: string
+  modelName?: string
+  done?: boolean
+  error?: unknown
+  sources?: Source[]
+  usage?: Record<string, unknown>
+  output?: unknown
+  [key: string]: unknown
+}
+
+export interface History {
+  currentId: string | null
+  messages: Record<string, Message>
+}
+
+export type Block =
+  | { kind: 'text'; text: string }
+  | { kind: 'reasoning'; text: string; seconds?: number; done: boolean }
+  | { kind: 'tool'; name: string; done: boolean }
+
+export const emptyHistory = (): History => ({ currentId: null, messages: {} })
+
+// ------------------------------------------------------------------ the tree
+
+/** The visible conversation: from the first message down to `id`. */
+export function thread(history: History, id: string | null = history.currentId): Message[] {
+  const out: Message[] = []
+  const seen = new Set<string>()
+  let message = id ? history.messages[id] : undefined
+  while (message && !seen.has(message.id)) {
+    seen.add(message.id)
+    out.unshift(message)
+    message = message.parentId ? history.messages[message.parentId] : undefined
+  }
+  return out
+}
+
+/** Adds a message under its parent and makes it the current one. */
+export function append(history: History, message: Message): History {
+  const messages = { ...history.messages, [message.id]: message }
+  const parent = message.parentId ? messages[message.parentId] : undefined
+  if (parent && !parent.childrenIds?.includes(message.id)) {
+    messages[parent.id] = { ...parent, childrenIds: [...(parent.childrenIds ?? []), message.id] }
+  }
+  return { currentId: message.id, messages }
+}
+
+/** Takes out a message that has no replies, stepping back to its parent. */
+export function removeLeaf(history: History, id: string): History {
+  const { [id]: gone, ...messages } = history.messages
+  if (!gone) return history
+  const parent = gone.parentId ? messages[gone.parentId] : undefined
+  if (parent) messages[parent.id] = { ...parent, childrenIds: parent.childrenIds.filter((child) => child !== id) }
+  return { currentId: history.currentId === id ? gone.parentId : history.currentId, messages }
+}
+
+export function siblings(history: History, message: Message): string[] {
+  const ids = message.parentId
+    ? history.messages[message.parentId]?.childrenIds ?? []
+    : Object.values(history.messages).filter((m) => !m.parentId).sort((a, b) => a.timestamp - b.timestamp).map((m) => m.id)
+  return ids.filter((id) => history.messages[id]?.role === message.role)
+}
+
+/** The end of the newest branch below a message. */
+export function newestLeaf(history: History, id: string): string {
+  const seen = new Set<string>()
+  for (;;) {
+    seen.add(id)
+    const next = history.messages[id]?.childrenIds?.filter((c) => history.messages[c] && !seen.has(c)).at(-1)
+    if (!next) return id
+    id = next
+  }
+}
+
+/**
+ * Combines our copy with a newer one from the server, so a message sent from the web page
+ * or another device is never lost when this app saves.
+ */
+export function mergeHistories(server: History | undefined, local: History): History {
+  if (!server?.messages) return local
+  const messages: Record<string, Message> = {}
+  for (const [id, message] of Object.entries({ ...server.messages, ...local.messages })) {
+    const children = [...(server.messages[id]?.childrenIds ?? []), ...(local.messages[id]?.childrenIds ?? [])]
+    messages[id] = { ...message, childrenIds: [...new Set(children)] }
+  }
+  return { currentId: local.currentId, messages }
+}
+
+// ------------------------------------------------------------ reading content
+
+const unescape = (text: string): string =>
+  text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&')
+const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const textOf = (parts: unknown): string => Array.isArray(parts)
+  ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
+  : typeof parts === 'string' ? parts : ''
+
+function blocksFromOutput(output: unknown[]): Block[] {
+  const blocks: Block[] = []
+  for (const raw of output) {
+    const item = raw as Record<string, unknown>
+    if (item?.type === 'message') {
+      const text = textOf(item.content)
+      if (text) blocks.push({ kind: 'text', text })
+    } else if (item?.type === 'reasoning') {
+      const text = textOf(item.content) || textOf(item.summary)
+      const seconds = typeof item.duration === 'number' ? item.duration : undefined
+      if (text) blocks.push({ kind: 'reasoning', text, seconds, done: true })
+    } else if (item?.type === 'function_call') {
+      blocks.push({ kind: 'tool', name: String(item.name ?? 'tool'), done: true })
+    }
+  }
+  return blocks
+}
+
+const SPECIAL = /<details\s+type="(reasoning|tool_calls|code_interpreter)"([^>]*)>([\s\S]*?)<\/details>|<(think|thinking|reasoning)>([\s\S]*?)(?:<\/\4>|$)/g
+
+/** Splits message text into prose, reasoning and tool use. Handles unfinished text while streaming. */
+export function blocksFromText(content: string): Block[] {
+  const blocks: Block[] = []
+  const prose = (text: string): void => { if (text.trim()) blocks.push({ kind: 'text', text: text.replace(/^\n+/, '') }) }
+  let last = 0
+  for (const match of content.matchAll(SPECIAL)) {
+    const [whole, details, attributes = '', inner = '', tag, thought = ''] = match
+    // A tag inside a code sample is content, not structure.
+    const before = content.slice(0, match.index)
+    if ((before.match(/^\s*(```|~~~)/gm)?.length ?? 0) % 2 === 1 || (!details && before.endsWith('`'))) continue
+    prose(content.slice(last, match.index))
+    last = match.index + whole.length
+    if (details === 'tool_calls') {
+      blocks.push({ kind: 'tool', name: unescape(/name="([^"]*)"/.exec(attributes)?.[1] ?? 'tool'), done: !/done="false"/.test(attributes) })
+    } else if (details === 'code_interpreter') {
+      blocks.push({ kind: 'tool', name: 'code interpreter', done: !/done="false"/.test(attributes) })
+    } else if (details) {
+      const seconds = Number(/duration="(\d+)"/.exec(attributes)?.[1])
+      const text = unescape(inner.replace(/<summary>[\s\S]*?<\/summary>/, '')).replace(/^> ?/gm, '').trim()
+      blocks.push({ kind: 'reasoning', text, seconds: Number.isFinite(seconds) ? seconds : undefined, done: true })
+    } else {
+      blocks.push({ kind: 'reasoning', text: thought.trim(), done: whole.endsWith(`</${tag}>`) })
+    }
+  }
+  prose(content.slice(last))
+  return blocks
+}
+
+export function blocksOf(message: Message): Block[] {
+  if (Array.isArray(message.output) && message.output.length) {
+    const blocks = blocksFromOutput(message.output)
+    if (blocks.some((block) => block.kind === 'text') || !message.content) return blocks
+    return [...blocks, ...blocksFromText(message.content).filter((block) => block.kind === 'text')]
+  }
+  return blocksFromText(message.content ?? '')
+}
+
+/** Just the answer: what gets copied, and what the model sees of its own earlier replies. */
+export const plainText = (message: Message): string =>
+  message.role === 'assistant'
+    ? blocksOf(message).flatMap((block) => (block.kind === 'text' ? [block.text] : [])).join('\n\n').trim()
+    : message.content
+
+/** Reasoning is saved the way the web page saves it, so it shows up properly there too. */
+export function withReasoning(reasoning: string, seconds: number, text: string): string {
+  if (!reasoning.trim()) return text
+  const quoted = escape(reasoning.trim()).split('\n').map((line) => `> ${line}`).join('\n')
+  return `<details type="reasoning" done="true" duration="${seconds}">\n<summary>Thought for ${seconds} seconds</summary>\n${quoted}\n</details>\n${text}`
+}
+
+export interface Citation { number: number; name: string; url?: string; excerpts: string[] }
+
+/** Numbers sources the way the server did when it told the model to cite them. */
+export function citations(sources: Source[] | undefined): Citation[] {
+  const byKey = new Map<string, Citation>()
+  for (const item of sources ?? []) {
+    item?.document?.forEach((text, i) => {
+      const meta = item.metadata?.[i]
+      const key = meta?.source ?? item.source?.id ?? item.source?.name ?? 'source'
+      let citation = byKey.get(key)
+      if (!citation) {
+        const url = [meta?.url, meta?.source, item.source?.url].find((u) => /^https?:/.test(u ?? ''))
+        citation = {
+          number: item.citation_ids?.[i] ?? byKey.size + 1,
+          name: meta?.title || meta?.name || (url ? new URL(url).hostname : item.source?.name) || key,
+          ...(url ? { url } : {}),
+          excerpts: []
+        }
+        byKey.set(key, citation)
+      }
+      citation.excerpts.push(text)
+    })
+  }
+  return [...byKey.values()].sort((a, b) => a.number - b.number)
+}
+
+// ----------------------------------------------------------------- streaming
+
+export interface Draft {
+  text: string
+  reasoning: string
+  /** Milliseconds timestamps, for "Thought for 4 seconds". */
+  reasoningStarted?: number
+  reasoningEnded?: number
+  sources: Source[]
+  usage?: Record<string, unknown>
+  error?: string
+}
+
+export const emptyDraft = (): Draft => ({ text: '', reasoning: '', sources: [] })
+
+export function applyEvents(draft: Draft, events: unknown[], now: number): Draft {
+  const next = { ...draft }
+  for (const raw of events) {
+    const event = raw as Record<string, any> | null
+    if (!event || typeof event !== 'object') continue
+    if (event.error) next.error = errorMessage(event.error, 'The model returned an error.')
+    if (Array.isArray(event.sources)) next.sources = [...next.sources, ...event.sources]
+    if (event.usage) next.usage = event.usage
+    // `message` instead of `delta` is a whole reply from a model that doesn't stream.
+    const delta = event.choices?.[0]?.delta ?? event.choices?.[0]?.message
+    const thought = delta?.reasoning_content ?? delta?.reasoning ?? delta?.thinking
+    if (typeof thought === 'string' && thought) {
+      next.reasoningStarted ??= now
+      next.reasoning += thought
+    }
+    if (typeof delta?.content === 'string' && delta.content) {
+      if (next.reasoning) next.reasoningEnded ??= now
+      next.text += delta.content
+    }
+  }
+  return next
+}
+
+export function draftContent(draft: Draft, now: number): string {
+  const seconds = Math.max(1, Math.round(((draft.reasoningEnded ?? now) - (draft.reasoningStarted ?? now)) / 1000))
+  return withReasoning(draft.reasoning, seconds, draft.text)
+}
+
+// ------------------------------------------------------------------ requests
+
+export const isImage = (file: Attachment): boolean =>
+  file.type === 'image' || !!file.content_type?.startsWith('image/')
+
+/** Where to load an attached image from: a data: URL, or an API path on the server. */
+export function imageLocation(file: Attachment): string {
+  const url = file.url || file.id || ''
+  if (/^(data:|\/api\/)/.test(url)) return url
+  if (/^https?:/.test(url)) {
+    const path = /\/api\/v1\/files\/[^/]+(\/content)?/.exec(url)?.[0]
+    return path ? (path.endsWith('/content') ? path : `${path}/content`) : ''
+  }
+  return url ? `/api/v1/files/${encodeURIComponent(url)}/content` : ''
+}
+
+export async function buildMessages(
+  messages: Message[], system: string, loadImage: (file: Attachment) => Promise<string | null>
+): Promise<{ role: string; content: unknown }[]> {
+  const out: { role: string; content: unknown }[] = system.trim() ? [{ role: 'system', content: system.trim() }] : []
+  for (const message of messages) {
+    if (message.role !== 'user' && message.role !== 'assistant') continue
+    const text = plainText(message)
+    const images = message.role === 'user' ? (message.files ?? []).filter(isImage) : []
+    const urls = (await Promise.all(images.map(loadImage))).filter((url): url is string => !!url)
+    if (urls.length) {
+      out.push({
+        role: message.role,
+        content: [...(text ? [{ type: 'text', text }] : []), ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))]
+      })
+    } else if (text) {
+      out.push({ role: message.role, content: text })
+    }
+  }
+  return out
+}
+
+/** Documents anywhere in the conversation stay available to every later question. */
+export function documents(messages: Message[]): Attachment[] {
+  const byId = new Map<string, Attachment>()
+  for (const message of messages) {
+    for (const file of message.files ?? []) {
+      if (!isImage(file) && file.id) byId.set(file.id, file)
+    }
+  }
+  return [...byId.values()]
+}
+
+// -------------------------------------------------------------------- titles
+
+export function titleFromReply(reply: unknown): string | null {
+  const text = (reply as any)?.choices?.[0]?.message?.content
+  if (typeof text !== 'string') return null
+  const json = /\{[\s\S]*\}/.exec(text)?.[0]
+  try {
+    const title = json ? JSON.parse(json).title : null
+    return typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : null
+  } catch {
+    return null
+  }
+}
+
+export function titleFromText(text: string): string {
+  const line = text.trim().split('\n')[0]?.replace(/\s+/g, ' ') ?? ''
+  if (!line) return 'New chat'
+  if (line.length <= 60) return line
+  const cut = line.slice(0, 60)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 30 ? cut.lastIndexOf(' ') : 60)}…`
+}

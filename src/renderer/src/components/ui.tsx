@@ -1,0 +1,78 @@
+import { X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+export function Dialog({ title, onClose, children, className = '' }: {
+  title: string; onClose: () => void; children: ReactNode; className?: string
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { ref.current?.showModal() }, [])
+  return (
+    <dialog ref={ref} className={`dialog ${className}`} aria-label={title} onClose={onClose}
+      onMouseDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
+      <div className="dialog-body">
+        <header>
+          <h2>{title}</h2>
+          <button className="icon" aria-label="Close" onClick={() => ref.current?.close()}><X size={18} /></button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+export function Confirm({ title, text, action, onConfirm, onClose }: {
+  title: string; text: string; action: string; onConfirm: () => void; onClose: () => void
+}) {
+  return (
+    <Dialog title={title} onClose={onClose} className="confirm">
+      <p>{text}</p>
+      <div className="actions">
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button danger" autoFocus onClick={() => { onConfirm(); onClose() }}>{action}</button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** A button with a popup below or above it. Closes on Escape, on an outside click, and when focus leaves. */
+export function Popup({ label, button, className = '', panelClass = '', children }: {
+  label: string; button: ReactNode; className?: string; panelClass?: string; children: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const box = panel.current!
+    const at = trigger.current!.getBoundingClientRect()
+    // Fixed, so a scrolling list can't cut it off; kept inside the window.
+    box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`
+    const below = at.bottom + 6
+    box.style.top = `${below + box.offsetHeight < innerHeight - 8 ? below : Math.max(8, at.top - box.offsetHeight - 6)}px`
+    box.style.visibility = 'visible'
+    box.querySelector<HTMLElement>('input, button')?.focus()
+    const outside = (e: MouseEvent): void => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    addEventListener('mousedown', outside)
+    return () => removeEventListener('mousedown', outside)
+  }, [open])
+  const close = (): void => { setOpen(false); trigger.current?.focus() }
+  return (
+    <div ref={root} className={`popup ${open ? 'open' : ''} ${className}`}
+      onBlur={(e) => { if (e.relatedTarget && !root.current?.contains(e.relatedTarget)) setOpen(false) }}
+      onKeyDown={(e) => {
+        if (!open) return
+        if (e.key === 'Escape') { e.stopPropagation(); close() }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          const items = [...panel.current!.querySelectorAll<HTMLElement>('input, button:not(:disabled)')]
+          const at = items.indexOf(document.activeElement as HTMLElement)
+          items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+          e.preventDefault()
+        }
+      }}>
+      <button ref={trigger} type="button" aria-label={label} aria-haspopup="true" aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>{button}</button>
+      {open && <div ref={panel} className={`panel ${panelClass}`}>{children(close)}</div>}
+    </div>
+  )
+}
