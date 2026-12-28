@@ -202,7 +202,10 @@ jobs:
           pkill -f "^$APP/Contents/MacOS/"
           sleep 2
           rm -rf "$HOME/Library/Application Support/WebUI Client"
-          hdiutil detach "$disk"
+          # Once moved, the app also ejects the disk image, after 5 seconds.
+          mounted() { [[ $(mount) == *"$disk"* ]]; }
+          for ((i = 0; i < 20; i++)); do mounted || break; sleep 1; done
+          if mounted; then echo '::error::The disk image was not ejected'; exit 1; fi
           codesign --verify --deep --strict "$APP"
           lipo -archs "$APP/Contents/MacOS/WebUI Client"
           node scripts/smoke-test.mjs "$APP/Contents/MacOS/WebUI Client" shots/test-build.png
