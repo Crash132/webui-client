@@ -27,6 +27,9 @@ const bridge: AppBridge = {
   saveText: (name, text) => ipcRenderer.invoke('save-text', name, text),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   notify: (title, body) => ipcRenderer.send('notify', title, body),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  installUpdate: () => ipcRenderer.send('install-update'),
+  onUpdates: listen('updates'),
   onChat: listen('chat'),
   onSignedOut: listen('signed-out'),
   onCommand: listen('command')

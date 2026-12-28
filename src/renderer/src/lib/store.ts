@@ -100,6 +100,7 @@ export function toast(text: string): void {
 export async function start(): Promise<void> {
   window.app.onChat(receive)
   window.app.onSignedOut((notice) => leave(notice))
+  window.app.onUpdates((updates) => { if (state.app) set({ app: { ...state.app, updates } }) })
   const app = await window.app.state()
   set({ app, phase: app.user ? 'ready' : 'sign-in', notice: app.problem })
   if (app.user) await enter()

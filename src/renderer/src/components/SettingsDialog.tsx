@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react'
 import type { Settings } from '../../../shared/types'
 import { signOut, updateSettings, useStore } from '../lib/store'
 import { Dialog } from './ui'
+import { UpdateControl, updateHint } from './Updates'
 
 const KEYS: Record<string, string> = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' }
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const app = useStore((s) => s.app)!
   const models = useStore((s) => s.models)
-  const { settings, server, user } = app
+  const { settings, server, user, updates } = app
   const [error, setError] = useState('')
   const change = async (patch: Partial<Settings>): Promise<void> => setError((await updateSettings(patch)) ?? '')
 
@@ -69,7 +70,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <button className="button" onClick={() => window.app.openExternal(server!.url)}>Open web page</button>
         </Row>
       </section>
-      <p className="fine">WebUI Client {app.version}. Not affiliated with Open WebUI.</p>
+      <section>
+        <h3>Updates</h3>
+        {updates.state !== 'unsupported' && <Row label="Update automatically" hint="Downloads new versions and installs them when you close the app.">
+          <Check checked={settings.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} label="Update automatically" />
+        </Row>}
+        <Row label={`Version ${app.version}`} hint={updateHint(updates)}><UpdateControl status={updates} /></Row>
+      </section>
+      <p className="fine">WebUI Client is not affiliated with Open WebUI.</p>
     </Dialog>
   )
 }

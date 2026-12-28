@@ -18,7 +18,14 @@ if (process.platform !== 'win32') {
   }
 }
 
-build({ targets: Platform.WINDOWS.createTarget(undefined, Arch.x64), publish: 'never' }).catch((error) => {
+// "--next <version>" builds only an installer, uncompressed and with that version, into dist-next/.
+// The update test uses it as the newer version.
+const next = process.argv[2] === '--next' ? process.argv[3] : null
+build({
+  targets: Platform.WINDOWS.createTarget(next ? 'nsis' : undefined, Arch.x64),
+  publish: 'never',
+  ...(next && { config: { extraMetadata: { version: next }, compression: 'store', directories: { output: 'dist-next' } } })
+}).catch((error) => {
   console.error(error)
   process.exit(1)
 })

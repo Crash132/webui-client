@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { AppState, Credentials, Reply, Settings } from '../shared/types'
 import { Client, describe, HttpError } from './client'
 import { Store } from './store'
+import { Updates } from './updates'
 
 // Lets tests and side-by-side setups keep their own settings.
 const profile = process.env.WEBUI_CLIENT_PROFILE
@@ -20,6 +21,7 @@ let tray: Tray | null = null
 let quitting = false
 let store: Store
 let client: Client
+let updates: Updates
 
 function titleBarColors(): { color: string; symbolColor: string } {
   return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#c9cecd' : '#48504f' }
@@ -135,6 +137,7 @@ function createMenu(): void {
 
 function applySettings(settings: Settings): string | undefined {
   nativeTheme.themeSource = settings.theme
+  updates.setAutomatic(settings.autoUpdate)
   if (app.isPackaged && process.platform === 'win32') {
     app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: settings.closeToTray ? [HIDDEN_FLAG] : [] })
   }
@@ -180,7 +183,7 @@ function registerIpc(resumed: Promise<void>): void {
     await resumed
     return {
       version: app.getVersion(), platform: process.platform, settings: store.settings, serverUrl: store.serverUrl,
-      server: client.server, user: client.user, problem: client.problem
+      server: client.server, user: client.user, problem: client.problem, updates: updates.status
     }
   })
   ipcMain.handle('connect', (_e, url: string) => client.connect(url))
@@ -219,6 +222,8 @@ function registerIpc(resumed: Promise<void>): void {
     await writeFile(result.filePath, text, 'utf8')
     return true
   })
+  ipcMain.handle('check-for-updates', () => updates.check())
+  ipcMain.on('install-update', () => updates.install())
   ipcMain.on('open-external', (_e, url: string) => openExternal(url))
   ipcMain.on('notify', (_e, title: string, body: string) => {
     if (window?.isFocused() || !Notification.isSupported()) return
@@ -243,6 +248,8 @@ if (!app.requestSingleInstanceLock()) {
     store = new Store()
     client = new Client(store)
     client.onSignedOut = (message) => window?.webContents.send('signed-out', message)
+    updates = new Updates()
+    updates.onChange = (status) => window?.webContents.send('updates', status)
     applySettings(store.settings)
     createMenu()
     registerIpc(client.resume())

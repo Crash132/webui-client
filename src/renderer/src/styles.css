@@ -145,6 +145,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; animation: pulse 1.4s ease-in-out infinite; }
 .rename { width: 100%; padding: 6px 9px !important; }
 .more { padding: 10px; }
+.update { margin: 8px; padding: 10px 10px 10px 12px; border-radius: 10px; background: var(--accent-soft); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.update .button { min-height: 30px; padding: 4px 12px; }
 .account { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); text-align: left; color: var(--soft); }
 .account:hover { background: var(--hover); }
 .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--page); display: grid; place-items: center; font-weight: 600; flex: none; }

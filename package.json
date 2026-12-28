@@ -1,7 +1,7 @@
 {
   "name": "webui-client",
   "productName": "WebUI Client",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "A Windows desktop client for Open WebUI servers",
   "author": "WebUI Client",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "dompurify": "^3.5.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "electron-vite": "^6.0.0",
     "highlight.js": "^11.13.0",
     "katex": "^0.19.4",

@@ -11,7 +11,22 @@ export interface Settings {
   openAtLogin: boolean
   hotkey: string
   notifyWhenDone: boolean
+  autoUpdate: boolean
 }
+
+export type UpdateStatus =
+  /** Not a Windows build, so there is nothing to update. */
+  | { state: 'unsupported' }
+  | { state: 'idle'; checked?: boolean }
+  | { state: 'checking' }
+  | { state: 'downloading'; version: string; percent: number }
+  /** Downloaded; installs on restart. */
+  | { state: 'ready'; version: string }
+  /** A newer version exists, but the portable app can't replace itself. */
+  | { state: 'available'; version: string }
+  | { state: 'error' }
+
+export const DOWNLOAD_PAGE = 'https://github.com/Crash132/webui-client/releases/latest'
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -23,7 +38,8 @@ export const DEFAULT_SETTINGS: Settings = {
   closeToTray: false,
   openAtLogin: false,
   hotkey: '',
-  notifyWhenDone: true
+  notifyWhenDone: true,
+  autoUpdate: true
 }
 
 export interface User {
@@ -86,6 +102,7 @@ export interface AppState {
   user: User | null
   /** Why a saved sign-in could not be used right now, e.g. the server is offline. */
   problem: string | null
+  updates: UpdateStatus
 }
 
 export type ChatEvent =
@@ -112,6 +129,9 @@ export interface AppBridge {
   saveText(name: string, text: string): Promise<boolean>
   openExternal(url: string): void
   notify(title: string, body: string): void
+  checkForUpdates(): Promise<void>
+  installUpdate(): void
+  onUpdates(handler: (status: UpdateStatus) => void): () => void
   onChat(handler: (event: ChatEvent) => void): () => void
   onSignedOut(handler: (message: string) => void): () => void
   onCommand(handler: (command: 'new-chat' | 'focus-composer' | 'settings') => void): () => void

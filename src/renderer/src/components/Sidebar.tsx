@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   archiveChat, deleteChat, exportChat, loadMoreChats, openChat, refreshChats, renameChat, searchChats, startNewChat, togglePin, useStore, type ChatItem
 } from '../lib/store'
+import { UpdateBanner } from './Updates'
 import { Confirm, Popup } from './ui'
 
 function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
@@ -78,6 +79,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
           {moreChats && <button className="link more" onClick={() => loadMoreChats()}>Show older chats</button>}
         </>}
       </div>
+      <UpdateBanner />
       <button className="account" onClick={onSettings} title="Settings (Ctrl+,)">
         <span className="avatar">{(user?.name || '?').slice(0, 1).toUpperCase()}</span>
         <span className="who"><b>{user?.name}</b><small>{serverName}</small></span>

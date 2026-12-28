@@ -5,17 +5,23 @@ Open WebUI server you already have and uses the models there. It does not contai
 
 ## Install
 
-GitHub builds the app files on Windows after each change. Open the latest finished
-[Windows build](https://github.com/Crash132/webui-client/actions/workflows/windows.yml), download one
-of these under **Artifacts**, and unzip it:
+Download one of these from the [latest release](https://github.com/Crash132/webui-client/releases/latest):
 
-- `WebUI-Client-Setup-1.0.1.exe` installs the app for your Windows account, with a Start menu entry
+- `WebUI-Client-Setup-….exe` installs the app for your Windows account, with a Start menu entry
   and an uninstaller.
-- `WebUI-Client-Portable-1.0.1.exe` runs without installing. It starts more slowly because it unpacks
+- `WebUI-Client-Portable-….exe` runs without installing. It starts more slowly because it unpacks
   itself each time.
 
 The files are not code-signed, so Windows SmartScreen may warn you the first time. Choose
 **More info**, then **Run anyway**.
+
+## Updates
+
+The installed app checks this repository's releases when it starts and every few hours. It downloads
+a newer version in the background, and installs it when you choose **Restart** or close the app. You
+can turn this off in Settings. Versions before 1.1.0 can't do this and have to be updated by hand.
+
+The portable app can't replace itself, so it only tells you when a newer version is out.
 
 ## First use
 
@@ -37,8 +43,8 @@ sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows.
 
 ## Not included
 
-Folders, image generation, voice, comparing several models at once, tools that ask for approval or
-run a terminal, and automatic updates of the app.
+Folders, image generation, voice, comparing several models at once, and tools that ask for approval
+or run a terminal.
 
 ## Development
 
@@ -54,7 +60,15 @@ npm run dist       # build the installer and portable exe into dist/
 
 `npm run dist` works on Windows and on Linux (Wine is not needed).
 
-- `src/main`: the window, tray, stored settings, and all communication with the server
+### Releasing a new version
+
+Publish a release on GitHub with the version as its tag, such as `1.2.0`. The **Windows build**
+workflow then builds that version, tests it (including updating itself), and attaches the files.
+Installed apps update once that has finished. There is nothing to upload by hand.
+
+### Code
+
+- `src/main`: the window, tray, updates, stored settings, and all communication with the server
 - `src/preload`: the bridge between the window and the main process
 - `src/renderer`: the interface (React)
 - `src/shared`: chat format, streaming, and address handling, covered by `test/`

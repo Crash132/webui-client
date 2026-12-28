@@ -10,8 +10,8 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  differentialPackage: false
   artifactName: WebUI-Client-Setup-${version}.${ext}
 portable:
   artifactName: WebUI-Client-Portable-${version}.${ext}
-publish: null
+# Where the installed app looks for updates.
+publish: { provider: github, owner: Crash132, repo: webui-client }
