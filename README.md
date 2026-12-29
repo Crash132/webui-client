@@ -76,6 +76,25 @@ ask before searching. A model whose Web Search setting is off never searches.
 - With an API key, replies arrive in larger steps, tools can't ask you to confirm something while
   they run, and temporary chats have no tools or web search.
 
+## Sections
+
+The sidebar has your folders from the Open WebUI web page as sections, between the pinned chats and the rest.
+Choose **+** to add one. To move a chat, drag it, or choose **Move to section…** in its menu. Pinned chats stay
+under Pinned wherever they are.
+
+Deleting a section keeps its chats, which go back to the others. The server does delete any tasks and memories
+that belong to the folder, and the folders inside it. Folders inside other folders are shown, but can only be made
+on the web page.
+
+Sections need Open WebUI 0.14 or newer, because older servers can delete the chats along with the folder. They
+don't show up if folders are turned off on the server or for your account.
+
+## Model controls
+
+Some models come with controls, such as how long to think, that are set up on the Open WebUI web page. The app
+shows them next to the message box. What you choose is saved on the server for each model, so the web page uses
+it too. **Default** goes back to the model's own setting.
+
 ## Shortcuts
 
 | Windows | Mac | Action |
@@ -93,7 +112,7 @@ shortcuts such as ⌘W and ⌘Q on to the app. Press them again once the window 
 
 ## Not included
 
-Folders, image generation, voice, comparing several models at once, terminals, and tools that need
+Image generation, voice, comparing several models at once, terminals, and tools that need
 the web page itself, such as ones that run code in the browser.
 
 ## Development

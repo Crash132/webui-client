@@ -1,7 +1,7 @@
 import { ArrowDown, LoaderCircle } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
-import { currentChat, openChat, retrySave, useStore } from '../lib/store'
+import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat } from '../lib/store'
 import { Composer } from './Composer'
 import { MessageView } from './MessageView'
 
@@ -48,7 +48,7 @@ export function ChatView() {
         </div>
       </div>}
       <div className="dock">
-        {empty && <Greeting temporary={chat.temporary} />}
+        {empty && <Greeting chat={chat} />}
         {away && !empty && <button className="to-bottom" aria-label="Go to the latest message" onClick={() => toBottom(true)}><ArrowDown size={17} /></button>}
         {chat.saveError && <div className="banner" role="alert">This chat isn't saved on the server. {chat.saveError} <button className="link" onClick={() => retrySave(chat.key)}>Try again</button></div>}
         <Composer key={chat.key} chatKey={chat.key} />
@@ -58,11 +58,12 @@ export function ChatView() {
   )
 }
 
-function Greeting({ temporary }: { temporary: boolean }) {
+function Greeting({ chat }: { chat: OpenChat }) {
   const name = useStore((s) => s.app?.user?.name.split(' ')[0])
-  return temporary
+  const section = useStore((s) => sectionFor(chat, s)?.name)
+  return chat.temporary
     ? <div className="greeting"><h1>Temporary chat</h1><p>This one won't be saved or show up in your list.</p></div>
-    : <div className="greeting"><h1>Hello{name && name !== 'API' ? `, ${name}` : ''}</h1></div>
+    : <div className="greeting"><h1>Hello{name && name !== 'API' ? `, ${name}` : ''}</h1>{section && <p>This chat will be in "{section}".</p>}</div>
 }
 
 function Suggestions() {

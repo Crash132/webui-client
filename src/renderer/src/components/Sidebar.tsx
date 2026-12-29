@@ -1,11 +1,10 @@
-import { Archive, Download, Ellipsis, PanelLeft, Pencil, Pin, PinOff, Search, Settings, SquarePen, Trash2, X } from 'lucide-react'
+import { PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  archiveChat, deleteChat, exportChat, loadMoreChats, openChat, refreshChats, renameChat, searchChats, startNewChat, togglePin, useStore, type ChatItem
-} from '../lib/store'
+import { loadMoreChats, refreshChats, searchChats, startNewChat, useStore, type ChatItem } from '../lib/store'
 import { hasShortcutKey, shortcut } from '../lib/platform'
+import { Item } from './ChatItem'
+import { DragArea, NoSection, Sections } from './Sections'
 import { UpdateBanner } from './Updates'
-import { Confirm, Popup } from './ui'
 
 function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
   const midnight = new Date().setHours(0, 0, 0, 0)
@@ -26,7 +25,7 @@ function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
 }
 
 export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings: () => void }) {
-  const { pinned, chats, moreChats, chatsError } = useStore((s) => s)
+  const { pinned, chats, moreChats, chatsError, folders } = useStore((s) => s)
   const user = useStore((s) => s.app?.user)
   const serverName = useStore((s) => s.app?.server?.config.name)
   const [query, setQuery] = useState('')
@@ -53,10 +52,8 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
     return () => { removeEventListener('keydown', onKey); removeEventListener('search:focus', focus) }
   }, [])
 
-  const groups = useMemo(() => {
-    const pins = new Set(pinned.map((c) => c.id))
-    return groupByDate(chats.filter((c) => !pins.has(c.id)))
-  }, [chats, pinned])
+  const pins = useMemo(() => new Set(pinned.map((c) => c.id)), [pinned])
+  const groups = useMemo(() => groupByDate(chats.filter((c) => !pins.has(c.id))), [chats, pins])
 
   return (
     <nav className="sidebar" aria-label="Chats">
@@ -74,13 +71,14 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
         const el = e.currentTarget
         if (!results && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
       }}>
-        {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : <>
+        {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : <DragArea>
           {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
-          {groups.map(([label, items]) => <Group key={label} label={label} items={items} />)}
-          {!pinned.length && !chats.length && !chatsError && <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>}
+          {folders && <Sections folders={folders} pins={pins} />}
+          <NoSection>{groups.map(([label, items]) => <Group key={label} label={label} items={items} folderId={null} />)}</NoSection>
+          {!pinned.length && !chats.length && !folders?.length && !chatsError && <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>}
           {chatsError && <p className="hint">Couldn't load your chats. {chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
           {moreChats && <button className="link more" onClick={() => loadMoreChats()}>Show older chats</button>}
-        </>}
+        </DragArea>}
       </div>
       <UpdateBanner />
       <button className="account" onClick={onSettings} title={`Settings (${shortcut(',')})`}>
@@ -92,41 +90,6 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   )
 }
 
-function Group({ label, items, pinned = false }: { label: string; items: ChatItem[]; pinned?: boolean }) {
-  return <section><h3>{label}</h3>{items.map((item) => <Item key={item.id} item={item} pinned={pinned} />)}</section>
-}
-
-function Item({ item, pinned }: { item: ChatItem; pinned: boolean }) {
-  const active = useStore((s) => s.open[s.current]?.id === item.id)
-  const answering = useStore((s) => Object.values(s.open).some((c) => c.id === item.id && c.streaming))
-  const [renaming, setRenaming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-
-  if (renaming) {
-    return <input className="rename" autoFocus defaultValue={item.title} aria-label="Chat name" onFocus={(e) => e.target.select()}
-      onBlur={(e) => { setRenaming(false); if (e.target.value.trim() !== item.title) void renameChat(item.id, e.target.value) }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-        if (e.key === 'Escape') { e.currentTarget.value = item.title; e.currentTarget.blur() }
-      }} />
-  }
-  return (
-    <div className={`chat-item ${active ? 'active' : ''}`}>
-      <button className="chat-title" aria-current={active} onClick={() => openChat(item.id)} onDoubleClick={() => setRenaming(true)} title={item.title}>
-        {item.title}
-      </button>
-      {answering && <span className="dot" title="Answering" />}
-      <Popup label={`Options for ${item.title}`} className="item-menu" panelClass="menu" button={<Ellipsis size={16} />}>
-        {(close) => <>
-          <button onClick={() => { close(); void togglePin(item.id) }}>{pinned ? <><PinOff size={15} /> Unpin</> : <><Pin size={15} /> Pin</>}</button>
-          <button onClick={() => { close(); setRenaming(true) }}><Pencil size={15} /> Rename</button>
-          <button onClick={() => { close(); void exportChat(item.id) }}><Download size={15} /> Export</button>
-          <button onClick={() => { close(); void archiveChat(item.id) }}><Archive size={15} /> Archive</button>
-          <button className="danger" onClick={() => { close(); setDeleting(true) }}><Trash2 size={15} /> Delete</button>
-        </>}
-      </Popup>
-      {deleting && <Confirm title="Delete this chat?" text={`"${item.title}" will be deleted from the server, so it disappears everywhere. This can't be undone.`}
-        action="Delete chat" onConfirm={() => deleteChat(item.id)} onClose={() => setDeleting(false)} />}
-    </div>
-  )
+function Group({ label, items, pinned, folderId }: { label: string; items: ChatItem[]; pinned?: boolean; folderId?: null }) {
+  return <section><h3>{label}</h3>{items.map((item) => <Item key={item.id} item={item} pinned={pinned} folderId={folderId} />)}</section>
 }
