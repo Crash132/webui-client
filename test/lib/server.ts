@@ -24,7 +24,17 @@ export interface SavedChat {
   title: string
   pinned: boolean
   updated_at: number
+  folder_id: string | null
   chat: any
+}
+
+export interface SavedFolder {
+  id: string
+  name: string
+  user_id: string
+  parent_id: string | null
+  is_expanded: boolean
+  write_access: boolean
 }
 
 class Refusal extends Error {
@@ -34,6 +44,9 @@ class Refusal extends Error {
 
 export class FakeServer {
   chats = new Map<string, SavedChat>()
+  folders = new Map<string, SavedFolder>()
+  /** Whether folders are on, and allowed. */
+  foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
   settings: any = { ui: {} }
   /** Every request, as "METHOD /path". */
@@ -49,7 +62,13 @@ export class FakeServer {
 
   addChat(title: string, extra: Partial<SavedChat> = {}): string {
     const id = randomUUID()
-    this.chats.set(id, { id, title, pinned: false, updated_at: ++this.clock, chat: { history: { currentId: null, messages: {} } }, ...extra })
+    this.chats.set(id, { id, title, pinned: false, folder_id: null, updated_at: ++this.clock, chat: { history: { currentId: null, messages: {} } }, ...extra })
+    return id
+  }
+
+  addFolder(name: string, extra: Partial<SavedFolder> = {}): string {
+    const id = randomUUID()
+    this.folders.set(id, { id, name, user_id: 'me', parent_id: null, is_expanded: false, write_access: true, ...extra })
     return id
   }
 
@@ -74,7 +93,7 @@ export class FakeServer {
     }
   }
 
-  protected answer(method: string, path: string, query: URLSearchParams, body: any): unknown {
+  private answer(method: string, path: string, query: URLSearchParams, body: any): unknown {
     switch (`${method} ${path}`) {
       case 'GET /api/models': return { data: this.models }
       case 'GET /api/v1/users/user/settings': return this.settings
@@ -83,10 +102,20 @@ export class FakeServer {
         this.settings = { ...this.settings, ui: { ...this.settings?.ui, ...body.ui } }
         return this.settings
       case 'POST /api/chat/completions': return this.complete(body)
-      case 'POST /api/v1/chats/new': return this.chats.get(this.addChat(body.chat.title, { chat: body.chat }))
+      case 'POST /api/v1/chats/new':
+        this.mustWrite(body.folder_id)
+        return this.chats.get(this.addChat(body.chat.title, { chat: body.chat, folder_id: body.folder_id ?? null }))
       case 'GET /api/v1/chats/pinned': return this.list((chat) => chat.pinned)
-      case 'GET /api/v1/chats/': return this.page(this.list((chat) => !chat.pinned), query, 60)
+      case 'GET /api/v1/chats/':
+        // models/chats.py: leaves out pinned chats, and ones in folders unless told otherwise.
+        return this.page(this.list((chat) => !chat.pinned && (query.get('include_folders') === 'true' || !chat.folder_id)), query, 60)
+      case 'GET /api/v1/chats/search':
+        return this.list((chat) => chat.title.toLowerCase().includes(query.get('text')!.toLowerCase()))
     }
+    if (path.startsWith('/api/v1/folders/')) return this.answerFolders(method, path.slice('/api/v1/folders/'.length), query, body)
+    const inFolder = /^\/api\/v1\/chats\/folder\/([^/]+)\/list$/.exec(path)?.[1]
+    // Ten at a time, pinned ones included.
+    if (method === 'GET' && inFolder) return this.page(this.list((chat) => chat.folder_id === inFolder), query, 10)
     const [, id = '', action = ''] = /^\/api\/v1\/chats\/([^/]+)\/?(.*)$/.exec(path) ?? []
     const chat = this.chats.get(id)
     // routers/chats.py: a chat that isn't there is a 401.
@@ -97,25 +126,58 @@ export class FakeServer {
     }
     if (method === 'DELETE' && !action) return this.chats.delete(id)
     if (method === 'POST' && action === 'pin') { chat.pinned = !chat.pinned; return chat }
+    if (method === 'POST' && action === 'folder') { this.mustWrite(body.folder_id); chat.folder_id = body.folder_id; return chat }
     if (method === 'POST' && !action) { Object.assign(chat, body.chat.title ? { title: body.chat.title } : {}); return chat }
     throw new Refusal(404, `Not in the test server: ${method} ${path}`)
   }
 
-  protected list(which: (chat: SavedChat) => boolean): object[] {
+  private mustWrite(folderId: string | null | undefined): void {
+    if (folderId && !this.folders.get(folderId)?.write_access) throw new Refusal(404, "We could not find what you're looking for :/")
+  }
+
+  /** As in routers/folders.py. */
+  private answerFolders(method: string, path: string, query: URLSearchParams, body: any): unknown {
+    if (!this.foldersOn) throw new Refusal(403, 'You do not have permission to access this resource.')
+    if (method === 'GET' && !path) return [...this.folders.values()]
+    if (method === 'POST' && !path) {
+      if ([...this.folders.values()].some((f) => !f.parent_id && f.name === body.name)) throw new Refusal(400, 'Folder already exists')
+      return this.folders.get(this.addFolder(body.name))
+    }
+    const [id = '', ...action] = path.split('/')
+    const folder = this.folders.get(id)
+    if (!folder) throw new Refusal(404, "We could not find what you're looking for :/")
+    if (method === 'POST' && action.join('/') === 'update') return Object.assign(folder, { name: body.name })
+    // Someone else's folder comes back as it was, without an error.
+    if (method === 'POST' && action.join('/') === 'update/expanded') return folder.user_id === 'me' ? Object.assign(folder, { is_expanded: body.is_expanded }) : folder
+    if (method === 'DELETE' && !action.length) {
+      const gone = new Set([id])
+      for (const inner of gone) for (const f of this.folders.values()) if (f.parent_id === inner) gone.add(f.id)
+      for (const chat of [...this.chats.values()].filter((c) => gone.has(c.folder_id!))) {
+        // The chats go too unless told otherwise.
+        if (query.get('delete_contents') !== 'false') this.chats.delete(chat.id)
+        else chat.folder_id = null
+      }
+      for (const each of gone) this.folders.delete(each)
+      return true
+    }
+    throw new Refusal(404, `Not in the test server: ${method} folders/${path}`)
+  }
+
+  private list(which: (chat: SavedChat) => boolean): object[] {
     return [...this.chats.values()].filter(which).sort((a, b) => b.updated_at - a.updated_at)
       .map(({ id, title, updated_at }) => ({ id, title, updated_at }))
   }
 
-  protected page(items: object[], query: URLSearchParams, size: number): object[] {
+  private page(items: object[], query: URLSearchParams, size: number): object[] {
     const page = Number(query.get('page') ?? 1)
     return items.slice((page - 1) * size, page * size)
   }
 
-  protected startChat(_body: any): string { return this.addChat('New Chat') }
-
   private complete(body: any): object {
+    // main.py: a folder that isn't there is refused before the chat is made.
+    if (!body.chat_id) this.mustWrite(body.folder_id)
     this.asked.push(body)
-    const id = body.chat_id ?? this.startChat(body)
+    const id = body.chat_id ?? this.addChat('New Chat', { folder_id: body.folder_id ?? null })
     const { messages } = this.chats.get(id)!.chat.history
     const question = body.user_message
     messages[question.id] = { ...question, childrenIds: [...(messages[question.id]?.childrenIds ?? []), body.id] }

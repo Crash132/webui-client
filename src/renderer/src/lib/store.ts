@@ -4,6 +4,8 @@ import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as options from '../../../shared/controls'
 import type { Controls, Picks } from '../../../shared/controls'
 import { errorMessage } from '../../../shared/errors'
+import * as folders from '../../../shared/folders'
+import type { Folder } from '../../../shared/folders'
 import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
 import type { AppState, ChatEvent, Live, Settings } from '../../../shared/types'
@@ -35,11 +37,16 @@ export interface OpenChat {
   loading: boolean
   loadError: string | null
   saveError: string | null
+  /** The section to start a new chat in. Once the chat is saved, the server knows where it is. */
+  folderId?: string
   /** The chat's settings from the web page. */
   params?: Record<string, unknown>
   /** The reply being written, if any. */
   streaming: Streaming | null
 }
+
+/** The chats in a section, as far as they have been loaded. */
+export interface SectionChats { items: ChatItem[]; pages: number; more: boolean; error?: string }
 
 export interface Streaming {
   messageId: string
@@ -63,6 +70,10 @@ export interface State {
   pinned: ChatItem[]
   chats: ChatItem[]
   moreChats: boolean
+  /** The user's sections, or null if the server has none for them. Then `chats` has every chat. */
+  folders: Folder[] | null
+  /** By folder ID, for sections that have been opened. */
+  folderChats: Record<string, SectionChats>
   chatsError: string | null
   current: string
   open: Record<string, OpenChat>
@@ -80,7 +91,7 @@ const newChat = (model: string, temporary = false): OpenChat => ({
 const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
-  pinned: [], chats: [], moreChats: false,
+  pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
   chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null
 }
 
@@ -148,10 +159,11 @@ function leave(notice: string | null): void {
   for (const id of runs.keys()) forgetRun(id)
   unsavedPicks = []
   savedPicks = {}
+  openedHere.clear()
   const blank = newChat('')
   set({
-    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], current: blank.key, open: { [blank.key]: blank },
-    app: state.app && { ...state.app, user: null }, webSearch: false
+    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
+    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false
   })
 }
 
@@ -279,21 +291,38 @@ async function checkOptions(error: unknown): Promise<void> {
 
 // ----------------------------------------------------------------- the list
 
+/** Goes up when a list that is still on its way can no longer be used. */
 let listRequest = 0
+/** Changes to sections that the server doesn't have yet. */
+let changes = 0
+
 export async function refreshChats(): Promise<void> {
+  // The lists would still show how things were. The last change refreshes them.
+  if (changes) return
   const request = ++listRequest
   const pages = Math.max(1, Math.ceil(state.chats.length / PAGE))
   try {
-    const [pinned, ...loaded] = await Promise.all([
+    const sections = await loadFolders()
+    if (request !== listRequest) return
+    // Shown ahead of the chats, but not the other way around: chats leave the main list only if they have a section.
+    if (sections && state.folders) set({ folders: sections })
+    const [pinned, inSections, ...loaded] = await Promise.all([
       api<ChatItem[]>('GET', '/api/v1/chats/pinned').catch(() => []),
-      ...Array.from({ length: pages }, (_, i) => api<ChatItem[]>('GET', `/api/v1/chats/?page=${i + 1}&include_folders=true`))
+      Promise.all(opened(sections).map(async ({ id }) => [id, await loadSection(id)] as const)),
+      ...Array.from({ length: pages }, (_, i) => api<ChatItem[]>('GET', listPath(i + 1, sections)))
     ])
     if (request !== listRequest) return
-    set({ pinned: pinned!, chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null })
+    set({
+      folders: sections, folderChats: Object.fromEntries(inSections),
+      pinned: pinned.map(named), chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null
+    })
   } catch (e) {
     if (request === listRequest) set({ chatsError: message(e) })
   }
 }
+
+/** Without sections, chats that are in one belong with the others. */
+const listPath = (page: number, sections: Folder[] | null): string => `/api/v1/chats/?page=${page}&include_folders=${!sections}`
 
 const UNNAMED = 'New Chat'
 /** Until the server has named a new chat, show the start of its first question. */
@@ -311,8 +340,8 @@ export async function loadMoreChats(): Promise<void> {
   const request = listRequest
   try {
     const page = Math.floor(state.chats.length / PAGE) + 1
-    const items = await api<ChatItem[]>('GET', `/api/v1/chats/?page=${page}&include_folders=true`)
-    if (request === listRequest) set({ chats: unique([...state.chats, ...items]), moreChats: items.length >= PAGE })
+    const items = await api<ChatItem[]>('GET', listPath(page, state.folders))
+    if (request === listRequest) set({ chats: unique([...state.chats, ...items.map(named)]), moreChats: items.length >= PAGE })
   } catch (e) {
     toast(message(e))
   } finally {
@@ -323,14 +352,21 @@ export async function loadMoreChats(): Promise<void> {
 export const searchChats = (text: string): Promise<ChatItem[]> =>
   api<ChatItem[]>('GET', `/api/v1/chats/search?text=${encodeURIComponent(text)}&page=1`)
 
+/** Changes every list a chat can be in. */
+const inLists = (change: (items: ChatItem[]) => ChatItem[]): Pick<State, 'chats' | 'pinned' | 'folderChats'> => ({
+  chats: change(state.chats), pinned: change(state.pinned),
+  folderChats: Object.fromEntries(Object.entries(state.folderChats).map(([id, list]) => [id, { ...list, items: change(list.items) }]))
+})
+const listed = (id: string): ChatItem | undefined =>
+  [state.pinned, state.chats, ...Object.values(state.folderChats).map((list) => list.items)].flat().find((item) => item.id === id)
+
 const keyOf = (id: string): string | undefined => Object.values(state.open).find((chat) => chat.id === id)?.key
 
 export async function renameChat(id: string, title: string): Promise<void> {
   title = title.trim()
   if (!title) return
-  const rename = (items: ChatItem[]): ChatItem[] => items.map((item) => (item.id === id ? { ...item, title } : item))
-  const before = { chats: state.chats, pinned: state.pinned }
-  set({ chats: rename(state.chats), pinned: rename(state.pinned) })
+  const before = { chats: state.chats, pinned: state.pinned, folderChats: state.folderChats }
+  set(inLists((items) => items.map((item) => (item.id === id ? { ...item, title } : item))))
   try {
     await api('POST', `/api/v1/chats/${id}`, { chat: { title } })
     const key = keyOf(id)
@@ -385,11 +421,165 @@ function forget(id: string): void {
   set({ open })
 }
 
+// ---------------------------------------------------------------- sections
+
+const SECTION_PAGE = 10
+
+/**
+ * Sections opened or closed here that the server won't remember, because someone else shared them.
+ * Forgotten when the app closes.
+ */
+const openedHere = new Map<string, boolean>()
+
+/** The user's folders, or null if the server has none for them. */
+async function loadFolders(): Promise<Folder[] | null> {
+  if (!folders.hasFolders(state.app?.server?.config, state.app?.user)) return null
+  try {
+    const all = await api<Folder[]>('GET', '/api/v1/folders/')
+    return all.map(({ id, name, user_id, parent_id, is_expanded, write_access }) =>
+      ({ id, name, user_id, parent_id, is_expanded: openedHere.get(id) ?? is_expanded, write_access }))
+  } catch (e) {
+    // Turned off or not allowed after all. With any other trouble, what was there stays.
+    return e instanceof RequestError && [401, 403, 404].includes(e.status) ? null : state.folders
+  }
+}
+
+/** The sections whose chats are in view: open, and not inside a closed one. */
+const opened = (all: Folder[] | null): Folder[] =>
+  folders.flatten(folders.sectionsOf(all ?? []), (section) => section.is_expanded).map(({ section }) => section).filter((section) => section.is_expanded)
+
+async function loadSection(id: string): Promise<SectionChats> {
+  const pages = state.folderChats[id]?.pages ?? 1
+  try {
+    const loaded = await Promise.all(Array.from({ length: pages }, (_, i) =>
+      api<ChatItem[]>('GET', `/api/v1/chats/folder/${encodeURIComponent(id)}/list?page=${i + 1}&sort_by=updated_at&sort_dir=desc`)))
+    return { items: unique(loaded.flat()).map(named), pages, more: loaded.at(-1)!.length >= SECTION_PAGE }
+  } catch (e) {
+    return { ...(state.folderChats[id] ?? { items: [], pages: 1, more: false }), error: message(e) }
+  }
+}
+
+async function showSection(id: string): Promise<void> {
+  const request = listRequest
+  const list = await loadSection(id)
+  // Otherwise a refresh is on its way, and brings them too.
+  if (request === listRequest) set({ folderChats: { ...state.folderChats, [id]: list } })
+}
+
+export async function loadMoreInSection(id: string): Promise<void> {
+  const list = state.folderChats[id]
+  if (list && !list.error) set({ folderChats: { ...state.folderChats, [id]: { ...list, pages: list.pages + 1 } } })
+  await refreshChats()
+}
+
+/** Changes to sections go to the server one after another, so that the last one counts. */
+let changing: Promise<unknown> = Promise.resolve()
+async function change(problem: string, work: () => Promise<unknown>): Promise<boolean> {
+  changes++
+  listRequest++
+  const run = changing.then(work)
+  changing = run.catch(() => {})
+  let done = true
+  try {
+    await run
+  } catch (e) {
+    done = false
+    toast(`${problem} ${message(e)}`)
+  }
+  changes--
+  // Also puts things back if it didn't work.
+  await refreshChats()
+  return done
+}
+
+const setFolder = (id: string, patch: Partial<Folder>): void =>
+  set({ folders: state.folders?.map((folder) => (folder.id === id ? { ...folder, ...patch } : folder)) ?? null })
+
+export async function toggleSection(id: string): Promise<void> {
+  const folder = state.folders?.find((f) => f.id === id)
+  if (!folder) return
+  const is_expanded = !folder.is_expanded
+  setFolder(id, { is_expanded })
+  const saved = change(`Couldn't save that "${folder.name}" is ${is_expanded ? 'open' : 'closed'}.`, async () => {
+    const now = await api<Folder>('POST', folders.folderPath(id, '/update/expanded'), { is_expanded })
+    if (now.is_expanded === is_expanded) openedHere.delete(id)
+    else openedHere.set(id, is_expanded)
+  })
+  // The sections inside may be open already.
+  for (const section of opened(state.folders)) if (!state.folderChats[section.id]) void showSection(section.id)
+  await saved
+}
+
+export async function createSection(name: string): Promise<void> {
+  name = name.trim()
+  if (name) await change("Couldn't add the section.", () => api('POST', '/api/v1/folders/', { name }))
+}
+
+export async function renameSection(id: string, name: string): Promise<void> {
+  name = name.trim()
+  if (!name) return
+  setFolder(id, { name })
+  await change("Couldn't rename the section.", () => api('POST', folders.folderPath(id, '/update'), { name }))
+}
+
+/** Deletes a section and the ones inside it. The chats in them are kept. */
+export async function deleteSection(id: string): Promise<void> {
+  await change("Couldn't delete the section.", () => api('DELETE', folders.deleteFolderPath(id)))
+}
+
+/** Puts a chat in a section, or takes it out of the one it is in (null). A reply that is being written carries on. */
+export async function moveChat(id: string, folderId: string | null): Promise<void> {
+  const item = listed(id)
+  const pinned = state.pinned.some((c) => c.id === id)
+  const folder = state.folders?.find((f) => f.id === folderId)
+  if (item && !pinned) {
+    const lists = inLists((items) => items.filter((c) => c.id !== id))
+    const add = (items: ChatItem[]): ChatItem[] => [...items, item].sort((a, b) => b.updated_at - a.updated_at)
+    if (folderId === null) lists.chats = add(lists.chats)
+    else if (lists.folderChats[folderId]) lists.folderChats[folderId] = { ...lists.folderChats[folderId], items: add(lists.folderChats[folderId].items) }
+    set(lists)
+  }
+  const moved = await change("Couldn't move the chat.", () => api('POST', `/api/v1/chats/${id}/folder`, { folder_id: folderId }))
+  if (!moved) return
+  // Say so where the list doesn't show it.
+  const where = folder ? `in "${folder.name}"` : 'not in a section any more'
+  if (pinned) toast(`The chat is ${where}. It stays under Pinned until you unpin it.`)
+  else if (!item || (folder && !opened(state.folders).some((f) => f.id === folderId))) toast(`The chat is ${where}.`)
+}
+
+/** Where a chat is, for the lists that don't tell. */
+export const folderOf = async (id: string): Promise<string | null> =>
+  (await api<{ folder_id?: string | null }>('GET', `/api/v1/chats/${id}`)).folder_id ?? null
+
+/** The section a new chat will be in, if it is still there. */
+export const sectionFor = (chat: OpenChat, s: State): Folder | undefined =>
+  chat.id || chat.temporary ? undefined : s.folders?.find((folder) => folder.id === chat.folderId && folder.write_access)
+
+/** Makes a request that may create a chat, in its section if it has one. */
+async function creating<T>(key: string, request: (where: { folder_id?: string }) => Promise<T>): Promise<T> {
+  const folder = sectionFor(state.open[key]!, state)
+  if (!folder) return request({})
+  try {
+    return await request({ folder_id: folder.id })
+  } catch (e) {
+    // The server creates nothing if the folder isn't there. The message matters more than where it goes.
+    if (!(e instanceof RequestError) || e.status !== 404) throw e
+    const now = await loadFolders()
+    if (now?.some((f) => f.id === folder.id && f.write_access)) throw e
+    if (state.open[key]) setChat(key, { folderId: undefined })
+    toast(`"${folder.name}" is gone, so this chat isn't in a section.`)
+    return request({})
+  }
+}
+
 // ------------------------------------------------------------ opening chats
 
-export function startNewChat(temporary = false): void {
+export function startNewChat(temporary = false, folderId?: string): void {
   const model = currentChat(state).model
-  const chat = newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary)
+  const chat = {
+    ...newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary),
+    ...(folderId ? { folderId } : {})
+  }
   // Finished chats are cheap to load again; ones still being answered or saved have to stay.
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || saving.has(c.key)))
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
@@ -406,8 +596,7 @@ const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'mo
 
 export async function openChat(id: string): Promise<void> {
   const existing = keyOf(id)
-  const item = [...state.pinned, ...state.chats].find((c) => c.id === id)
-  const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: item?.title ?? 'Chat', loading: true }
+  const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true }
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key)))
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   await reloadChat(chat.key)
@@ -486,7 +675,8 @@ async function saveNew(key: string): Promise<void> {
   const saved = await findSaved(key)
   const chat = state.open[key]!
   if (!saved) {
-    const { id } = await api<{ id: string }>('POST', '/api/v1/chats/new', { chat: { ...payload(chat, chat.history), title: chat.title } })
+    const { id } = await creating(key, (where) =>
+      api<{ id: string }>('POST', '/api/v1/chats/new', { ...where, chat: { ...payload(chat, chat.history), title: chat.title } }))
     return setChat(key, { id })
   }
   const theirs: History | undefined = saved.chat?.history
@@ -714,8 +904,9 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
     if (!runs.has(messageId)) return
     const chat = state.open[key]!
     const { childrenIds: _, ...question } = chat.history.messages[chat.history.messages[messageId]!.parentId!]!
-    const started = await api<{ chat_id?: string }>('POST', '/api/chat/completions', {
+    const started = await creating(key, (where) => api<{ chat_id?: string }>('POST', '/api/chat/completions', {
       ...body,
+      ...where,
       id: messageId,
       // Any name will do for the server to run its built-in tools. A real one also lets them ask questions.
       session_id: state.app!.liveId ?? crypto.randomUUID(),
@@ -723,7 +914,7 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
       user_message: question,
       ...(temporary ?? chat.id ? { chat_id: temporary ?? chat.id } : {}),
       background_tasks: { title_generation: isFirst && !temporary, tags_generation: isFirst && !temporary, follow_up_generation: false }
-    })
+    }))
     if (!temporary && !started?.chat_id) throw new Error("The server didn't start a reply.")
     if (!runs.has(messageId)) return
     begun(messageId, started?.chat_id)
