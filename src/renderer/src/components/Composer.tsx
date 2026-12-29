@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { readImage, uploadDocument } from '../lib/files'
 import { currentChat, getState, send, setWebSearch, stop, toast, useStore, webSearchFor } from '../lib/store'
+import { ModelControls } from './ModelControls'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
 
@@ -107,6 +108,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
         <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
         <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
         {asksToSearch && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Search the web for each message"><Globe size={16} /> Search web</button>}
+        <ModelControls />
         <span className="grow" />
         {streaming
           ? <button className="send" aria-label="Stop" title="Stop (Esc)" disabled={stopping} onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>

@@ -206,6 +206,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .toggle { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 17px; color: var(--soft); font-size: 14px; }
 .toggle:hover { background: var(--hover); }
 .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+.control-picker { min-width: 0; }
+.control-picker > button { display: flex; align-items: center; gap: 6px; height: 34px; max-width: 100%; padding: 0 10px; border-radius: 17px; color: var(--soft); font-size: 14px; white-space: nowrap; }
+.control-picker > button:hover, .control-picker.open > button { background: var(--hover); }
+.control-picker > button > svg { flex: none; }
+.control-picker b { font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.model-control { width: 240px; max-height: 60vh; overflow-y: auto; }
+.model-control button { text-align: left; }
+.model-control button span { min-width: 0; overflow-wrap: anywhere; }
+.model-control small { color: var(--soft); }
+.model-control button svg { color: var(--accent); flex: none; }
+.slider { padding: 8px 10px 6px; }
+.slider input { width: 100%; margin: 0; accent-color: var(--accent); display: block; }
+.slider div { display: flex; justify-content: space-between; gap: 10px; color: var(--soft); font-size: 12px; padding-top: 4px; }
 .send { width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: var(--page); display: grid; place-items: center; }
 .send:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 84%, var(--page)); }
 .send:disabled { opacity: .25; }

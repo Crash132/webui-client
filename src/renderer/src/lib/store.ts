@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
+import * as options from '../../../shared/controls'
+import type { Controls, Picks } from '../../../shared/controls'
 import { errorMessage } from '../../../shared/errors'
 import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
@@ -12,6 +14,7 @@ export interface Model {
   description: string
   /** Tools an administrator attached to this model. */
   tools: string[]
+  controls: Controls
   info?: native.ModelInfo
 }
 
@@ -53,6 +56,10 @@ export interface State {
   notice: string | null
   models: Model[]
   modelsError: string | null
+  /** The controls of every model, including those left out of `models`. */
+  controls: Record<string, Controls>
+  /** Options picked for them, as in the user's settings on the server. */
+  picks: Picks
   pinned: ChatItem[]
   chats: ChatItem[]
   moreChats: boolean
@@ -72,7 +79,8 @@ const newChat = (model: string, temporary = false): OpenChat => ({
 
 const first = newChat('')
 let state: State = {
-  phase: 'loading', app: null, notice: null, models: [], modelsError: null, pinned: [], chats: [], moreChats: false,
+  phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
+  pinned: [], chats: [], moreChats: false,
   chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null
 }
 
@@ -93,7 +101,8 @@ export const getState = (): State => state
 export const currentChat = (s: State): OpenChat => s.open[s.current]!
 
 class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  readonly status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
   /** The connection or a proxy gave up, so the server may have done what was asked all the same. */
   get unsure(): boolean { return [0, 408, 502, 503, 504].includes(this.status) || this.status >= 520 }
 }
@@ -132,14 +141,16 @@ export async function signedIn(): Promise<void> {
 }
 
 async function enter(): Promise<void> {
-  await Promise.all([loadModels(), refreshChats()])
+  await Promise.all([loadModels(), loadPicks(), refreshChats()])
 }
 
 function leave(notice: string | null): void {
   for (const id of runs.keys()) forgetRun(id)
+  unsavedPicks = []
+  savedPicks = {}
   const blank = newChat('')
   set({
-    phase: 'sign-in', notice, models: [], pinned: [], chats: [], current: blank.key, open: { [blank.key]: blank },
+    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], current: blank.key, open: { [blank.key]: blank },
     app: state.app && { ...state.app, user: null }, webSearch: false
   })
 }
@@ -174,6 +185,7 @@ export const setWebSearch = (on: boolean): void => set({ webSearch: on })
 export async function loadModels(): Promise<void> {
   try {
     const { data } = await api<{ data: any[] }>('GET', '/api/models')
+    const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
     const models: Model[] = (data ?? [])
       .filter((m) => !m.info?.meta?.hidden)
       .map((m) => ({
@@ -181,9 +193,10 @@ export async function loadModels(): Promise<void> {
         name: m.name || m.id,
         description: m.info?.meta?.description ?? '',
         tools: m.info?.meta?.toolIds ?? [],
+        controls: controls[m.id]!,
         info: m.info
       }))
-    set({ models, modelsError: null })
+    set({ models, controls, modelsError: null })
     const chat = currentChat(state)
     if (!models.some((m) => m.id === chat.model) && !chat.id) setChat(chat.key, { model: preferredModel() })
   } catch (e) {
@@ -202,6 +215,66 @@ function preferredModel(): string {
 
 export function chooseModel(id: string): void {
   setChat(state.current, { model: id })
+}
+
+// ----------------------------------------------------------- model controls
+
+/** The picks as the server has them, and the ones it doesn't have yet. */
+let savedPicks: Picks = {}
+let unsavedPicks: [model: string, control: string, option: string | null][] = []
+let savingPicks = false
+const showPicks = (): void => set({ picks: unsavedPicks.reduce((picks, pick) => options.withPick(picks, ...pick), savedPicks) })
+
+async function loadPicks(): Promise<void> {
+  if (!runsReplies() || savingPicks) return
+  try {
+    const settings = await api('GET', '/api/v1/users/user/settings')
+    if (savingPicks) return
+    savedPicks = options.picksIn(settings)
+    showPicks()
+  } catch { /* Keep what we have. */ }
+}
+
+/** Picks an option for a model, or its default (null). Saved where the web page keeps it. */
+export function pickOption(model: string, control: string, option: string | null): void {
+  unsavedPicks.push([model, control, option])
+  showPicks()
+  if (!savingPicks) void savePicks()
+}
+
+async function savePicks(): Promise<void> {
+  savingPicks = true
+  while (unsavedPicks.length) {
+    // A slider passes through several options on its way.
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    const picks = unsavedPicks
+    unsavedPicks = []
+    if (!picks.length) break // Signed out.
+    try {
+      // Read right before, so that nothing the web page has changed gets lost. If that fails, nothing is written.
+      const settings = await api('GET', '/api/v1/users/user/settings')
+      const next = picks.reduce((all, pick) => options.withPick(all, ...pick), options.picksIn(settings))
+      await api('POST', '/api/v1/users/user/settings/update', options.settingsWithPicks(settings, next))
+      if (state.phase === 'ready') savedPicks = next
+    } catch (e) {
+      toast(`Couldn't save that choice. ${message(e)}`)
+    }
+    showPicks()
+  }
+  savingPicks = false
+}
+
+/**
+ * An option can be taken away while it is still on offer here. The question stays in the chat; with the models
+ * loaded again, the choice is back to the default and Try again works.
+ */
+async function checkOptions(error: unknown): Promise<void> {
+  if (!options.optionGone(error)) return
+  const sent = JSON.stringify(options.picksToSend(state.picks, state.controls))
+  await loadModels()
+  toast(JSON.stringify(options.picksToSend(state.picks, state.controls)) === sent
+    ? "The server doesn't have that option any more. Pick another one, then choose Try again below your message."
+    : "The server doesn't have that option any more, so it's back to the default. Choose Try again below your message.")
 }
 
 // ----------------------------------------------------------------- the list
@@ -345,6 +418,7 @@ export function catchUp(): void {
   if (state.phase !== 'ready') return
   for (const chat of Object.values(state.open)) if (chat.saveError && !chat.streaming) void save(chat.key)
   void refreshChats()
+  void loadPicks()
   void reloadChat(state.current)
 }
 
@@ -485,6 +559,7 @@ async function request(key: string, reply: Message, history: History, live: bool
   const files = tree.documents(messages)
   const search = webSearchFor(chat, state)
   const tools = withoutTools(chat, state) ? [] : state.models.find((m) => m.id === chat.model)?.tools ?? []
+  const picks = options.picksToSend(state.picks, state.controls)
   const approval = live ? native.approvalMode(chat.params, await userSettings()) : undefined
   return {
     model: chat.model,
@@ -495,7 +570,8 @@ async function request(key: string, reply: Message, history: History, live: bool
       ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
       // Older servers only run tools for other apps before the model answers, never when it asks for them.
       ...(runsReplies() ? {} : { function_calling: 'legacy' }),
-      ...(approval ? { tool_approval_mode: approval } : {})
+      ...(approval ? { tool_approval_mode: approval } : {}),
+      ...(Object.keys(picks).length ? { model_controls: picks } : {})
     },
     features: { web_search: search === 'auto' || (search === 'ask' && state.webSearch) },
     ...(tools.length ? { tool_ids: tools } : {}),
@@ -572,6 +648,7 @@ function finish(messageId: string, error?: string, stopped = false): void {
     history: { ...chat.history, messages: { ...chat.history.messages, [messageId]: reply } }
   })
   void save(key)
+  void checkOptions(failure)
   if (isFirst && !failure && !chat.temporary && draft.text) void nameChat(key)
   if (!failure) announce(chat.title, reply)
 }
@@ -718,6 +795,7 @@ function fail(messageId: string, error: string): void {
   const { history, temporary } = state.open[run.key]!
   const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, error: { content: error } }
   setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
+  void checkOptions(error)
   if (!temporary) void save(run.key)
 }
 
@@ -731,6 +809,7 @@ function complete(messageId: string, saved: any): void {
   const history = tree.mergeHistories(next.history, chat.history)
   setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null })
   const reply = history.messages[messageId]!
+  void checkOptions(reply.error)
   if (!reply.error && !chat.streaming?.stopping) announce(state.open[run.key]!.title, reply)
   void refreshChats()
   // The server names a new chat, and may let functions rework the reply, just after this.
@@ -747,6 +826,7 @@ function completeTemporary(messageId: string, error?: string): void {
   const failure = streaming.draft.error ?? error
   const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, ...(failure ? { error: { content: errorMessage(failure, 'The model returned an error.') } } : {}) }
   setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
+  void checkOptions(failure)
   if (!failure && !streaming.stopping) announce(title, reply)
 }
 

@@ -76,6 +76,12 @@ ask before searching. A model whose Web Search setting is off never searches.
 - With an API key, replies arrive in larger steps, tools can't ask you to confirm something while
   they run, and temporary chats have no tools or web search.
 
+## Model controls
+
+Some models come with controls, such as how long to think, that are set up on the Open WebUI web page. The app
+shows them next to the message box. What you choose is saved on the server for each model, so the web page uses
+it too. **Default** goes back to the model's own setting.
+
 ## Shortcuts
 
 | Windows | Mac | Action |
