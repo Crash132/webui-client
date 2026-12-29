@@ -88,6 +88,9 @@ ask before searching. A model whose Web Search setting is off never searches.
 On a Mac, closing the window leaves the app running. Click its Dock icon or the menu bar icon to get the
 window back, or press ⌘Q to quit.
 
+**Known issue:** for about half a second while the window goes into or out of full screen, macOS doesn't pass
+shortcuts such as ⌘W and ⌘Q on to the app. Press them again once the window has stopped moving.
+
 ## Not included
 
 Folders, image generation, voice, comparing several models at once, terminals, and tools that need

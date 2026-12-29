@@ -70,6 +70,8 @@ check('opening it again brings the window back', true)
 const isFullScreen = () => app.evaluate('innerHeight === screen.height')
 ui('keystroke "f" using {command down, control down}')
 await until('the window to fill the screen', 15, isFullScreen)
+// It still moves for about half a second, and macOS doesn't pass shortcuts on to the app until that is over.
+await new Promise((resolve) => setTimeout(resolve, 3000))
 ui('keystroke "w" using command down')
 await until('Cmd+W to close the full-screen window', 15, () => windows() === 0)
 run('open', bundle)
