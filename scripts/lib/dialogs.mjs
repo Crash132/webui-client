@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, renameSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { until } from './launch.mjs'
@@ -9,7 +10,7 @@ import { until } from './launch.mjs'
  * PDF, and `save` saves a file; both call `look` while the dialog is open.
  */
 const run = (file, args, input) => {
-  const { status, stdout, stderr, error } = spawnSync(file, args, { encoding: 'utf8', timeout: 60_000, input })
+  const { status, stdout, stderr, error } = spawnSync(file, args, { encoding: 'utf8', timeout: 90_000, input })
   if (status !== 0) throw new Error(`${file} failed: ${error ?? ''} ${stderr} ${stdout}`)
   return stdout.trim()
 }
@@ -46,12 +47,12 @@ const mac = {
   async print(file, look) {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-print'])
     await look?.()
-    run('osascript', [script('mac-dialogs.applescript'), 'print', file])
+    run('osascript', [script('mac-dialogs.applescript'), 'print', dirname(file), basename(file, '.pdf')])
   },
   async save(file, look) {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-save'])
     await look?.()
-    run('osascript', [script('mac-dialogs.applescript'), 'save', file])
+    run('osascript', [script('mac-dialogs.applescript'), 'save', dirname(file), basename(file, '.pdf')])
   }
 }
 
