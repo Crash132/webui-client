@@ -110,6 +110,10 @@ opens in your browser.
 Before each message, the app asks the server which tools and settings count now, so a tool that was removed or switched
 off isn't used again. If there is no answer within three seconds, the message goes without any of this, and the app says so.
 
+Some tools need you to sign in to them. If a model can't use one because of that, the app says so above the message box.
+**Sign in** opens your browser, where you have to be signed in to Open WebUI too. The app notices when you come back.
+Messages you send before that go without the tool.
+
 - On servers older than 0.14, tools run once, before the model starts to answer. Upgrade the server
   to get the rest, including images.
 - Code runs only if the server does it itself. Its default, Pyodide, needs the web page.
@@ -164,6 +168,13 @@ The model you pick for a chat is saved with that chat right away, so your other 
 also if you don't send anything. If the server can't be reached, the app keeps your pick and tries again. If a chat's
 model is gone or hidden, the app says so and waits for you to pick another. On some older servers, such as 0.9,
 switching moves the chat to the top of the list.
+
+## Your settings from the web page
+
+The system prompt and the advanced parameters in your settings on the Open WebUI web page, such as temperature or stop
+words, count in the app too, and so do the ones you set for a single chat there. If the same thing is set in several
+places, the chat's own comes first, then the app's **Settings**, then your settings on the web page. The app never
+changes them. In a system prompt, `{{USER_LOCATION}}` always becomes "Unknown".
 
 ## Model controls
 

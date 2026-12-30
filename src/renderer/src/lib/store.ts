@@ -6,11 +6,13 @@ import * as options from '../../../shared/controls'
 import type { Controls, Picks } from '../../../shared/controls'
 import { errorMessage } from '../../../shared/errors'
 import * as extras from '../../../shared/extras'
-import type { Offer } from '../../../shared/extras'
+import type { Offer, ServerTool } from '../../../shared/extras'
 import * as folders from '../../../shared/folders'
 import type { Folder } from '../../../shared/folders'
 import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
+import * as preferences from '../../../shared/preferences'
+import type { WebSettings } from '../../../shared/preferences'
 import type { AppState, ChatEvent, Live, ServerConfig, Settings, User } from '../../../shared/types'
 import { artifactPanel, type OpenArtifact } from './artifacts'
 
@@ -86,6 +88,12 @@ export interface State {
   current: string
   open: Record<string, OpenChat>
   webSearch: boolean
+  /** The user's settings from the web page, or null as long as nobody knows them. */
+  web: WebSettings | null
+  /** Every tool on the server that this person may use. */
+  tools: ServerTool[]
+  /** Tools that they don't want to sign in to now. */
+  notNow: string[]
   toast: string | null
   /** The artifact beside the chat. */
   artifact: OpenArtifact | null
@@ -106,7 +114,7 @@ const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, artifactList: false, links: {}
+  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -183,7 +191,7 @@ function leave(notice: string | null): void {
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
-    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, links: {}
+    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
   })
 }
 
@@ -202,7 +210,8 @@ export async function updateSettings(patch: Partial<Settings>): Promise<string |
 export function webSearchFor(chat: OpenChat, s: State): ReturnType<typeof native.searchMode> {
   const user = s.app?.user
   const allowed = !withoutTools(chat, s) && (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
-  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info) : 'off'
+  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info,
+    chat.params?.function_calling ?? s.web?.params?.function_calling) : 'off'
 }
 
 /** Whether the server runs the whole reply itself, tools and saving included. */
@@ -218,6 +227,13 @@ export function imagesFor(chat: OpenChat, s: State): boolean | null {
   if (withoutTools(chat, s) || !extras.allows('image_generation', s.app?.server?.config, s.app?.user, info)) return null
   return chat.images ?? extras.onByDefault('image_generation', info)
 }
+/** Signing in happens in the browser, at the server. The app looks again when its window comes back. */
+export function signInToTool({ id, name }: ServerTool): void {
+  window.app.openExternal(extras.signInAddress(state.app!.server!.url, id))
+  toast(`Sign in to ${name ?? id} in your browser, then come back. If the page says you aren't signed in, sign in to Open WebUI there first.`)
+}
+export const notNow = (id: string): void => set({ notNow: [...state.notNow, id] })
+
 export const setImages = (on: boolean): void => setChat(state.current, { images: on })
 
 // ----------------------------------------------------- what the server offers
@@ -279,9 +295,12 @@ async function checkServer(): Promise<Offer | null> {
     : fresh<User['permissions']>('/api/v1/users/permissions', (permissions) => showUser({ permissions })).catch(orNone(undefined))
   try {
     const [tools, skills, settings] = await Promise.all([
-      fresh<Offer['tools']>('/api/v1/tools/').catch(orNone([])),
+      fresh<Offer['tools']>('/api/v1/tools/', (tools) => set({ tools: tools ?? [] })).catch(orNone([])),
       fresh<Offer['skills']>('/api/v1/skills/').catch(orNone([])),
-      fresh<unknown>('/api/v1/users/user/settings', (settings) => showPicksFrom(settings, saves)).catch(orNone(ASK_FIRST)),
+      fresh<any>('/api/v1/users/user/settings', (settings) => {
+        set({ web: settings?.ui ?? {} })
+        showPicksFrom(settings, saves)
+      }).catch(orNone(ASK_FIRST)),
       user, fresh('/api/config', showConfig), loadModels(true)
     ])
     return { tools: tools ?? [], skills: skills ?? [], settings }
@@ -990,7 +1009,7 @@ async function request(key: string, reply: Message, history: History, live: bool
   const [offer, earlier] = await Promise.all([
     checkForMessage(),
     // The server knows a saved chat's earlier messages, and has more of them than we do: what each tool returned.
-    tree.buildMessages(live && !chat.temporary ? [] : messages, settings.instructions, imageData)
+    tree.buildMessages(live && !chat.temporary ? [] : messages, imageData)
   ])
   // From here on everything about the server is as it just said, or left out.
   const search = webSearchFor(chat, state)
@@ -998,15 +1017,19 @@ async function request(key: string, reply: Message, history: History, live: bool
     config: state.app!.server!.config, user: state.app!.user, model: state.models.find((m) => m.id === chat.model), offer,
     tools: !withoutTools(chat, state), webSearch: search === 'auto' || (search === 'ask' && searches), images: !!imagesFor(chat, state)
   }) : extras.NO_EXTRAS
-  if (!offer) toast("Couldn't check what the server allows right now, so this message goes without tools, web search or images.")
+  // These are the person's own, so the last ones we know will do.
+  const { web } = state
+  if (!offer) toast(`Couldn't check what the server allows right now, so this message goes without tools, web search or images${web ? '' : ', and without your settings from the web page'}.`)
+  const system = preferences.systemPrompt(chat.params, settings.instructions, web)
   const picks = options.picksToSend(state.picks, state.controls)
   const approval = live ? native.approvalMode(chat.params, offer ? offer.settings : ASK_FIRST) : undefined
   return {
     model: chat.model,
-    stream: true,
-    messages: earlier,
+    // Older servers send the reply here, where it is read bit by bit.
+    stream: !live || preferences.streams(state.models.find((m) => m.id === chat.model)?.info?.params, chat.params, web),
+    messages: [...(system ? [{ role: 'system', content: system }] : []), ...earlier],
     params: {
-      ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
+      ...preferences.paramsFor(chat.params, settings.temperature, web),
       // Older servers only run tools for other apps before the model answers, never when it asks for them.
       ...(runsReplies() ? {} : { function_calling: 'legacy' }),
       ...(approval ? { tool_approval_mode: approval } : {}),
@@ -1015,9 +1038,11 @@ async function request(key: string, reply: Message, history: History, live: bool
     features,
     ...tools,
     ...(files.length ? { files } : {}),
-    // Fills in the placeholders admins can use in a model's system prompt.
+    // Fills in the placeholders of system prompts.
     variables: {
       '{{USER_NAME}}': state.app!.user?.name ?? '',
+      '{{USER_EMAIL}}': state.app!.user?.email || 'Unknown',
+      '{{USER_LOCATION}}': 'Unknown',
       '{{USER_LANGUAGE}}': navigator.language,
       '{{CURRENT_DATE}}': now.toLocaleDateString('en-CA'),
       '{{CURRENT_TIME}}': now.toLocaleTimeString(),
