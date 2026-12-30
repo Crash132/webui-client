@@ -174,7 +174,7 @@ test('the sidebar has a list of artifacts, with search', async () => {
   await until('the answer', () => text().includes('Nothing matches "nothing like it"'))
   store.closeArtifact()
   click(button('Back to chats'))
-  await until('the chats', () => titles().includes('Trip'))
+  await until('the chats', () => titles().includes('Long read'))
 })
 
 test('a part that breaks comes back once it gets something it can show', async () => {
