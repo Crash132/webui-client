@@ -67,6 +67,107 @@ const waitingFor = async (path: string): Promise<Sent> => {
 const REFRESH = '/auths/sessions/refresh'
 const NEW = { token: 'late', refresh_token: 'late-refresh', expires_at: Date.now() / 1000 + 3600 }
 
+test('a sign-in is renewed when it runs out', async () => {
+  const { client, store, happened } = signedIn(session('old', 1))
+  const requests = [client.request('GET', '/api/models'), client.request('GET', '/api/models')]
+  ;(await waitingFor(REFRESH)).answer(NEW)
+  await until('the requests', () => sent.length === 3)
+  for (const s of sent.slice(1)) { assert.equal(s.token, 'late'); s.answer({ data: [] }) }
+  assert.deepEqual(await Promise.all(requests), [{ data: [] }, { data: [] }])
+  assert.equal(store.auth?.token, 'late')
+  assert.deepEqual(happened, ['reconnected'])
+})
+
+test('a renewal that arrives after signing out changes nothing', async () => {
+  const { client, store, happened } = signedIn(session('old', 1))
+  const request = client.request('GET', '/api/models')
+  const refused = assert.rejects(request, /signed out/)
+  const renewal = await waitingFor(REFRESH)
+  const out = client.signOut()
+  renewal.answer(NEW)
+  await refused
+  ;(await waitingFor('/signout')).answer({})
+  await out
+  assert.equal(store.auth, null)
+  assert.deepEqual(happened, [])
+  assert.ok(!sent.some((s) => s.token === 'late'))
+})
+
+test('a refused renewal of an earlier sign-in leaves the new one alone', async () => {
+  const { client, store, happened } = signedIn(session('old', 1))
+  const refused = assert.rejects(client.request('GET', '/api/models'))
+  const renewal = await waitingFor(REFRESH)
+  void client.signOut()
+  instant['/api/v1/auths/'] = { id: 'me', name: 'Me', email: '', role: 'user' }
+  assert.equal((await client.signIn({ method: 'apikey', key: 'sk-new' })).status, 'ok')
+  renewal.answer({ detail: 'no' }, 401)
+  await refused
+  assert.equal(store.auth?.token, 'sk-new')
+  assert.equal(client.user?.name, 'Me')
+  assert.deepEqual(happened, [])
+})
+
+test("one server never gets another's token", async () => {
+  const { client, store, happened } = signedIn(session('old', 1))
+  const refused = assert.rejects(client.request('GET', '/api/models'))
+  const renewal = await waitingFor(REFRESH)
+  assert.equal((await client.connect(B)).status, 'ok')
+  // The new server's sign-in runs out too, and must not wait for the old one's renewal.
+  store.auth = session('b', 1)
+  const request = client.request('GET', '/api/v1/chats/')
+  await until('its own renewal', () => sent.some((s) => s.url === `${B}/api/v1/auths/sessions/refresh`))
+  renewal.answer(NEW)
+  await refused
+  assert.equal(store.auth?.token, 'b')
+  assert.deepEqual(happened, [])
+  sent.findLast((s) => s.url.endsWith(REFRESH))!.answer({ ...NEW, token: 'b2' })
+  ;(await waitingFor('/chats/')).answer([])
+  await request
+  assert.equal(store.auth?.token, 'b2')
+  for (const s of sent.filter((s) => s.token)) assert.equal(s.url.startsWith(B), s.token!.startsWith('b'), `${s.token} went to ${s.url}`)
+})
+
+test('signing out while a request is being checked', async () => {
+  for (const auth of [session('old'), { kind: 'token', token: 'old' } as const]) {
+    sent = []
+    const { client, store, happened } = signedIn(auth)
+    const refused = assert.rejects(client.request('GET', '/api/models'), /signed out/)
+    ;(await waitingFor('/api/models')).answer({ detail: '401' }, 401)
+    const check = await waitingFor('/auths/')
+    void client.signOut()
+    check.answer({ detail: '401' }, 401)
+    await refused
+    assert.equal(store.auth, null)
+    assert.deepEqual(happened, [], auth.kind)
+  }
+})
+
+test('a sign-in that is answered after changing servers is dropped', async () => {
+  for (const [body, status] of [[{ token: 'a-token' }, 200], [{ detail: 'Wrong password' }, 400]] as const) {
+    sent = []
+    const { client, store } = signedIn(null)
+    const signIn = client.signIn({ method: 'password', email: 'me', password: 'x' })
+    const reply = await waitingFor('/signin')
+    await client.connect(B)
+    store.auth = { kind: 'token', token: 'b' }
+    reply.answer(body, status)
+    assert.equal((await signIn).status, 'error')
+    assert.equal(store.auth.token, 'b')
+    assert.ok(!sent.some((s) => s.token === 'a-token'))
+  }
+})
+
+test('a saved sign-in that has expired says so', async () => {
+  const { client, store, happened } = signedIn({ kind: 'token', token: 'old' })
+  fake.fetch = async (url) => (url.endsWith('/api/config') ? respond(url, CONFIG) : respond(url, { detail: '401' }, 401))
+  await client.resume()
+  assert.match(client.problem ?? '', /has expired/)
+  assert.equal(store.auth, null)
+  assert.deepEqual(happened, ['signed out'])
+  const signIn = await client.signIn({ method: 'password', email: 'me', password: 'x' })
+  assert.notEqual(signIn.status === 'error' && signIn.message, 'Sign-in was cancelled.')
+})
+
 // ------------------------------------------------------------------ addresses
 
 const connectable = () => signedIn(null, '').client
