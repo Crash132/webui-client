@@ -84,7 +84,9 @@ await dialogs.screen(join(shots, 'artifact-dark.png'))
 
 /** What a PDF says, and how many pages it has. */
 async function read(file) {
-  await until(`the file ${file}`, 30, () => existsSync(file) && readFileSync(file).includes('%%EOF'))
+  await until(`the file ${file}`, 30, () => existsSync(file) && readFileSync(file).includes('%%EOF')).catch(async (error) => {
+    throw new Error(`${error.message}. The app says: ${await app.evaluate(`document.querySelector('.toast-area')?.innerText`)}`)
+  })
   const pdf = await getDocument({ data: new Uint8Array(readFileSync(file)), verbosity: 0 }).promise
   let text = ''
   for (let i = 1; i <= pdf.numPages; i++) text += (await (await pdf.getPage(i)).getTextContent()).items.map((item) => item.str).join(' ')
@@ -101,6 +103,7 @@ const pdf = (name) => join(shots, `${name}.pdf`)
 await click('.print > button')
 await click('.print .panel button', 'Save as PDF')
 await dialogs.save(pdf('artifact-saved'), () => dialogs.screen(join(shots, 'artifact-save.png')))
+await until('the app to say so', 10, () => has('.toast-area', 'Saved as PDF.'))
 await onlyArtifact('Save as PDF', pdf('artifact-saved'))
 
 void page.evaluate(`document.getElementById('print').click()`)

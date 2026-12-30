@@ -14,7 +14,7 @@ if ($What -eq 'screen') {
 
 Add-Type -Namespace Native -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, string l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
 '@
@@ -39,8 +39,10 @@ function Wait-Dialog([string]$title) {
     if ($dialog) { return $dialog }
     Start-Sleep -Milliseconds 500
   }
-  $names = $auto::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ClassName): $($_.Current.Name)" }
-  throw "No dialog $title. There are: $($names -join '; ')"
+  throw "No dialog $title. There are: $(Describe-Windows)"
+}
+function Describe-Windows {
+  ($auto::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ClassName): $($_.Current.Name)" }) -join '; '
 }
 # What is in a window, for when something in it can't be found.
 function Describe($element) {
@@ -87,9 +89,17 @@ function Save-As([string]$file) {
   $edit = Wait-Part $dialog 'place for a name' { $_.Current.ClassName -eq 'Edit' -and ($_.Current.AutomationId -eq '1001' -or $_.Current.Name -match '^File name') }
   # The dialog fills in its own suggestion a little later than it opens.
   Start-Sleep 1
-  [void][Native.User32]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0C, [IntPtr]::Zero, $file) # WM_SETTEXT
+  # Letter by letter over the suggestion: the dialog doesn't notice a text that is set all at once.
+  $handle = [IntPtr]$edit.Current.NativeWindowHandle
+  [void][Native.User32]::SendMessage($handle, 0xB1, [IntPtr]::Zero, [IntPtr](-1)) # EM_SETSEL
+  foreach ($letter in $file.ToCharArray()) { [void][Native.User32]::SendMessage($handle, 0x102, [IntPtr][int]$letter, [IntPtr]1) } # WM_CHAR
   Start-Sleep -Milliseconds 500
   Press $dialog
+  for ($i = 0; $i -lt 10 -and !(Test-Path $file); $i++) { Start-Sleep -Milliseconds 500 }
+  if (!(Test-Path $file)) {
+    $new = Get-ChildItem $HOME, (Split-Path $file) -Recurse -File -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-2) }
+    Write-Output "Not saved there. New PDFs: $($new.FullName -join '; '). Open: $(Describe-Windows)" | Out-Host
+  }
 }
 
 switch ($What) {
