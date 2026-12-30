@@ -1,6 +1,6 @@
 import { ArrowLeft, Globe, KeyRound, LoaderCircle, ShieldAlert } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { isPrivateHost } from '../../../shared/url'
+import { isUnencrypted } from '../../../shared/url'
 import type { CertificateProblem, Credentials, Server, SignInResult } from '../../../shared/types'
 import { systemName } from '../lib/platform'
 import { getState, signedIn, useStore } from '../lib/store'
@@ -63,7 +63,6 @@ export function SignIn() {
   }
 
   const back = (): void => { setStep('server'); setError(''); setSecret('') }
-  const unencrypted = server?.url.startsWith('http:') && !isPrivateHost(new URL(server.url).hostname)
 
   return (
     <main className="sign-in">
@@ -106,7 +105,7 @@ export function SignIn() {
           <button type="button" className="server-chip" onClick={back} title="Use a different server">
             <ArrowLeft size={14} /> {server.url.replace(/^https?:\/\//, '')}
           </button>
-          {unencrypted && <p className="warning">This server isn't using HTTPS, so others on the network path could read your password and chats.</p>}
+          {isUnencrypted(server.url) && <p className="note">This server uses HTTP, so others on the network could read what you send.</p>}
 
           {method === 'password' && passwords && <>
             <label>Email<input autoFocus type="email" autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>

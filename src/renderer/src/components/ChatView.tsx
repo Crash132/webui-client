@@ -2,6 +2,7 @@ import { ArrowDown, LoaderCircle } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
 import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat } from '../lib/store'
+import { Boundary } from './Boundary'
 import { Composer } from './Composer'
 import { MessageView } from './MessageView'
 
@@ -42,8 +43,12 @@ export function ChatView() {
           {chat.loadError && <div className="center">Couldn't open this chat. {chat.loadError} <button className="link" onClick={() => openChat(chat.id!)}>Try again</button></div>}
           {messages.map((message, i) => {
             const live = chat.streaming?.messageId === message.id ? chat.streaming : null
-            return <MessageView key={message.id} chatKey={chat.key} message={message} versions={siblings(chat.history, message)}
-              live={live} busy={!!chat.streaming} last={i === messages.length - 1} />
+            return (
+              <Boundary key={message.id} resetOn={[message, live]} fallback={<article className="message"><div className="failure" role="alert">This message couldn't be shown.</div></article>}>
+                <MessageView chatKey={chat.key} message={message} versions={siblings(chat.history, message)}
+                  live={live} busy={!!chat.streaming} last={i === messages.length - 1} />
+              </Boundary>
+            )
           })}
         </div>
       </div>}

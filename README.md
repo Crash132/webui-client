@@ -77,6 +77,9 @@ your settings and sign-in by itself.
 2. Sign in with your Open WebUI email and password, an LDAP account, an API key, or your browser
    (for servers that use single sign-on).
 
+If you leave out `http://` or `https://`, the app tries HTTPS first. For an address on your own network it then
+falls back to HTTP, and the sign-in page says so.
+
 Chats are saved on the server, so they also appear on the Open WebUI web page. Settings and the
 sign-in are kept in `%APPDATA%\WebUI Client`, with the sign-in encrypted by Windows. On a Mac they are in
 `~/Library/Application Support/WebUI Client`, with the sign-in encrypted by a key in your Keychain.
@@ -87,6 +90,9 @@ On Open WebUI 0.14 or newer, the server runs the whole reply. The model can use 
 times in one reply, and the reply carries on if you switch chats or close the app. If a tool needs
 your approval or has a question for you, the app shows it in the chat. Whether tools have to ask is
 set on the Open WebUI web page, and the app follows that setting.
+
+What the model did on the way to its answer, such as thinking and using tools, is folded into one line. Click it
+to see each step.
 
 If web search is set up on the server, the model decides for itself when to look something up. The app
 shows a **Search web** button instead where a search would otherwise run for every message, which is

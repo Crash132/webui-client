@@ -16,6 +16,7 @@
     "dist": "npm run build && node scripts/dist.cjs"
   },
   "devDependencies": {
+    "@types/jsdom": "^28.0.3",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -27,6 +28,7 @@
     "electron-vite": "^6.0.0",
     "engine.io-client": "^6.6.9",
     "highlight.js": "^11.13.0",
+    "jsdom": "^28.1.0",
     "katex": "^0.19.4",
     "lucide-react": "^1.96.0",
     "marked": "^18.4.4",

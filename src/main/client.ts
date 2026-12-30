@@ -10,6 +10,7 @@ import { serverCandidates } from '../shared/url'
 import { APP_NAME, type CertificateProblem, type ConnectResult, type Credentials, type Server, type ServerConfig, type SignInResult, type User } from '../shared/types'
 import { LiveConnection } from './live'
 import { isMac } from './build'
+import { confineToWeb, denyPermissions } from './confine'
 import type { Auth, Store } from './store'
 
 export class HttpError extends Error {
@@ -34,6 +35,9 @@ const NETWORK_ERRORS: Record<string, string> = {
   ERR_SSL_PROTOCOL_ERROR: "The server doesn't speak HTTPS on that port. Try http:// instead."
 }
 
+/** How long an address that was typed without a scheme gets to answer over HTTPS before HTTP is tried as well. */
+const HTTPS_HEAD_START = 2000
+
 function describe(e: unknown): string {
   if (e instanceof HttpError) return e.message
   const text = e instanceof Error ? e.message : String(e)
@@ -56,7 +60,12 @@ export class Client {
   private single: Session
   private singles = 0
   private failedCertificates = new Map<string, CertificateProblem>()
-  private refreshing: Promise<void> | null = null
+  /**
+   * Counts up with every sign-in, sign-out and change of server. Whatever waits for the server compares it before
+   * and after, because the answer may be about a sign-in, or even a server, that is no longer the current one.
+   */
+  private era = 0
+  private refreshing: { era: number; done: Promise<void> } | null = null
   private challenge = ''
   private cancelBrowser: (() => void) | null = null
   private streams = new Map<string, AbortController>()
@@ -147,33 +156,46 @@ export class Client {
     }).then((r) => this.json<T>(r))
   }
 
-  /** The token to use now, renewed first if it is about to run out. */
-  private async freshToken(): Promise<string> {
+  /** How we are signed in, as long as that is still the sign-in from `era`. */
+  private authFrom(era: number): Auth {
     const auth = this.store.getAuth()
     if (!auth) throw new HttpError(401, 'You are signed out.')
-    if (auth.kind === 'session' && auth.expiresAt - Date.now() / 1000 < (auth.margin ?? 60)) {
-      await this.refresh(auth.token)
-      const renewed = this.store.getAuth()
-      if (!renewed) throw new HttpError(401, 'You are signed out.')
-      return renewed.token
-    }
-    return auth.token
+    this.mustBe(era)
+    return auth
+  }
+
+  private mustBe(era: number): void {
+    if (era !== this.era) throw new HttpError(401, 'That was for an earlier sign-in.')
+  }
+
+  /** The token to use now, renewed first if it is about to run out. */
+  private async freshToken(): Promise<string> {
+    const { era } = this
+    const auth = this.authFrom(era)
+    if (auth.kind !== 'session' || auth.expiresAt - Date.now() / 1000 >= (auth.margin ?? 60)) return auth.token
+    await this.refresh(auth.token)
+    return this.authFrom(era).token
   }
 
   /** A signed-in request, renewing the session when it has run out. */
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const { era } = this
+    const base = this.server?.url
     const token = await this.freshToken()
-    const auth = this.store.getAuth()!
+    const auth = this.authFrom(era)
     const attempt = (token: string): Promise<Response> =>
-      this.send(path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } })
+      this.send(path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } }, base)
 
     const response = await attempt(token)
+    this.authFrom(era)
     if (response.status !== 401) return response
     // Open WebUI also answers 401 for things that don't exist, so ask it whether the sign-in itself is bad.
-    if ((await this.send('/api/v1/auths/', { headers: { Authorization: `Bearer ${token}` } })).status !== 401) return response
+    const check = await this.send('/api/v1/auths/', { headers: { Authorization: `Bearer ${token}` } }, base)
+    this.authFrom(era)
+    if (check.status !== 401) return response
     if (auth.kind === 'session') {
       await this.refresh(token)
-      return attempt(this.store.getAuth()!.token)
+      return attempt(this.authFrom(era).token)
     }
     // Some servers don't let API keys read the profile; that alone doesn't mean the key is bad.
     if (auth.kind === 'apikey') return response
@@ -183,7 +205,9 @@ export class Client {
 
   /** `stale` is the token the caller found lacking; if it has already been replaced there is nothing to do. */
   private refresh(stale: string): Promise<void> {
-    this.refreshing ??= (async () => {
+    const { era } = this
+    if (this.refreshing?.era === era) return this.refreshing.done
+    const done = (async () => {
       const auth = this.store.getAuth()
       if (auth?.kind !== 'session' || auth.token !== stale) return
       // Saved before sending: if the app dies mid-refresh, repeating the same ID gets the same answer.
@@ -194,17 +218,20 @@ export class Client {
           refresh_token: auth.refreshToken,
           request_id: refreshId
         })
+        if (era !== this.era) return
         this.store.setAuth(this.sessionFrom(reply))
         this.live.renew()
       } catch (e) {
+        if (era !== this.era) return
         if (e instanceof HttpError && (e.status === 401 || e.status === 403)) {
           this.expire()
           throw new HttpError(401, 'Your sign-in has expired.')
         }
         throw e
       }
-    })().finally(() => { this.refreshing = null })
-    return this.refreshing
+    })().finally(() => { if (this.refreshing?.done === done) this.refreshing = null })
+    this.refreshing = { era, done }
+    return done
   }
 
   private expire(): void {
@@ -292,35 +319,66 @@ export class Client {
   async connect(input: string): Promise<ConnectResult> {
     const candidates = serverCandidates(input)
     if (!candidates.length) return { status: 'error', message: "That doesn't look like a server address. Try something like http://192.168.1.20:3000." }
-    let first: unknown
-    for (const url of candidates) {
-      try {
-        const response = await this.send('/api/config', { signal: AbortSignal.timeout(12_000) }, url)
-        const config = await this.json<ServerConfig>(response).catch(() => null)
-        if (!config || typeof config !== 'object' || !config.features) {
-          throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
-        }
-        // Follow http → https and similar redirects, so sign-in goes to the final address.
-        const landed = response.url ? response.url.replace(/\/api\/config$/, '') : url
-        if (url.startsWith('https:') && !landed.startsWith('https:')) {
-          throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
-        }
-        if (landed !== this.store.serverUrl) {
-          this.live.stop()
-          this.store.setAuth(null)
-          this.store.serverUrl = landed
-          this.user = null
-        }
-        this.server = { url: landed, config }
-        this.problem = null
-        return { status: 'ok', server: this.server, user: await this.resumeSignIn() }
-      } catch (e) {
-        const certificate = this.failedCertificates.get(new URL(url).hostname)
-        if (certificate && /ERR_CERT/.test(String(e))) return { status: 'certificate', certificate }
-        first ??= e
-      }
+    const found = await this.find(candidates)
+    if (!('url' in found)) return found
+    if (found.url !== this.store.serverUrl) {
+      this.era++
+      this.cancelBrowserSignIn()
+      this.live.stop()
+      this.store.setAuth(null)
+      this.store.serverUrl = found.url
+      this.user = null
     }
-    return { status: 'error', message: describe(first) }
+    this.server = found
+    this.problem = null
+    return { status: 'ok', server: this.server, user: await this.resumeSignIn() }
+  }
+
+  /** The first of these addresses, best first, that has a server. */
+  private async find(candidates: string[]): Promise<Server | Exclude<ConnectResult, { status: 'ok' }>> {
+    const stop = new AbortController()
+    const errors: unknown[] = []
+    const tries: Promise<Server | null>[] = []
+    try {
+      for (const url of candidates) {
+        const attempt = this.probe(url, stop.signal).catch((e: unknown) => { errors[candidates.indexOf(url)] = e; return null })
+        tries.push(attempt)
+        // A refusal comes at once, but a firewall may never answer. Then the next address is tried alongside.
+        const early = await Promise.race([attempt, new Promise<undefined>((resolve) => { setTimeout(resolve, HTTPS_HEAD_START) })])
+        if (early) return early
+        const certificate = this.untrusted(url, errors[tries.length - 1])
+        if (certificate) return certificate
+      }
+      const server = await Promise.any(tries.map((attempt) => attempt.then((found) => found ?? Promise.reject()))).catch(() => null)
+      if (server) return server
+    } finally {
+      stop.abort()
+    }
+    for (const [i, url] of candidates.entries()) {
+      const certificate = this.untrusted(url, errors[i])
+      if (certificate) return certificate
+    }
+    // An answer says more than silence, and otherwise the last resort says more than the first guess.
+    return { status: 'error', message: describe(errors.find((e) => e instanceof HttpError) ?? errors.at(-1)) }
+  }
+
+  private untrusted(url: string, error: unknown): Extract<ConnectResult, { status: 'certificate' }> | null {
+    const certificate = this.failedCertificates.get(new URL(url).hostname)
+    return certificate && /ERR_CERT/.test(String(error)) ? { status: 'certificate', certificate } : null
+  }
+
+  private async probe(url: string, stop: AbortSignal): Promise<Server> {
+    const response = await this.send('/api/config', { signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]) }, url)
+    const config = await this.json<ServerConfig>(response).catch(() => null)
+    if (!config || typeof config !== 'object' || !config.features) {
+      throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
+    }
+    // Follow http → https and similar redirects, so sign-in goes to the final address.
+    const landed = response.url ? response.url.replace(/\/api\/config$/, '') : url
+    if (url.startsWith('https:') && !landed.startsWith('https:')) {
+      throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
+    }
+    return { url: landed, config }
   }
 
   /** Picks up where the last run left off. */
@@ -334,9 +392,11 @@ export class Client {
 
   private async resumeSignIn(): Promise<User | null> {
     if (!this.store.getAuth()) return null
+    const { era } = this
     try {
-      return await this.finish()
+      return await this.finish(era)
     } catch (e) {
+      if (era !== this.era) return null
       if (e instanceof HttpError && e.status === 401) this.store.setAuth(null)
       this.problem = describe(e)
       return null
@@ -359,29 +419,35 @@ export class Client {
   }
 
   /** Loads the account and the fuller config that signed-in users get. */
-  private async finish(): Promise<User> {
-    const auth = this.store.getAuth()!
+  private async finish(era: number): Promise<User> {
+    const auth = this.authFrom(era)
+    let user: User
     try {
-      this.user = await this.json<User>(await this.fetch('/api/v1/auths/'))
+      user = await this.json<User>(await this.fetch('/api/v1/auths/'))
     } catch (e) {
+      this.mustBe(era)
       if (auth.kind !== 'apikey') throw e
       // The key may be barred from the profile but still good for models.
       await this.json(await this.fetch('/api/models'))
-      this.user = { id: '', name: 'API key', email: '', role: 'user' }
+      user = { id: '', name: 'API key', email: '', role: 'user' }
     }
-    if (this.user.role === 'pending') {
+    this.mustBe(era)
+    this.user = user
+    if (user.role === 'pending') {
       this.store.setAuth(null)
       this.user = null
       throw new HttpError(403, 'Your account is waiting for an administrator to approve it.')
     }
     const config = await this.json<ServerConfig>(await this.fetch('/api/config')).catch(() => null)
+    this.mustBe(era)
     if (config?.features && this.server) this.server = { ...this.server, config }
     // The server doesn't take API keys here; without this, replies are followed by asking for them.
     if (this.server && auth.kind !== 'apikey' && runsReplies(this.server.config.version)) this.live.start(this.server.url)
-    return this.user
+    return user
   }
 
-  private async accept(reply: TokenReply): Promise<SignInResult> {
+  private async accept(reply: TokenReply, era: number): Promise<SignInResult> {
+    this.mustBe(era)
     if (reply.next_step === 'verify' && reply.challenge_token) {
       this.challenge = reply.challenge_token
       return { status: 'mfa' }
@@ -394,17 +460,20 @@ export class Client {
     if (this.server?.config.features.auth_sessions) {
       // Trade the short-lived token for one that can be renewed.
       const renewable = await this.post<TokenReply>('/api/v1/auths/sessions', { name: this.deviceName() }, reply.token)
+      this.mustBe(era)
       this.store.setAuth(this.sessionFrom(renewable))
     }
-    return { status: 'ok', user: await this.finish() }
+    return { status: 'ok', user: await this.finish(era) }
   }
 
   private deviceName(): string { return `${app.getName()} on ${hostname()}`.slice(0, 100) }
 
-  private async attempt(run: () => Promise<SignInResult>): Promise<SignInResult> {
+  private async attempt(run: (era: number) => Promise<SignInResult>): Promise<SignInResult> {
+    const era = ++this.era
     try {
-      return await run()
+      return await run(era)
     } catch (e) {
+      if (era !== this.era) return { status: 'error', message: 'Sign-in was cancelled.' }
       this.store.setAuth(null)
       this.user = null
       return { status: 'error', message: describe(e) }
@@ -412,26 +481,27 @@ export class Client {
   }
 
   signIn(credentials: Credentials): Promise<SignInResult> {
-    return this.attempt(async () => {
+    return this.attempt(async (era) => {
       switch (credentials.method) {
         case 'apikey':
           this.store.setAuth({ kind: 'apikey', token: credentials.key.trim() })
-          return { status: 'ok', user: await this.finish() }
+          return { status: 'ok', user: await this.finish(era) }
         case 'ldap':
-          return this.accept(await this.post('/api/v1/auths/ldap', { user: credentials.user, password: credentials.password }))
+          return this.accept(await this.post('/api/v1/auths/ldap', { user: credentials.user, password: credentials.password }), era)
         case 'password':
-          return this.accept(await this.post('/api/v1/auths/signin', { email: credentials.email.trim(), password: credentials.password }))
+          return this.accept(await this.post('/api/v1/auths/signin', { email: credentials.email.trim(), password: credentials.password }), era)
         case 'none': // Servers run with WEBUI_AUTH=false sign everyone in to one account.
-          return this.accept(await this.post('/api/v1/auths/signin', { email: '', password: '' }))
+          return this.accept(await this.post('/api/v1/auths/signin', { email: '', password: '' }), era)
       }
     })
   }
 
   async verifyCode(code: string, recovery: boolean): Promise<SignInResult> {
+    const era = ++this.era
     try {
       return await this.accept(await this.post('/api/v1/auths/mfa/verify', {
         challenge_token: this.challenge, code: code.trim(), recovery
-      }))
+      }), era)
     } catch (e) {
       return { status: 'error', message: describe(e) }
     }
@@ -439,7 +509,7 @@ export class Client {
 
   browserSignIn(): Promise<SignInResult> {
     this.cancelBrowserSignIn()
-    return this.attempt(() => this.server?.config.features.auth_sessions ? this.systemBrowserSignIn() : this.windowSignIn())
+    return this.attempt((era) => this.server?.config.features.auth_sessions ? this.systemBrowserSignIn(era) : this.windowSignIn(era))
   }
 
   cancelBrowserSignIn(): void {
@@ -448,7 +518,9 @@ export class Client {
   }
 
   /** Recent servers: sign in with the normal browser, which hands a one-time code back to this computer. */
-  private async systemBrowserSignIn(): Promise<SignInResult> {
+  private async systemBrowserSignIn(era: number): Promise<SignInResult> {
+    const base = this.server!.url
+    let cancel: (() => void) | null = null
     const state = randomBytes(32).toString('base64url')
     const verifier = randomBytes(48).toString('base64url')
     const listener = createServer()
@@ -457,6 +529,7 @@ export class Client {
       listener.listen(0, '127.0.0.1', resolve)
     })
     try {
+      this.mustBe(era)
       const redirect = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`
       const { session_id } = await this.post<{ session_id: string }>('/api/v1/auths/sessions/requests', {
         name: this.deviceName(),
@@ -464,9 +537,10 @@ export class Client {
         state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url')
       })
+      this.mustBe(era)
       const code = await new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Sign-in timed out. Try again.')), 600_000)
-        this.cancelBrowser = () => { clearTimeout(timer); reject(new Error('Sign-in was cancelled.')) }
+        this.cancelBrowser = cancel = () => { clearTimeout(timer); reject(new Error('Sign-in was cancelled.')) }
         listener.on('request', (request, response) => {
           const url = new URL(request.url ?? '/', redirect)
           const value = url.searchParams.get('code')
@@ -476,28 +550,34 @@ export class Client {
             `<p>${good ? `You're signed in. You can close this tab and go back to ${app.getName()}.` : "That sign-in link isn't valid."}</p>`)
           if (good) { clearTimeout(timer); resolve(value) }
         })
-        void shell.openExternal(`${this.server!.url}/auth/sessions/${encodeURIComponent(session_id)}`)
+        void shell.openExternal(`${base}/auth/sessions/${encodeURIComponent(session_id)}`)
       })
-      this.store.setAuth(this.sessionFrom(await this.post<TokenReply>('/api/v1/auths/sessions/exchange', {
+      this.mustBe(era)
+      const reply = await this.post<TokenReply>('/api/v1/auths/sessions/exchange', {
         session_id, code, code_verifier: verifier, redirect_uri: redirect
-      })))
-      return { status: 'ok', user: await this.finish() }
+      })
+      this.mustBe(era)
+      this.store.setAuth(this.sessionFrom(reply))
+      return { status: 'ok', user: await this.finish(era) }
     } finally {
-      this.cancelBrowser = null
+      if (this.cancelBrowser === cancel) this.cancelBrowser = null
       listener.close()
     }
   }
 
   /** Older servers: show their own sign-in page in a window and pick up the token it stores. */
-  private async windowSignIn(): Promise<SignInResult> {
+  private async windowSignIn(era: number): Promise<SignInResult> {
     const base = this.server!.url
+    let cancel: (() => void) | null = null
     const ses = this.prepare(session.fromPartition(`sign-in-${randomUUID()}`))
+    denyPermissions(ses)
     // Identity providers refuse sign-ins from browsers that announce themselves as embedded.
     ses.setUserAgent(ses.getUserAgent().replace(/ (Electron|webui-client|WebUIClient)\/\S+/gi, ''))
     const window = new BrowserWindow({
       width: 520, height: 740, title: `Sign in to ${this.server!.config.name}`, autoHideMenuBar: true,
       webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
+    confineToWeb(window.webContents)
     try {
       const token = await new Promise<string>((resolve, reject) => {
         const timer = setInterval(async () => {
@@ -509,21 +589,22 @@ export class Client {
           }
           if (found && found !== 'undefined') { clearInterval(timer); resolve(found) }
         }, 600)
-        const cancel = (): void => { clearInterval(timer); reject(new Error('Sign-in was cancelled.')) }
+        this.cancelBrowser = cancel = () => { clearInterval(timer); reject(new Error('Sign-in was cancelled.')) }
         window.on('closed', cancel)
-        this.cancelBrowser = cancel
         window.loadURL(`${base}/auth`).catch(() => { /* redirects abort the first load */ })
       })
+      this.mustBe(era)
       this.store.setAuth({ kind: 'token', token })
-      return { status: 'ok', user: await this.finish() }
+      return { status: 'ok', user: await this.finish(era) }
     } finally {
-      this.cancelBrowser = null
+      if (this.cancelBrowser === cancel) this.cancelBrowser = null
       if (!window.isDestroyed()) window.destroy()
       void ses.clearStorageData()
     }
   }
 
   async signOut(): Promise<void> {
+    this.era++
     this.live.stop()
     const auth = this.store.getAuth()
     for (const controller of this.streams.values()) controller.abort()

@@ -1,5 +1,6 @@
 import { Ghost, LoaderCircle, PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Boundary } from './components/Boundary'
 import { ChatView } from './components/ChatView'
 import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -15,7 +16,19 @@ export function App() {
   const textSize = useStore((s) => s.app?.settings.textSize ?? 'medium')
   useEffect(() => { document.documentElement.dataset.text = textSize }, [textSize])
   if (phase === 'loading') return <div className="splash drag"><LoaderCircle className="spin" /></div>
-  return phase === 'sign-in' ? <SignIn /> : <Workspace />
+  return (
+    <Boundary resetOn={[phase]} fallback={<Broken className="splash" />}>
+      {phase === 'sign-in' ? <SignIn /> : <Workspace />}
+    </Boundary>
+  )
+}
+
+function Broken({ className }: { className: string }) {
+  return (
+    <div className={`${className} drag`} role="alert">
+      <div>Something went wrong here. <button className="link" onClick={() => location.reload()}>Reload the window</button></div>
+    </div>
+  )
 }
 
 function Workspace() {
@@ -68,7 +81,7 @@ function Workspace() {
           {(!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
             title={chat.temporary ? 'Leave temporary chat' : 'Temporary chat: not saved'} onClick={() => startNewChat(!chat.temporary)}><Ghost size={18} /></button>}
         </header>
-        <ChatView />
+        <Boundary resetOn={[chat.key]} fallback={<Broken className="center" />}><ChatView /></Boundary>
       </main>
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       <div className="toast-area" role="status">{toast && <div className="toast">{toast}</div>}</div>

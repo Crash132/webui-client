@@ -196,9 +196,9 @@ export class FakeServer {
 export type Store = typeof import('../../src/renderer/src/lib/store.ts')
 let copies = 0
 
-/** Signs a fresh copy of the app in to a server. */
-export async function signIn(server: FakeServer, { features = {}, user = {}, version = '0.14.3' } = {}): Promise<Store> {
-  const bridge: Partial<AppBridge> = {
+/** What the main process gives the window, for someone who is signed in to a server. */
+export function bridgeTo(server: FakeServer, { features = {}, user = {}, version = '0.14.3' } = {}): Partial<AppBridge> {
+  return {
     state: async () => structuredClone({
       version: '1', platform: 'win32', serverUrl: 'http://server', problem: null, updates: { state: 'idle' as const }, liveId: 'live',
       server: { url: 'http://server', config: { name: 'Test', version, features } },
@@ -212,7 +212,11 @@ export async function signIn(server: FakeServer, { features = {}, user = {}, ver
     onChat: () => () => {}, onUpdates: () => () => {}, onSignedOut: () => () => {},
     onLive: (handler) => { server.emit = handler; return () => {} }
   }
-  Object.assign(globalThis, { window: { app: bridge }, document: { hasFocus: () => true } })
+}
+
+/** Signs a fresh copy of the app in to a server. */
+export async function signIn(server: FakeServer, options: Parameters<typeof bridgeTo>[1] = {}): Promise<Store> {
+  Object.assign(globalThis, { window: { app: bridgeTo(server, options) }, document: { hasFocus: () => true } })
   // The store keeps its state in the module, so every test gets its own.
   const store: Store = await import(new URL(`../../src/renderer/src/lib/store.ts?${++copies}`, import.meta.url).href)
   await store.start()

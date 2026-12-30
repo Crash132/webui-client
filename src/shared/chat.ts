@@ -50,6 +50,9 @@ export type Block =
   | { kind: 'text'; text: string }
   | { kind: 'reasoning'; text: string; seconds?: number; done: boolean }
   | { kind: 'tool'; name: string; done: boolean; failed?: boolean; input?: string; result?: string }
+/** What a model did on the way to its answer. */
+export type Step = Exclude<Block, { kind: 'text' }>
+export type Part = Extract<Block, { kind: 'text' }> | { kind: 'steps'; steps: Step[] }
 
 export const emptyHistory = (): History => ({ currentId: null, messages: {} })
 
@@ -206,6 +209,43 @@ export function blocksOf(message: Message, finished = true): Block[] {
   return blocksFromText(message.content ?? '')
 }
 
+/** Puts steps that follow each other together, so they can be shown as one line. */
+export function partsOf(blocks: Block[]): Part[] {
+  const parts: Part[] = []
+  // A question to the person using the app is part of the conversation, so it stays in sight.
+  const alone = (step: Step | undefined): boolean => step?.kind === 'tool' && step.name === 'ask_user'
+  for (const block of blocks) {
+    const before = parts.at(-1)
+    if (block.kind === 'text') {
+      // Models often write an empty line between two tool calls.
+      if (block.text.trim()) parts.push(block)
+    } else if (before?.kind === 'steps' && !alone(block) && !alone(before.steps[0])) before.steps.push(block)
+    else parts.push({ kind: 'steps', steps: [block] })
+  }
+  return parts
+}
+
+export const toolName = (name: string): string => name.replace(/_/g, ' ')
+
+export const thoughtFor = (seconds: number | undefined): string =>
+  seconds ? `Thought for ${seconds} second${seconds === 1 ? '' : 's'}` : 'Thoughts'
+
+/** One line for several finished steps, such as "Used fetch url ×17, write todos". */
+export function stepsSummary(steps: Step[]): string {
+  const uses = new Map<string, number>()
+  let failed = 0
+  let seconds = 0
+  for (const step of steps) {
+    if (step.kind === 'reasoning') { seconds += step.seconds ?? NaN; continue }
+    uses.set(step.name, (uses.get(step.name) ?? 0) + 1)
+    if (step.failed) failed++
+  }
+  if (!uses.size) return thoughtFor(seconds)
+  const total = steps.filter((step) => step.kind === 'tool').length
+  const names = [...uses].map(([name, count]) => toolName(name) + (count > 1 ? ` ×${count}` : '')).join(', ')
+  return failed === total ? `Couldn't use ${names}` : `Used ${names}${failed ? ` (${failed} failed)` : ''}`
+}
+
 /** Just the answer: what gets copied, and what the model sees of its own earlier replies. */
 export const plainText = (message: Message): string =>
   message.role === 'assistant'
@@ -221,25 +261,36 @@ export function withReasoning(reasoning: string, seconds: number, text: string):
 
 export interface Citation { number: number; name: string; url?: string; excerpts: string[] }
 
+/** What a source says, if it is something to read. Sources come from tools and models, so they can hold anything. */
+const words = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : undefined
+
+const isWebAddress = (text: string | undefined): text is string => !!text && /^https?:/.test(text) && URL.canParse(text)
+
 /** Numbers sources the way the server did when it told the model to cite them. */
 export function citations(sources: Source[] | undefined): Citation[] {
   const byKey = new Map<string, Citation>()
-  for (const item of sources ?? []) {
-    item?.document?.forEach((text, i) => {
+  for (const item of Array.isArray(sources) ? sources : []) {
+    const documents: unknown = item?.document
+    const excerpts: unknown[] = Array.isArray(documents) ? documents : typeof documents === 'string' ? [documents] : []
+    excerpts.forEach((excerpt, i) => {
       const meta = item.metadata?.[i]
-      const key = meta?.source ?? item.source?.id ?? item.source?.name ?? 'source'
+      const name = words(item.source?.name)
+      const key = words(meta?.source) ?? words(item.source?.id) ?? name ?? 'source'
       let citation = byKey.get(key)
       if (!citation) {
-        const url = [meta?.url, meta?.source, item.source?.url].find((u) => /^https?:/.test(u ?? ''))
+        const url = [meta?.url, meta?.source, item.source?.url].map(words).find(isWebAddress)
+        const number: unknown = item.citation_ids?.[i]
         citation = {
-          number: item.citation_ids?.[i] ?? byKey.size + 1,
-          name: meta?.title || meta?.name || (url ? new URL(url).hostname : item.source?.name) || key,
+          number: Number.isInteger(number) ? number as number : byKey.size + 1,
+          name: words(meta?.title) || words(meta?.name) || (url ? new URL(url).hostname : name) || key,
           ...(url ? { url } : {}),
           excerpts: []
         }
         byKey.set(key, citation)
       }
-      citation.excerpts.push(text)
+      const text = words(excerpt)
+      if (text !== undefined) citation.excerpts.push(text)
     })
   }
   return [...byKey.values()].sort((a, b) => a.number - b.number)

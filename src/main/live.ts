@@ -97,7 +97,7 @@ export class LiveConnection {
   renew(): void {
     const { socket } = this
     if (!socket?.connected) return
-    this.token().then((token) => socket.emit('user-join', { auth: { token } }, (user: { id?: string } | null) => {
+    this.token().then((token) => socket === this.socket && socket.emit('user-join', { auth: { token } }, (user: { id?: string } | null) => {
       if (socket === this.socket && socket.connected) this.setId(user?.id ? socket.id ?? null : null)
     }), () => {})
   }

@@ -1,5 +1,5 @@
 /** Hosts that commonly run plain HTTP on a home or office network. */
-export function isPrivateHost(host: string): boolean {
+function isPrivateHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '')
   if (h === 'localhost' || h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || h.startsWith('fe80:')) return true
   if (/^(127|10)\.\d+\.\d+\.\d+$/.test(h) || /^192\.168\.\d+\.\d+$/.test(h)) return true
@@ -9,10 +9,16 @@ export function isPrivateHost(host: string): boolean {
   return !h.includes('.') || /\.(local|lan|home|internal|home\.arpa)$/.test(h)
 }
 
+/** Whether what is sent to a server can be read on the way there. Nothing leaves this computer for a server that runs on it. */
+export function isUnencrypted(server: string): boolean {
+  const { protocol, hostname } = new URL(server)
+  return protocol === 'http:' && !/^(127\.\d+\.\d+\.\d+|\[::1\]|(.+\.)?localhost)$/.test(hostname)
+}
+
 /**
  * Turns what someone typed into server addresses to try, best first.
  * A public host typed without a scheme is only ever tried over HTTPS, so a password
- * is never sent in the clear unless http:// was typed on purpose.
+ * is never sent in the clear unless http:// was typed on purpose. A private one gets HTTP as its second choice.
  */
 export function serverCandidates(input: string): string[] {
   const text = input.trim()
@@ -32,5 +38,5 @@ export function serverCandidates(input: string): string[] {
   if (hasScheme) return [at(url.protocol)]
   if (!isPrivateHost(url.hostname)) return [at('https:')]
   // "https://host:80" drops nothing, but "https://host:443" does; both are fine to retry as is.
-  return [at('http:'), at('https:')]
+  return [at('https:'), at('http:')]
 }

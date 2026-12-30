@@ -5,20 +5,26 @@ import { errorMessage } from '../src/shared/errors.ts'
 import * as native from '../src/shared/native.ts'
 import { SseParser } from '../src/shared/sse.ts'
 import { fullTime, sentAt, shortTime } from '../src/shared/time.ts'
-import { serverCandidates } from '../src/shared/url.ts'
+import { isUnencrypted, serverCandidates } from '../src/shared/url.ts'
 
 const msg = (id: string, parentId: string | null, role: string, content = id, extra = {}): chat.Message =>
   ({ id, parentId, childrenIds: [], role, content, timestamp: 0, ...extra })
 
 test('server addresses', () => {
-  assert.deepEqual(serverCandidates('192.168.1.20:3000'), ['http://192.168.1.20:3000', 'https://192.168.1.20:3000'])
-  assert.deepEqual(serverCandidates('localhost:8080'), ['http://localhost:8080', 'https://localhost:8080'])
-  assert.deepEqual(serverCandidates('nas'), ['http://nas', 'https://nas'])
+  assert.deepEqual(serverCandidates('192.168.1.20:3000'), ['https://192.168.1.20:3000', 'http://192.168.1.20:3000'])
+  assert.deepEqual(serverCandidates('http://192.168.1.20:3000'), ['http://192.168.1.20:3000'], 'as servers are saved')
+  assert.deepEqual(serverCandidates('localhost:8080'), ['https://localhost:8080', 'http://localhost:8080'])
+  assert.deepEqual(serverCandidates('nas'), ['https://nas', 'http://nas'])
   assert.deepEqual(serverCandidates('chat.example.com'), ['https://chat.example.com'], 'public hosts never fall back to http')
   assert.deepEqual(serverCandidates('http://chat.example.com/'), ['http://chat.example.com'])
   assert.deepEqual(serverCandidates('https://chat.example.com/c/123-abc?x=1'), ['https://chat.example.com'])
   assert.deepEqual(serverCandidates('https://example.com/webui/auth'), ['https://example.com/webui'])
   for (const bad of ['', '   ', 'ftp://x', 'javascript:alert(1)//', 'http://']) assert.deepEqual(serverCandidates(bad), [], bad)
+})
+
+test('which servers get the note about HTTP', () => {
+  for (const url of ['http://192.168.1.20:3000', 'http://nas', 'http://chat.example.com', 'http://localhost.example.com', 'http://[fd00::1]:3000']) assert.ok(isUnencrypted(url), url)
+  for (const url of ['https://nas', 'https://chat.example.com', 'http://localhost:3000', 'http://127.0.0.1:8080', 'http://127.1.2.3', 'http://[::1]:3000', 'http://chat.localhost']) assert.ok(!isUnencrypted(url), url)
 })
 
 test('SSE survives any chunk boundary', () => {
@@ -99,6 +105,22 @@ test('newer servers store structured output', () => {
   assert.equal(chat.plainText(m), 'Hi')
 })
 
+test('steps between two pieces of text become one line', () => {
+  const thought = (seconds?: number): chat.Step => ({ kind: 'reasoning', text: 'hm', seconds, done: true })
+  const tool = (name: string, failed?: boolean): chat.Step => ({ kind: 'tool', name, done: true, failed })
+  const text = (text: string): chat.Block => ({ kind: 'text', text })
+  const shape = (blocks: chat.Block[]) => chat.partsOf(blocks).map((p) => (p.kind === 'text' ? p.text : p.steps.length))
+  assert.deepEqual(shape([text('Hi'), tool('a'), thought(), text('\n\n'), tool('b'), text('Done'), tool('a')]), ['Hi', 3, 'Done', 1])
+  assert.deepEqual(shape([tool('a'), tool('ask_user'), tool('a'), tool('b')]), [1, 1, 2], 'a question stays in sight')
+  assert.deepEqual(shape([]), [])
+
+  assert.equal(chat.stepsSummary([tool('fetch_url'), thought(3), tool('write_todos'), tool('fetch_url')]), 'Used fetch url ×2, write todos')
+  assert.equal(chat.stepsSummary([tool('fetch_url', true), tool('fetch_url')]), 'Used fetch url ×2 (1 failed)')
+  assert.equal(chat.stepsSummary([tool('fetch_url', true), thought()]), "Couldn't use fetch url")
+  assert.equal(chat.stepsSummary([thought(3), thought(4)]), 'Thought for 7 seconds')
+  assert.equal(chat.stepsSummary([thought(3), thought()]), 'Thoughts', 'not every server says how long it took')
+})
+
 test('stream events build a draft', () => {
   let d = chat.emptyDraft()
   d = chat.applyEvents(d, [{ sources: [{ source: { name: 'doc' } }] }, { choices: [{ delta: { reasoning_content: 'hm' } }] }], 1000)
@@ -141,6 +163,20 @@ test('citations group excerpts by source', () => {
   assert.deepEqual(list.map((c) => [c.number, c.name, c.excerpts.length, c.url]), [
     [1, 'X', 2, 'https://x.org/1'], [2, 'y.org', 1, 'https://y.org/1'], [3, 'doc.txt', 1, undefined]])
   assert.deepEqual(chat.citations(undefined), [])
+})
+
+test('sources that make no sense are shown as plain text or left out', () => {
+  const list = (sources: unknown) => chat.citations(sources as chat.Source[]).map((c) => [c.number, c.name, c.url, c.excerpts])
+  for (const url of ['https://', 'http://[', 'https://a b']) {
+    assert.deepEqual(list([{ source: {}, document: ['x'], metadata: [{ source: url }] }]), [[1, url, undefined, ['x']]])
+  }
+  assert.deepEqual(list([{ source: { name: 'n', url: 'https://' }, document: ['x'] }]), [[1, 'n', undefined, ['x']]])
+  assert.deepEqual(list([{ source: { name: 'n' }, document: 'all of it' }]), [[1, 'n', undefined, ['all of it']]])
+  assert.deepEqual(list([null, 3, 'x', {}, { document: 5 }, { document: { a: 1 } }, { source: { name: 'good' }, document: ['x'] }]), [[1, 'good', undefined, ['x']]])
+  assert.deepEqual(list([{ source: { name: {}, id: 7 }, document: [null, { a: 1 }, 'x'], metadata: [null, 'm', { title: ['t'], source: {} }], citation_ids: ['2', null, NaN] }]),
+    [[1, '7', undefined, ['x']]], 'an excerpt that is not text')
+  assert.deepEqual(list([{ source: null, document: ['x'], metadata: 'm', citation_ids: 4 }]), [[1, 'source', undefined, ['x']]])
+  for (const all of ['x', 5, {}, null]) assert.deepEqual(list(all), [])
 })
 
 test('titles', () => {
