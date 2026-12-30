@@ -34,6 +34,9 @@ const NETWORK_ERRORS: Record<string, string> = {
   ERR_SSL_PROTOCOL_ERROR: "The server doesn't speak HTTPS on that port. Try http:// instead."
 }
 
+/** How long an address that was typed without a scheme gets to answer over HTTPS before HTTP is tried as well. */
+const HTTPS_HEAD_START = 2000
+
 function describe(e: unknown): string {
   if (e instanceof HttpError) return e.message
   const text = e instanceof Error ? e.message : String(e)
@@ -292,35 +295,64 @@ export class Client {
   async connect(input: string): Promise<ConnectResult> {
     const candidates = serverCandidates(input)
     if (!candidates.length) return { status: 'error', message: "That doesn't look like a server address. Try something like http://192.168.1.20:3000." }
-    let first: unknown
-    for (const url of candidates) {
-      try {
-        const response = await this.send('/api/config', { signal: AbortSignal.timeout(12_000) }, url)
-        const config = await this.json<ServerConfig>(response).catch(() => null)
-        if (!config || typeof config !== 'object' || !config.features) {
-          throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
-        }
-        // Follow http → https and similar redirects, so sign-in goes to the final address.
-        const landed = response.url ? response.url.replace(/\/api\/config$/, '') : url
-        if (url.startsWith('https:') && !landed.startsWith('https:')) {
-          throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
-        }
-        if (landed !== this.store.serverUrl) {
-          this.live.stop()
-          this.store.setAuth(null)
-          this.store.serverUrl = landed
-          this.user = null
-        }
-        this.server = { url: landed, config }
-        this.problem = null
-        return { status: 'ok', server: this.server, user: await this.resumeSignIn() }
-      } catch (e) {
-        const certificate = this.failedCertificates.get(new URL(url).hostname)
-        if (certificate && /ERR_CERT/.test(String(e))) return { status: 'certificate', certificate }
-        first ??= e
-      }
+    const found = await this.find(candidates)
+    if (!('url' in found)) return found
+    if (found.url !== this.store.serverUrl) {
+      this.live.stop()
+      this.store.setAuth(null)
+      this.store.serverUrl = found.url
+      this.user = null
     }
-    return { status: 'error', message: describe(first) }
+    this.server = found
+    this.problem = null
+    return { status: 'ok', server: this.server, user: await this.resumeSignIn() }
+  }
+
+  /** The first of these addresses, best first, that has a server. */
+  private async find(candidates: string[]): Promise<Server | Exclude<ConnectResult, { status: 'ok' }>> {
+    const stop = new AbortController()
+    const errors: unknown[] = []
+    const tries: Promise<Server | null>[] = []
+    try {
+      for (const url of candidates) {
+        const attempt = this.probe(url, stop.signal).catch((e: unknown) => { errors[candidates.indexOf(url)] = e; return null })
+        tries.push(attempt)
+        // A refusal comes at once, but a firewall may never answer. Then the next address is tried alongside.
+        const early = await Promise.race([attempt, new Promise<undefined>((resolve) => { setTimeout(resolve, HTTPS_HEAD_START) })])
+        if (early) return early
+        const certificate = this.untrusted(url, errors[tries.length - 1])
+        if (certificate) return certificate
+      }
+      const server = await Promise.any(tries.map((attempt) => attempt.then((found) => found ?? Promise.reject()))).catch(() => null)
+      if (server) return server
+    } finally {
+      stop.abort()
+    }
+    for (const [i, url] of candidates.entries()) {
+      const certificate = this.untrusted(url, errors[i])
+      if (certificate) return certificate
+    }
+    // An answer says more than silence, and otherwise the last resort says more than the first guess.
+    return { status: 'error', message: describe(errors.find((e) => e instanceof HttpError) ?? errors.at(-1)) }
+  }
+
+  private untrusted(url: string, error: unknown): Extract<ConnectResult, { status: 'certificate' }> | null {
+    const certificate = this.failedCertificates.get(new URL(url).hostname)
+    return certificate && /ERR_CERT/.test(String(error)) ? { status: 'certificate', certificate } : null
+  }
+
+  private async probe(url: string, stop: AbortSignal): Promise<Server> {
+    const response = await this.send('/api/config', { signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]) }, url)
+    const config = await this.json<ServerConfig>(response).catch(() => null)
+    if (!config || typeof config !== 'object' || !config.features) {
+      throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
+    }
+    // Follow http → https and similar redirects, so sign-in goes to the final address.
+    const landed = response.url ? response.url.replace(/\/api\/config$/, '') : url
+    if (url.startsWith('https:') && !landed.startsWith('https:')) {
+      throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
+    }
+    return { url: landed, config }
   }
 
   /** Picks up where the last run left off. */

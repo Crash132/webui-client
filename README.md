@@ -77,6 +77,9 @@ your settings and sign-in by itself.
 2. Sign in with your Open WebUI email and password, an LDAP account, an API key, or your browser
    (for servers that use single sign-on).
 
+If you leave out `http://` or `https://`, the app tries HTTPS first. For an address on your own network it then
+falls back to HTTP, and the sign-in page says so.
+
 Chats are saved on the server, so they also appear on the Open WebUI web page. Settings and the
 sign-in are kept in `%APPDATA%\WebUI Client`, with the sign-in encrypted by Windows. On a Mac they are in
 `~/Library/Application Support/WebUI Client`, with the sign-in encrypted by a key in your Keychain.

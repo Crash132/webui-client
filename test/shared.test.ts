@@ -5,20 +5,26 @@ import { errorMessage } from '../src/shared/errors.ts'
 import * as native from '../src/shared/native.ts'
 import { SseParser } from '../src/shared/sse.ts'
 import { fullTime, sentAt, shortTime } from '../src/shared/time.ts'
-import { serverCandidates } from '../src/shared/url.ts'
+import { isUnencrypted, serverCandidates } from '../src/shared/url.ts'
 
 const msg = (id: string, parentId: string | null, role: string, content = id, extra = {}): chat.Message =>
   ({ id, parentId, childrenIds: [], role, content, timestamp: 0, ...extra })
 
 test('server addresses', () => {
-  assert.deepEqual(serverCandidates('192.168.1.20:3000'), ['http://192.168.1.20:3000', 'https://192.168.1.20:3000'])
-  assert.deepEqual(serverCandidates('localhost:8080'), ['http://localhost:8080', 'https://localhost:8080'])
-  assert.deepEqual(serverCandidates('nas'), ['http://nas', 'https://nas'])
+  assert.deepEqual(serverCandidates('192.168.1.20:3000'), ['https://192.168.1.20:3000', 'http://192.168.1.20:3000'])
+  assert.deepEqual(serverCandidates('http://192.168.1.20:3000'), ['http://192.168.1.20:3000'], 'as servers are saved')
+  assert.deepEqual(serverCandidates('localhost:8080'), ['https://localhost:8080', 'http://localhost:8080'])
+  assert.deepEqual(serverCandidates('nas'), ['https://nas', 'http://nas'])
   assert.deepEqual(serverCandidates('chat.example.com'), ['https://chat.example.com'], 'public hosts never fall back to http')
   assert.deepEqual(serverCandidates('http://chat.example.com/'), ['http://chat.example.com'])
   assert.deepEqual(serverCandidates('https://chat.example.com/c/123-abc?x=1'), ['https://chat.example.com'])
   assert.deepEqual(serverCandidates('https://example.com/webui/auth'), ['https://example.com/webui'])
   for (const bad of ['', '   ', 'ftp://x', 'javascript:alert(1)//', 'http://']) assert.deepEqual(serverCandidates(bad), [], bad)
+})
+
+test('which servers get the note about HTTP', () => {
+  for (const url of ['http://192.168.1.20:3000', 'http://nas', 'http://chat.example.com', 'http://localhost.example.com', 'http://[fd00::1]:3000']) assert.ok(isUnencrypted(url), url)
+  for (const url of ['https://nas', 'https://chat.example.com', 'http://localhost:3000', 'http://127.0.0.1:8080', 'http://127.1.2.3', 'http://[::1]:3000', 'http://chat.localhost']) assert.ok(!isUnencrypted(url), url)
 })
 
 test('SSE survives any chunk boundary', () => {
