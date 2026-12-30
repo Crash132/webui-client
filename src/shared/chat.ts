@@ -259,7 +259,14 @@ export function withReasoning(reasoning: string, seconds: number, text: string):
   return `<details type="reasoning" done="true" duration="${seconds}">\n<summary>Thought for ${seconds} seconds</summary>\n${quoted}\n</details>\n${text}`
 }
 
-export interface Citation { number: number; name: string; url?: string; excerpts: string[] }
+export interface Citation {
+  number: number
+  /** What the server tells sources apart by. */
+  id: string
+  name: string
+  url?: string
+  excerpts: string[]
+}
 
 /** What a source says, if it is something to read. Sources come from tools and models, so they can hold anything. */
 const words = (value: unknown): string | undefined =>
@@ -269,31 +276,36 @@ const isWebAddress = (text: string | undefined): text is string => !!text && /^h
 
 /** Numbers sources the way the server did when it told the model to cite them. */
 export function citations(sources: Source[] | undefined): Citation[] {
-  const byKey = new Map<string, Citation>()
+  const byId = new Map<string, Citation[]>()
   for (const item of Array.isArray(sources) ? sources : []) {
     const documents: unknown = item?.document
     const excerpts: unknown[] = Array.isArray(documents) ? documents : typeof documents === 'string' ? [documents] : []
     excerpts.forEach((excerpt, i) => {
       const meta = item.metadata?.[i]
       const name = words(item.source?.name)
-      const key = words(meta?.source) ?? words(item.source?.id) ?? name ?? 'source'
-      let citation = byKey.get(key)
+      const id = words(meta?.source) ?? words(item.source?.id) ?? name ?? 'source'
+      const given: unknown = item.citation_ids?.[i]
+      if (!byId.has(id)) byId.set(id, [])
+      const known = byId.get(id)!
+      // Something that was read twice can have been given a number each time.
+      let citation = Number.isInteger(given) ? known.find((c) => c.number === given) : known[0]
       if (!citation) {
         const url = [meta?.url, meta?.source, item.source?.url].map(words).find(isWebAddress)
-        const number: unknown = item.citation_ids?.[i]
+        // Some tools give the address as the title as well.
+        const title = [meta?.title, meta?.name].map(words).find((text) => text?.trim() && !/^https?:\/\//i.test(text.trim()))
         citation = {
-          number: Number.isInteger(number) ? number as number : byKey.size + 1,
-          name: words(meta?.title) || words(meta?.name) || (url ? new URL(url).hostname : name) || key,
+          number: Number.isInteger(given) ? given as number : byId.size,
+          id, name: title ?? ((url ? new URL(url).hostname : name) || id),
           ...(url ? { url } : {}),
           excerpts: []
         }
-        byKey.set(key, citation)
+        known.push(citation)
       }
       const text = words(excerpt)
       if (text !== undefined) citation.excerpts.push(text)
     })
   }
-  return [...byKey.values()].sort((a, b) => a.number - b.number)
+  return [...byId.values()].flat().sort((a, b) => a.number - b.number)
 }
 
 // ----------------------------------------------------------------- streaming

@@ -280,10 +280,24 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .waiting-reply { display: flex; align-items: center; gap: 10px; color: var(--soft); height: 26px; font-size: .92em; }
 .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; scale: .75; } }
-.sources { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 4px; }
-.sources button { display: inline-flex; gap: 7px; max-width: 240px; padding: 3px 10px 3px 5px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sources button:hover { color: var(--ink); background: var(--hover); }
-.sources b, .cite { background: var(--accent-soft); color: var(--accent); border-radius: 5px; font-weight: 600; font-size: 12px; min-width: 18px; padding: 0 5px; text-align: center; }
+/* No taller while closed than a single row, however many there are. */
+.sources { padding: 8px 0 4px; font-size: 13px; color: var(--soft); }
+.sources.few { display: flex; flex-wrap: wrap; gap: 6px; }
+.sources.few .source-row { width: auto; max-width: min(320px, 100%); padding: 3px 10px 3px 5px; border: 1px solid var(--line); }
+.sources.few .numbers { min-width: 0; }
+.sources-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.sources-toggle:hover, .source-row:hover { color: var(--ink); background: var(--hover); }
+.sources-toggle svg { transition: rotate .12s; }
+.sources-toggle .turned { rotate: 90deg; }
+.source-list { margin-top: 6px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+.source-list section + section { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.source-list h3 { font-size: 13px; font-weight: 600; color: var(--ink); padding: 3px 6px; }
+.source-list h4 { margin: 0; font-size: 12px; font-weight: 500; padding: 5px 6px 2px; }
+.source-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 6px; border-radius: 8px; color: inherit; text-align: left; white-space: nowrap; }
+.source-row .numbers { display: flex; flex-wrap: wrap; flex: none; gap: 3px; min-width: 25px; max-width: 40%; }
+.source-row .name { overflow: hidden; text-overflow: ellipsis; }
+.source-row .site { flex: 0 1 auto; min-width: 4em; margin-left: -3px; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+.source-row b, .cite { background: var(--accent-soft); color: var(--accent); border-radius: 5px; font-weight: 600; font-size: 12px; min-width: 18px; padding: 0 5px; text-align: center; }
 .cite { font-size: 11px; line-height: 17px; margin: 0 1px; vertical-align: 1px; }
 .cite:hover { background: var(--accent); color: var(--page); }
 
