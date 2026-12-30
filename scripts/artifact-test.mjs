@@ -120,8 +120,8 @@ const onlyArtifact = async (what, file) => {
   // Its title and rows, each on a line of its own. The app around it would add lines, and wider ones.
   const { lines, widest } = await look(pdf)
   check(`${what}: looks like the artifact alone (${lines} lines on ${pages} pages)`, pages > 1 && lines === ROWS + 1 && widest < 0.6, JSON.stringify({ lines, widest, pages }))
-  // What Windows' own PDF printer makes has no text to read, only shapes.
-  if (!text && process.platform === 'win32') return
+  // What Windows and macOS print to a PDF themselves has no text to read, only shapes.
+  if (!text && what !== 'Save as PDF' && process.platform !== 'linux') return
   const rows = Array.from({ length: ROWS }, (_, i) => i + 1).filter((i) => !text.includes(`Item ${i} on the list`))
   check(`${what}: all of it, on ${pages} pages`, pages > 1 && !rows.length && text.includes(list.title), JSON.stringify({ pages, rows, text: text.slice(0, 300) }))
   check(`${what}: nothing of the app around it`, !/Test User|New chat|Tick things off/.test(text), text)
