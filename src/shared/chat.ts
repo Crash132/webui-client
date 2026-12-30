@@ -261,25 +261,36 @@ export function withReasoning(reasoning: string, seconds: number, text: string):
 
 export interface Citation { number: number; name: string; url?: string; excerpts: string[] }
 
+/** What a source says, if it is something to read. Sources come from tools and models, so they can hold anything. */
+const words = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : undefined
+
+const isWebAddress = (text: string | undefined): text is string => !!text && /^https?:/.test(text) && URL.canParse(text)
+
 /** Numbers sources the way the server did when it told the model to cite them. */
 export function citations(sources: Source[] | undefined): Citation[] {
   const byKey = new Map<string, Citation>()
-  for (const item of sources ?? []) {
-    item?.document?.forEach((text, i) => {
+  for (const item of Array.isArray(sources) ? sources : []) {
+    const documents: unknown = item?.document
+    const excerpts: unknown[] = Array.isArray(documents) ? documents : typeof documents === 'string' ? [documents] : []
+    excerpts.forEach((excerpt, i) => {
       const meta = item.metadata?.[i]
-      const key = meta?.source ?? item.source?.id ?? item.source?.name ?? 'source'
+      const name = words(item.source?.name)
+      const key = words(meta?.source) ?? words(item.source?.id) ?? name ?? 'source'
       let citation = byKey.get(key)
       if (!citation) {
-        const url = [meta?.url, meta?.source, item.source?.url].find((u) => /^https?:/.test(u ?? ''))
+        const url = [meta?.url, meta?.source, item.source?.url].map(words).find(isWebAddress)
+        const number: unknown = item.citation_ids?.[i]
         citation = {
-          number: item.citation_ids?.[i] ?? byKey.size + 1,
-          name: meta?.title || meta?.name || (url ? new URL(url).hostname : item.source?.name) || key,
+          number: Number.isInteger(number) ? number as number : byKey.size + 1,
+          name: words(meta?.title) || words(meta?.name) || (url ? new URL(url).hostname : name) || key,
           ...(url ? { url } : {}),
           excerpts: []
         }
         byKey.set(key, citation)
       }
-      citation.excerpts.push(text)
+      const text = words(excerpt)
+      if (text !== undefined) citation.excerpts.push(text)
     })
   }
   return [...byKey.values()].sort((a, b) => a.number - b.number)

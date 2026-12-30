@@ -159,6 +159,20 @@ test('citations group excerpts by source', () => {
   assert.deepEqual(chat.citations(undefined), [])
 })
 
+test('sources that make no sense are shown as plain text or left out', () => {
+  const list = (sources: unknown) => chat.citations(sources as chat.Source[]).map((c) => [c.number, c.name, c.url, c.excerpts])
+  for (const url of ['https://', 'http://[', 'https://a b']) {
+    assert.deepEqual(list([{ source: {}, document: ['x'], metadata: [{ source: url }] }]), [[1, url, undefined, ['x']]])
+  }
+  assert.deepEqual(list([{ source: { name: 'n', url: 'https://' }, document: ['x'] }]), [[1, 'n', undefined, ['x']]])
+  assert.deepEqual(list([{ source: { name: 'n' }, document: 'all of it' }]), [[1, 'n', undefined, ['all of it']]])
+  assert.deepEqual(list([null, 3, 'x', {}, { document: 5 }, { document: { a: 1 } }, { source: { name: 'good' }, document: ['x'] }]), [[1, 'good', undefined, ['x']]])
+  assert.deepEqual(list([{ source: { name: {}, id: 7 }, document: [null, { a: 1 }, 'x'], metadata: [null, 'm', { title: ['t'], source: {} }], citation_ids: ['2', null, NaN] }]),
+    [[1, '7', undefined, ['x']]], 'an excerpt that is not text')
+  assert.deepEqual(list([{ source: null, document: ['x'], metadata: 'm', citation_ids: 4 }]), [[1, 'source', undefined, ['x']]])
+  for (const all of ['x', 5, {}, null]) assert.deepEqual(list(all), [])
+})
+
 test('titles', () => {
   const reply = (content: string) => ({ choices: [{ message: { content } }] })
   assert.equal(chat.titleFromReply(reply('```json\n{ "title": "Fib" }\n```')), 'Fib')
