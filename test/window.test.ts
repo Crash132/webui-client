@@ -267,6 +267,20 @@ test('a bar asks about the sites an artifact wants, and the choices can be taken
   store.closeArtifact()
 })
 
+test('a chat whose model is gone says so, and lets someone pick another', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const id = server.addChat('Old chat', { chat: { models: ['retired'], history: { currentId: 'q', messages: { q: message('q', null, 'user') } } } })
+  await store.openChat(id)
+  await until('the banner', () => document.querySelector('.chat .banner'))
+  assert.match(document.querySelector('.chat .banner')!.textContent!, /uses retired, which isn't available/)
+  assert.ok(document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled)
+  click(document.querySelector('.chat .banner button'))
+  await until('the list of models', () => document.querySelector('.panel.models .options button'))
+  click(document.querySelector('.panel.models .options button'))
+  await until('the banner to go', () => !document.querySelector('.chat .banner'))
+  await until('the pick to be saved', () => server.chats.get(id)!.chat.models[0] === 'plain')
+})
+
 test('a part that breaks comes back once it gets something it can show', async () => {
   const { Boundary } = await load<{ Boundary: ComponentType<any> }>('src/renderer/src/components/Boundary.tsx')
   const Part = ({ value }: { value: any }) => createElement('p', null, value.toUpperCase())

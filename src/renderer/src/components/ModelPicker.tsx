@@ -14,7 +14,7 @@ export function ModelPicker() {
   const shown = models.filter((m) => words.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)))
 
   return (
-    <Popup label="Choose a model" className="model-picker" panelClass="models"
+    <Popup label="Choose a model" className="model-picker" panelClass="models" opensOn="models:open"
       button={<><span>{model?.name ?? (selected || (error ? 'Models unavailable' : 'No models'))}</span><ChevronDown size={15} /></>}>
       {(close) => <>
         {models.length > 6 && <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a model" aria-label="Find a model" spellCheck={false}

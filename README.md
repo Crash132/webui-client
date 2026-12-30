@@ -149,6 +149,13 @@ on the web page.
 Sections need Open WebUI 0.14 or newer, because older servers can delete the chats along with the folder. They
 don't show up if folders are turned off on the server or for your account.
 
+## Switching models
+
+The model you pick for a chat is saved with that chat right away, so your other computers and the web page use it too,
+also if you don't send anything. If the server can't be reached, the app keeps your pick and tries again. If a chat's
+model is gone or hidden, the app says so and waits for you to pick another. On some older servers, such as 0.9,
+switching moves the chat to the top of the list.
+
 ## Model controls
 
 Some models come with controls, such as how long to think, that are set up on the Open WebUI web page. The app

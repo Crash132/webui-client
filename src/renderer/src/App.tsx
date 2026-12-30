@@ -90,9 +90,21 @@ function Workspace() {
     const onKey = (e: KeyboardEvent): void => {
       if (hasShortcutKey(e) && e.key === 'b') { e.preventDefault(); setSidebar((on) => !on) }
     }
+    // Someone who used another computer comes back to a window that may have been in front all the time.
+    let last = Date.now()
+    const back = (): void => {
+      if (Date.now() - last > 30_000) catchUp()
+      last = Date.now()
+    }
+    const signs = ['pointermove', 'pointerdown', 'keydown', 'wheel']
     addEventListener('keydown', onKey)
     addEventListener('focus', catchUp)
-    return () => { removeEventListener('keydown', onKey); removeEventListener('focus', catchUp) }
+    for (const sign of signs) addEventListener(sign, back, { passive: true })
+    return () => {
+      removeEventListener('keydown', onKey)
+      removeEventListener('focus', catchUp)
+      for (const sign of signs) removeEventListener(sign, back)
+    }
   }, [])
   useEffect(() => {
     const narrow = matchMedia(`(max-width: ${NARROW - 1}px)`)
