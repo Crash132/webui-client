@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { Settings } from '../../../shared/types'
+import { APP_NAME, type Settings } from '../../../shared/types'
 import { isMac, systemName } from '../lib/platform'
 import { signOut, updateSettings, useStore } from '../lib/store'
 import { Dialog } from './ui'
@@ -82,7 +82,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </Row>}
         <Row label={`Version ${app.version}`} hint={updateHint(updates)}><UpdateControl status={updates} /></Row>
       </section>
-      <p className="fine">WebUI Client is not affiliated with Open WebUI.</p>
+      <p className="fine">{APP_NAME} is an independent app and is not affiliated with Open WebUI.</p>
     </Dialog>
   )
 }

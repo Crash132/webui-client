@@ -5,9 +5,10 @@ import {
 import { accessSync, constants } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Reply, type Settings } from '../shared/types'
+import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Reply, type Settings } from '../shared/types'
 import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
+import { finishRename } from './rename'
 import { Store } from './store'
 import { Updates } from './updates'
 
@@ -70,7 +71,7 @@ function createWindow(hidden = false): void {
     minWidth: 420,
     minHeight: 480,
     show: false,
-    title: app.getName(),
+    title: APP_NAME,
     icon: join(resources, 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191a' : '#fbfcfb',
     titleBarStyle: 'hidden',
@@ -131,15 +132,15 @@ function createWindow(hidden = false): void {
 function createMacMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
-      label: app.getName(),
+      label: APP_NAME,
       submenu: [
-        { role: 'about' },
+        { role: 'about', label: `About ${APP_NAME}` },
         { label: 'Check for Updates…', click: () => { command('settings'); void updates.check() } },
         { type: 'separator' },
         { label: 'Settings…', accelerator: 'Cmd+,', click: () => command('settings') },
         { type: 'separator' }, { role: 'services' }, { type: 'separator' },
-        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
-        { type: 'separator' }, { role: 'quit' }
+        { role: 'hide', label: `Hide ${APP_NAME}` }, { role: 'hideOthers' }, { role: 'unhide' },
+        { type: 'separator' }, { role: 'quit', label: `Quit ${APP_NAME}` }
       ]
     },
     {
@@ -159,7 +160,7 @@ function createMacMenu(): void {
       ]
     },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'WebUI Client on GitHub', click: () => openExternal(DOWNLOAD_PAGE.replace('/releases/latest', '')) }] }
+    { role: 'help', submenu: [{ label: `${APP_NAME} on GitHub`, click: () => openExternal(DOWNLOAD_PAGE.replace('/releases/latest', '')) }] }
   ]))
 }
 
@@ -202,7 +203,7 @@ function setMacLoginItem(on: boolean, asked = false): string | undefined {
     app.setLoginItemSettings({ openAtLogin: on })
   }
   if (on && asked && app.getLoginItemSettings().status !== 'enabled') {
-    return 'To finish, turn on WebUI Client in System Settings → General → Login Items.'
+    return `To finish, turn on ${APP_NAME} in System Settings → General → Login Items.`
   }
   return undefined
 }
@@ -215,14 +216,14 @@ function movedToApplications(): boolean {
     return false
   } catch { /* read-only */ }
   const answer = dialog.showMessageBoxSync({
-    message: 'Move WebUI Client to the Applications folder?',
+    message: `Move ${APP_NAME} to the Applications folder?`,
     detail: "It can't update itself from where it is now.",
     buttons: ['Move to Applications', 'Not Now'], defaultId: 0, cancelId: 1
   })
   try {
     return answer === 0 && app.moveToApplicationsFolder()
   } catch (e) {
-    dialog.showErrorBox("WebUI Client couldn't be moved", `Drag it to the Applications folder in Finder instead.\n\n${describe(e)}`)
+    dialog.showErrorBox(`${APP_NAME} couldn't be moved`, `Drag it to the Applications folder in Finder instead.\n\n${describe(e)}`)
     return false
   }
 }
@@ -235,7 +236,7 @@ function applySettings(settings: Settings): string | undefined {
   }
   if (settings.closeToTray && !tray) {
     tray = new Tray(trayIcon())
-    tray.setToolTip(app.getName())
+    tray.setToolTip(APP_NAME)
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open', click: show },
       { label: 'New chat', click: () => command('new-chat') },
@@ -350,8 +351,9 @@ if (!app.requestSingleInstanceLock()) {
   // On a Mac that only happens while quitting or installing an update, which carry on by themselves.
   app.on('window-all-closed', () => { if (!isMac) app.quit() })
   nativeTheme.on('updated', () => { if (!isMac) window?.setTitleBarOverlay({ ...titleBarColors(), height: TITLE_BAR }) })
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     if (movedToApplications()) return // It opens again from there.
+    if (!profile && await finishRename(HIDDEN_FLAG)) return // It opens again under its new name.
     // Windows always has encryption; a bare Linux test machine doesn't.
     if (profile && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true)
     store = new Store()
@@ -364,6 +366,6 @@ if (!app.requestSingleInstanceLock()) {
     setMacLoginItem(store.settings.openAtLogin)
     createMenu()
     registerIpc(client.resume())
-    createWindow(isMac ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes(HIDDEN_FLAG))
+    createWindow(process.argv.includes(HIDDEN_FLAG) || (isMac && app.getLoginItemSettings().wasOpenedAtLogin))
   })
 }

@@ -1,7 +1,11 @@
-# WebUI Client
+# Yavlo, a desktop app for Open WebUI
 
-A Windows and Mac desktop app for [Open WebUI](https://github.com/open-webui/open-webui). It connects to an
-Open WebUI server you already have and uses the models there. It does not contain or run a server.
+Yavlo connects to an [Open WebUI](https://github.com/open-webui/open-webui) server you already have and uses the
+models there, on Windows and Mac. It does not contain or run a server.
+
+Yavlo is an independent project. It is not affiliated with, endorsed by or supported by Open WebUI.
+
+It was called WebUI Client up to version 1.5.0. See [Updating from WebUI Client](#updating-from-webui-client).
 
 ## Install
 
@@ -9,9 +13,9 @@ Open WebUI server you already have and uses the models there. It does not contai
 
 Download one of these from the [latest release](https://github.com/Crash132/webui-client/releases/latest):
 
-- `WebUI-Client-Setup-….exe` installs the app for your Windows account, with a Start menu entry
+- `Yavlo-Setup-….exe` installs the app for your Windows account, with a Start menu entry
   and an uninstaller.
-- `WebUI-Client-Portable-….exe` runs without installing. It starts more slowly because it unpacks
+- `Yavlo-Portable-….exe` runs without installing. It starts more slowly because it unpacks
   itself each time.
 
 The files are not code-signed, so Windows SmartScreen may warn you the first time. Choose
@@ -20,20 +24,20 @@ The files are not code-signed, so Windows SmartScreen may warn you the first tim
 ### Mac
 
 The Mac app needs Apple Silicon (M1 or newer) and macOS 13 or newer. Download
-`WebUI-Client-Mac-….dmg` from the [latest release](https://github.com/Crash132/webui-client/releases/latest),
-open it, and drag WebUI Client to Applications.
+`Yavlo-Mac-….dmg` from the [latest release](https://github.com/Crash132/webui-client/releases/latest),
+open it, and drag Yavlo to Applications.
 
 If the release has no Mac file, signing isn't set up yet (see
 [docs/mac-signing.md](docs/mac-signing.md)). Until then you can use a test build:
 
 1. Open the newest successful run of the
    [Build workflow](https://github.com/Crash132/webui-client/actions/workflows/build.yml), and download
-   `WebUI-Client-Mac-test-build` under **Artifacts**. You have to be signed in to GitHub.
-2. Unzip it, open the `.dmg`, and drag WebUI Client to Applications.
+   `Yavlo-Mac-test-build` under **Artifacts**. You have to be signed in to GitHub.
+2. Unzip it, open the `.dmg`, and drag Yavlo to Applications.
 3. macOS blocks it the first time you open it. Go to **System Settings** → **Privacy & Security**, scroll
    down, and choose **Open Anyway**.
 
-If your server is on your own network, macOS asks whether WebUI Client may find devices there. Choose **Allow**.
+If your server is on your own network, macOS asks whether Yavlo may find devices there. Choose **Allow**.
 
 Test builds don't update themselves. When you replace one with a newer test build or with the first signed
 release, you have to sign in once more. Your settings stay.
@@ -49,6 +53,21 @@ The portable app can't replace itself, so it only tells you when a newer version
 The signed Mac app updates itself in the same way. It has to be in the Applications folder for that, and
 offers to move itself there.
 
+### Updating from WebUI Client
+
+WebUI Client updates to Yavlo like to any other version. You stay signed in, your settings stay, and the
+shortcuts, the Dock icon and opening at login change over to the new name. There is no second app to remove.
+
+Some places keep the old name, because changing it would sign you out or break the update:
+
+- the settings folder, `WebUI Client`, and the Mac's Keychain entry, `WebUI Client Safe Storage`
+- on Windows, the folder that the app was installed in, and the label of an icon that you had pinned to the
+  taskbar. Unpin it and pin it again to change that
+- on a Mac, the app's process in Activity Monitor
+
+Versions before 1.1.0 and the portable app can't update themselves. Download Yavlo and use it instead. It finds
+your settings and sign-in by itself.
+
 ## First use
 
 1. Enter your server's address, for example `http://192.168.1.20:3000` or `https://chat.example.com`.
@@ -56,8 +75,8 @@ offers to move itself there.
    (for servers that use single sign-on).
 
 Chats are saved on the server, so they also appear on the Open WebUI web page. Settings and the
-sign-in are kept in `%APPDATA%`, with the sign-in encrypted by Windows. On a Mac they are in
-`~/Library/Application Support`, with the sign-in encrypted by a key in your Keychain.
+sign-in are kept in `%APPDATA%\WebUI Client`, with the sign-in encrypted by Windows. On a Mac they are in
+`~/Library/Application Support/WebUI Client`, with the sign-in encrypted by a key in your Keychain.
 
 ## Tools
 

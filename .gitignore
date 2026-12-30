@@ -3,6 +3,7 @@ out/
 dist/
 *.log
 dist-next/
+dist-old/
 dist-test/
 # Signing keys and certificates never belong in here.
 *.p12

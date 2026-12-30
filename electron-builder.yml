@@ -1,5 +1,8 @@
+# The app was called WebUI Client up to version 1.5.0. Installed copies have to keep updating and stay signed in, so
+# these keep the old name: the appId, `name` in package.json (the folder that updates are downloaded to), and
+# `productName` in package.json (the settings folder, and the Mac's Keychain entry). Nobody gets to see those.
 appId: com.webuiclient.app
-productName: WebUI Client
+productName: Yavlo
 electronLanguages: [en-US]
 files: [out/**, package.json, '!node_modules/**']
 extraResources: [{ from: build/icon.png, to: icon.png }]
@@ -10,22 +13,25 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: WebUI-Client-Setup-${version}.${ext}
+  artifactName: Yavlo-Setup-${version}.${ext}
 portable:
-  artifactName: WebUI-Client-Portable-${version}.${ext}
+  artifactName: Yavlo-Portable-${version}.${ext}
 # scripts/dist.cjs adds how the app is signed.
 mac:
   category: public.app-category.productivity
   icon: build/icon-mac.png
   target: [dmg, zip]
-  artifactName: WebUI-Client-Mac-${version}-${arch}.${ext}
+  artifactName: Yavlo-Mac-${version}-${arch}.${ext}
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extraResources:
     - { from: build/menubarTemplate.png, to: menubarTemplate.png }
     - { from: build/menubarTemplate@2x.png, to: menubarTemplate@2x.png }
   extendInfo:
-    NSLocalNetworkUsageDescription: WebUI Client needs this to reach an Open WebUI server on your own network.
+    # The updater in the old versions renames the app if this has changed, and then can't open it again.
+    # src/main/rename.ts renames it instead.
+    CFBundleExecutable: WebUI Client
+    NSLocalNetworkUsageDescription: Yavlo needs this to reach an Open WebUI server on your own network.
 # The app updates from the zip, so the dmg isn't listed in latest-mac.yml. That also lets it be stapled last.
 dmg: { writeUpdateInfo: false }
 # Where the installed app looks for updates.

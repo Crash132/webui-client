@@ -31,6 +31,9 @@ export type UpdateStatus =
 /** What the menus and the menu bar icon can ask the window to do. */
 export type Command = 'new-chat' | 'focus-composer' | 'settings' | 'search' | 'toggle-sidebar'
 
+/** What people see. The app's own `app.getName()` is still the old name; see electron-builder.yml. */
+export const APP_NAME = 'Yavlo'
+
 export const DOWNLOAD_PAGE = 'https://github.com/Crash132/webui-client/releases/latest'
 
 export const DEFAULT_SETTINGS: Settings = {

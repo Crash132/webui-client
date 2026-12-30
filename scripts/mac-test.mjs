@@ -13,7 +13,7 @@ const run = (file, ...args) => {
   if (status !== 0) throw new Error(`${file} ${args.join(' ')} failed: ${stderr}`)
   return stdout.trim()
 }
-const ui = (script) => run('osascript', '-e', `tell application "System Events" to tell process "WebUI Client"\n${script}\nend tell`)
+const ui = (script) => run('osascript', '-e', `tell application "System Events" to tell (first process whose bundle identifier is "com.webuiclient.app")\n${script}\nend tell`)
 const check = (what, ok) => {
   if (!ok) throw new Error(`Failed: ${what}`)
   console.log(`OK: ${what}`)
@@ -28,7 +28,7 @@ app = await launch(exe, { profile, shows: SIGNED_IN })
 check('the sign-in is still there after closing and opening the app', true)
 
 const menus = ui('get name of menu bar items of menu bar 1')
-check(`the menu bar is complete: ${menus}`, menus.endsWith('WebUI Client, File, Edit, View, Window, Help'))
+check(`the menu bar is complete: ${menus}`, menus.endsWith('Yavlo, File, Edit, View, Window, Help'))
 check('there is a menu bar icon', ui('get count of menu bar items of menu bar 2') === '1')
 
 const shows = (text) => app.evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`)

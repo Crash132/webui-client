@@ -1,0 +1,82 @@
+import { app, shell } from 'electron'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, renameSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { moveInDock } from '../shared/dock'
+import { APP_NAME } from '../shared/types'
+import { isMac } from './build'
+
+const run = (file: string, args: string[], input = ''): string =>
+  execFileSync(file, args, { encoding: 'utf8', timeout: 10_000, input, stdio: ['pipe', 'pipe', 'ignore'] })
+
+/**
+ * Up to version 1.5.0 the app was called WebUI Client. On a Mac, an update puts the new version in place under the
+ * name that the app already had, so this gives it the new one. It also clears away the old app if the new one was
+ * put next to it by hand. On Windows, build/installer.nsh takes care of all that.
+ *
+ * Returns whether the app is closing, to open again by itself.
+ */
+export async function finishRename(hiddenFlag: string): Promise<boolean> {
+  if (!isMac || !app.isPackaged) return false
+  const current = join(process.execPath, '../../..')
+  const oldPath = join(dirname(current), 'WebUI Client.app')
+  const newPath = join(dirname(current), `${APP_NAME}.app`)
+  try {
+    if (current === newPath) {
+      if (!isThisApp(oldPath)) return false
+      forgetLoginItem()
+      await shell.trashItem(oldPath)
+      updateDock(oldPath, newPath)
+      return false
+    }
+    if (basename(current) !== basename(oldPath)) return false // It keeps a name that the user gave it.
+    const { wasOpenedAtLogin } = app.getLoginItemSettings()
+    if (existsSync(newPath)) {
+      if (!isThisApp(newPath)) return false
+      // Both are here. The other one clears this one away.
+    } else {
+      forgetLoginItem()
+      renameSync(oldPath, newPath)
+      updateDock(oldPath, newPath)
+    }
+    reopen(newPath, wasOpenedAtLogin ? hiddenFlag : undefined)
+    return true
+  } catch (e) {
+    console.error('Could not rename the app:', e)
+    return false
+  }
+}
+
+function isThisApp(path: string): boolean {
+  if (!existsSync(path)) return false
+  try {
+    return run('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(path, 'Contents/Info.plist')]).trim() === 'com.webuiclient.app'
+  } catch {
+    return false
+  }
+}
+
+/** macOS remembers where the app was. If it should open at login, starting up registers it again from its new place. */
+function forgetLoginItem(): void {
+  if (app.getLoginItemSettings().status === 'enabled') app.setLoginItemSettings({ openAtLogin: false })
+}
+
+function updateDock(from: string, to: string): void {
+  try {
+    const settings = run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
+    const moved = moveInDock(settings, from, to)
+    if (moved === settings) return
+    run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moved)
+    run('/usr/bin/killall', ['Dock']) // It starts again by itself, and only then reads its settings.
+  } catch (e) {
+    console.error('Could not update the Dock:', e)
+  }
+}
+
+/** The running app still has its old path everywhere, so it has to close first. */
+function reopen(path: string, hiddenFlag?: string): void {
+  const args = hiddenFlag ? ['-g', path, '--args', hiddenFlag] : [path]
+  spawn('/bin/sh', ['-c', 'while kill -0 "$0" 2> /dev/null; do sleep 0.1; done; exec /usr/bin/open "$@"', String(process.pid), ...args],
+    { detached: true, stdio: 'ignore' }).unref()
+  app.exit()
+}
