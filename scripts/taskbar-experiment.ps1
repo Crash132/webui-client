@@ -1,3 +1,4 @@
+param($way)
 # Temporary: shows what the taskbar makes of an update from 1.5.0 to 1.6.0.
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Namespace Native -Name Shell -MemberDefinition @'
@@ -55,19 +56,18 @@ function Rewrite($icon) {
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut($pin)
   $link.TargetPath = "$dir\Yavlo.exe"; $link.IconLocation = $icon; $link.Save(); Item
 }
-$n = 0
-foreach ($way in 'nothing', 'same', 'id', 'ie4uinit-show', 'all') {
-  $n++
-  Move-Item "$dir\Yavlo.exe" "$dir\kept.bin" -ErrorAction Stop
+function Describe { $l = (New-Object -ComObject WScript.Shell).CreateShortcut($pin); Write-Output "STATE $args | $($l.TargetPath) | $($l.IconLocation) | $($l.Description)" }
+function Electron($steps) { & npx electron scripts/taskbar-write.cjs $pin "$dir\Yavlo.exe" $steps | Out-String | ForEach-Object { "STATE electron $_".Trim() } }
+foreach ($n in 1, 2, 3) {
+  RestartExplorer
+  $lock = [IO.File]::Open("$dir\Yavlo.exe", 'Open', 'Read', 'None')
   Rewrite "$dir\Yavlo.exe,0"; [Native.Shell]::SHChangeNotify(0x8000000, 0x1000, $null, $null); Start-Sleep 3
-  Move-Item "$dir\kept.bin" "$dir\Yavlo.exe"
-  Start-Sleep 1; Shot "$n-$way-1-blank"
+  $lock.Close(); Start-Sleep 1
+  Shot "$n-$way-1-blank"; Describe before
   switch ($way) {
-    'same' { Rewrite "$dir\Yavlo.exe,0" }
-    'id' { Rewrite "$dir\Yavlo.exe,-$id" }
-    'ie4uinit-show' { & ie4uinit.exe -show }
-    'all' { [Native.Shell]::SHChangeNotify(0x8000000, 0, $null, $null) }
+    'script-item' { Rewrite "$dir\Yavlo.exe,0" }
+    'script-only' { $l = (New-Object -ComObject WScript.Shell).CreateShortcut($pin); $l.Description = "x$n"; $l.Save() }
+    default { Electron $way }
   }
-  Start-Sleep 3; Shot "$n-$way-2-after"
+  Start-Sleep 4; Shot "$n-$way-2-after"; Describe after
 }
-RestartExplorer; Shot '9-explorer'

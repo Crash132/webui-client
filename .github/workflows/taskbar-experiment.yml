@@ -7,13 +7,22 @@ permissions:
   contents: read
 jobs:
   taskbar:
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [script-item, script-only, same, twice, other-icon, replace, ico]
+    name: ${{ matrix.way }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python -c "import struct;d=open('build/icon.png','rb').read();open('icon.ico','wb').write(struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(d),22)+d)"
           gh release download 1.5.0 --pattern '*-Setup-*.exe' --dir old
           gh release download 1.6.0 --pattern '*-Setup-*.exe' --dir new
-          ./scripts/taskbar-experiment.ps1
+          ./scripts/taskbar-experiment.ps1 ${{ matrix.way }}
