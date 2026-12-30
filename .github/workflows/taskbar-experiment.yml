@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [script-item, script-only, same, twice, other-icon, replace, ico]
+        way: [same, ico, touch, other-exe, later, clear-cache, recreate, explorer]
     name: ${{ matrix.way }}
     runs-on: windows-latest
     timeout-minutes: 15
