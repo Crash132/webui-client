@@ -99,6 +99,22 @@ test('newer servers store structured output', () => {
   assert.equal(chat.plainText(m), 'Hi')
 })
 
+test('steps between two pieces of text become one line', () => {
+  const thought = (seconds?: number): chat.Step => ({ kind: 'reasoning', text: 'hm', seconds, done: true })
+  const tool = (name: string, failed?: boolean): chat.Step => ({ kind: 'tool', name, done: true, failed })
+  const text = (text: string): chat.Block => ({ kind: 'text', text })
+  const shape = (blocks: chat.Block[]) => chat.partsOf(blocks).map((p) => (p.kind === 'text' ? p.text : p.steps.length))
+  assert.deepEqual(shape([text('Hi'), tool('a'), thought(), text('\n\n'), tool('b'), text('Done'), tool('a')]), ['Hi', 3, 'Done', 1])
+  assert.deepEqual(shape([tool('a'), tool('ask_user'), tool('a'), tool('b')]), [1, 1, 2], 'a question stays in sight')
+  assert.deepEqual(shape([]), [])
+
+  assert.equal(chat.stepsSummary([tool('fetch_url'), thought(3), tool('write_todos'), tool('fetch_url')]), 'Used fetch url ×2, write todos')
+  assert.equal(chat.stepsSummary([tool('fetch_url', true), tool('fetch_url')]), 'Used fetch url ×2 (1 failed)')
+  assert.equal(chat.stepsSummary([tool('fetch_url', true), thought()]), "Couldn't use fetch url")
+  assert.equal(chat.stepsSummary([thought(3), thought(4)]), 'Thought for 7 seconds')
+  assert.equal(chat.stepsSummary([thought(3), thought()]), 'Thoughts', 'not every server says how long it took')
+})
+
 test('stream events build a draft', () => {
   let d = chat.emptyDraft()
   d = chat.applyEvents(d, [{ sources: [{ source: { name: 'doc' } }] }, { choices: [{ delta: { reasoning_content: 'hm' } }] }], 1000)

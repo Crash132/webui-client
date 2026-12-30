@@ -1,6 +1,6 @@
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { blocksOf, citations, isImage, plainText, type Attachment, type Block, type Message } from '../../../shared/chat'
+import { blocksOf, citations, isImage, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
 import { pendingQuestion } from '../../../shared/native'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
@@ -73,19 +73,20 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
       ? [{ kind: 'reasoning', text: draft.reasoning, done: !!draft.reasoningEnded, seconds: draft.reasoningEnded && Math.max(1, Math.round((draft.reasoningEnded - draft.reasoningStarted!) / 1000)) }, ...body]
       : body
   }, [message, draft])
+  const parts = useMemo(() => partsOf(blocks), [blocks])
   const failure = message.error ? errorMessage(message.error, 'Something went wrong with this reply.') : ''
   const question = live && !live.stopping ? live.question ?? pendingQuestion(live.draft.output) : null
-  const working = !!draft && !question && (!blocks.length || blocks.at(-1)!.kind === 'tool')
+  const latest = parts.at(-1)
+  const working = !!draft && !question && (!latest || (latest.kind === 'steps' && latest.steps.at(-1)!.kind === 'tool'))
   const images = (message.files ?? []).filter(isImage)
   const source = sources.find((s) => s.number === shownSource)
 
   return (
     <article className="message answer" aria-busy={!!draft}>
       <div className="model-name">{modelName}</div>
-      {blocks.map((block, i) => block.kind === 'text'
-        ? <Markdown key={i} text={block.text} sources={highest} onCite={setShownSource} />
-        : block.kind === 'reasoning' ? <Reasoning key={i} block={block} live={!!draft && !block.done} />
-          : <Tool key={i} block={block} />)}
+      {parts.map((part, i) => part.kind === 'text'
+        ? <Markdown key={i} text={part.text} sources={highest} onCite={setShownSource} />
+        : <Steps key={i} steps={part.steps} live={!!draft} />)}
       {images.length > 0 && <div className="attachments">{images.map((file, i) => <FileView key={i} file={file} />)}</div>}
       {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
       {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
@@ -108,32 +109,50 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
   )
 }
 
-function Tool({ block: { name, done, failed, input, result } }: { block: Extract<Block, { kind: 'tool' }> }) {
+/** What the model did between two pieces of text. More than one step is folded into a line that opens. */
+function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
   const [open, setOpen] = useState(false)
-  if (name === 'ask_user') return <div className="tool"><MessageCircleQuestion size={14} /> {done && !failed ? 'Asked you' : 'Question for you'}</div>
-  const label = failed ? "Couldn't use" : done ? 'Used' : 'Using'
-  const title = <><Wrench size={14} /> {label} {name.replace(/_/g, ' ')}{done || failed ? '' : '…'}</>
-  if (!input && !result) return <div className="tool">{title}</div>
+  const [opened, setOpened] = useState<number[]>([])
+  const several = steps.length > 1
+  const toggle = (i: number): void => {
+    setOpened(opened.includes(i) ? opened.filter((n) => n !== i) : [...opened, i])
+    // Someone reading the first step keeps seeing it when a second one turns this into a folded line.
+    if (!several) setOpen(!opened.includes(i))
+  }
+  const list = steps.map((step, i) => <StepView key={i} step={step} live={live} open={opened.includes(i)} onToggle={() => toggle(i)} />)
+  if (!several) return list
+  const current = live ? steps.filter((step) => !step.done && !(step.kind === 'tool' && step.failed)).at(-1) : undefined
   return (
-    <div className="tool details">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>{title} <ChevronRight size={14} className={open ? 'turned' : ''} /></button>
-      {open && <div>
-        {input && <pre aria-label="Given to the tool">{input}</pre>}
-        {result && <pre aria-label="What the tool returned">{result.length > 5000 ? `${result.slice(0, 5000)}…` : result}</pre>}
-      </div>}
+    <div className="step">
+      <button aria-expanded={open} onClick={() => setOpen(!open)} className={current ? 'live' : ''}>
+        {current ? <StepTitle step={current} live /> : <>
+          {steps.some((step) => step.kind === 'tool') ? <Wrench size={14} /> : <Brain size={14} />} <span>{stepsSummary(steps)}</span>
+        </>} <ChevronRight size={14} className={open ? 'turned' : ''} />
+      </button>
+      {open && <div>{list}</div>}
     </div>
   )
 }
 
-function Reasoning({ block, live }: { block: Extract<Block, { kind: 'reasoning' }>; live: boolean }) {
-  const [open, setOpen] = useState(false)
-  const label = live ? 'Thinking…' : block.seconds ? `Thought for ${block.seconds} second${block.seconds === 1 ? '' : 's'}` : 'Thoughts'
+function StepTitle({ step, live }: { step: Step; live: boolean }) {
+  if (step.kind === 'reasoning') return <><Brain size={14} /> <span>{live && !step.done ? 'Thinking…' : thoughtFor(step.seconds)}</span></>
+  const { name, done, failed } = step
+  if (name === 'ask_user') return <><MessageCircleQuestion size={14} /> <span>{done && !failed ? 'Asked you' : 'Question for you'}</span></>
+  return <><Wrench size={14} /> <span>{failed ? "Couldn't use" : done ? 'Used' : 'Using'} {toolName(name)}{done || failed ? '' : '…'}</span></>
+}
+
+function StepView({ step, live, open, onToggle }: { step: Step; live: boolean; open: boolean; onToggle: () => void }) {
+  const title = <StepTitle step={step} live={live} />
+  if (step.kind === 'tool' && (step.name === 'ask_user' || (!step.input && !step.result))) return <div className="step"><div className="plain">{title}</div></div>
   return (
-    <div className="reasoning">
-      <button aria-expanded={open} onClick={() => setOpen(!open)} className={live ? 'live' : ''}>
-        <Brain size={15} /> {label} <ChevronRight size={14} className={open ? 'turned' : ''} />
+    <div className="step">
+      <button aria-expanded={open} onClick={onToggle} className={step.kind === 'reasoning' && live && !step.done ? 'live' : ''}>
+        {title} <ChevronRight size={14} className={open ? 'turned' : ''} />
       </button>
-      {open && <div><Markdown text={block.text} /></div>}
+      {open && (step.kind === 'reasoning' ? <div><Markdown text={step.text} /></div> : <div>
+        {step.input && <pre aria-label="Given to the tool">{step.input}</pre>}
+        {step.result && <pre aria-label="What the tool returned">{step.result.length > 5000 ? `${step.result.slice(0, 5000)}…` : step.result}</pre>}
+      </div>)}
     </div>
   )
 }

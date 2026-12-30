@@ -88,6 +88,9 @@ times in one reply, and the reply carries on if you switch chats or close the ap
 your approval or has a question for you, the app shows it in the chat. Whether tools have to ask is
 set on the Open WebUI web page, and the app follows that setting.
 
+What the model did on the way to its answer, such as thinking and using tools, is folded into one line. Click it
+to see each step.
+
 If web search is set up on the server, the model decides for itself when to look something up. The app
 shows a **Search web** button instead where a search would otherwise run for every message, which is
 on servers older than 0.14 and for models set to legacy tool calling, and where the server is set to
