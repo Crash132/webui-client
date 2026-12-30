@@ -66,12 +66,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # A test build goes by the latest release. With a lower number it would update itself to that during the tests
+      # below, and they would test the wrong app.
       - name: Use the release's version
-        if: github.event_name == 'release'
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+        run: |
+          TAG=${TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
       - run: npm run typecheck
       - run: npm test
       - run: npm run dist
@@ -88,12 +92,16 @@ jobs:
           $app = Get-Item "$env:LOCALAPPDATA/Programs/Yavlo/Yavlo.exe"
           if (!$app) { throw 'The app was not installed' }
           Get-Content "$($app.DirectoryName)/resources/app-update.yml"
+          $built = (Get-FileHash dist/win-unpacked/resources/app.asar).Hash
+          $code = "$($app.DirectoryName)/resources/app.asar"
           node scripts/smoke-test.mjs $app.FullName shots/installed.png
           if ($LASTEXITCODE) { throw 'The installed app did not start' }
           node scripts/artifact-test.mjs $app.FullName shots
           if ($LASTEXITCODE) { throw 'Artifacts do not work' }
           node scripts/hostile-test.mjs $app.FullName shots
-          if ($LASTEXITCODE) { throw 'An artifact got out' }
+          $failed = $LASTEXITCODE
+          if ((Get-FileHash $code).Hash -ne $built) { throw 'The app was replaced during the tests, so they say nothing about this build' }
+          if ($failed) { throw 'An artifact got out' }
           node scripts/update-test.mjs $app.FullName dist-next 99.0.0
           if ($LASTEXITCODE) { throw 'The app did not update itself' }
           node scripts/smoke-test.mjs $app.FullName shots/updated.png
