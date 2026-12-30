@@ -7,7 +7,7 @@ import { errorMessage } from '../shared/errors'
 import { runsReplies } from '../shared/native'
 import { SseParser } from '../shared/sse'
 import { serverCandidates } from '../shared/url'
-import type { CertificateProblem, ConnectResult, Credentials, Server, ServerConfig, SignInResult, User } from '../shared/types'
+import { APP_NAME, type CertificateProblem, type ConnectResult, type Credentials, type Server, type ServerConfig, type SignInResult, type User } from '../shared/types'
 import { LiveConnection } from './live'
 import { isMac } from './build'
 import type { Auth, Store } from './store'
@@ -29,7 +29,7 @@ const NETWORK_ERRORS: Record<string, string> = {
   ERR_CONNECTION_REFUSED: 'Nothing is answering at that address. Is the server running, and is the port right?',
   ERR_CONNECTION_TIMED_OUT: "The server didn't respond in time.",
   ERR_ADDRESS_UNREACHABLE: "That address can't be reached from this network." + (isMac
-    ? ' If the server is on your own network, check that WebUI Client is turned on in System Settings → Privacy & Security → Local Network.' : ''),
+    ? ` If the server is on your own network, check that ${APP_NAME} is turned on in System Settings → Privacy & Security → Local Network.` : ''),
   ERR_INTERNET_DISCONNECTED: "You're offline.",
   ERR_SSL_PROTOCOL_ERROR: "The server doesn't speak HTTPS on that port. Try http:// instead."
 }

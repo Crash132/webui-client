@@ -2,7 +2,7 @@
 tell application "System Events"
 	repeat 60 times
 		try
-			click button "Move to Applications" of window 1 of process "WebUI Client"
+			click button "Move to Applications" of window 1 of (first process whose bundle identifier is "com.webuiclient.app")
 			return
 		end try
 		delay 0.5

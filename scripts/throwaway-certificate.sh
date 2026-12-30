@@ -8,7 +8,7 @@ cd "$RUNNER_TEMP"
 password=$(openssl rand -hex 16)
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -sha256 -keyout throwaway.key -out throwaway.pem \
-  -subj "/CN=WebUI Client throwaway test certificate" \
+  -subj "/CN=Yavlo throwaway test certificate" \
   -addext "basicConstraints=critical,CA:false" -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning"
 # macOS can't open a .p12 file with OpenSSL's newer default encryption.
 openssl pkcs12 -export -inkey throwaway.key -in throwaway.pem -out throwaway.p12 -passout "pass:$password" \

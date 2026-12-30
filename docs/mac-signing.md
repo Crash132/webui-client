@@ -25,7 +25,7 @@ You need to be the **Account Holder** of the membership. If you enrolled by your
    ```
 
    ```bash
-   MSYS_NO_PATHCONV=1 openssl req -new -key mac.key -out mac.csr -subj "/CN=WebUI Client"
+   MSYS_NO_PATHCONV=1 openssl req -new -key mac.key -out mac.csr -subj "/CN=Yavlo"
    ```
 
 2. Open <https://developer.apple.com/account/resources/certificates/add>. Choose **Developer ID Application**
@@ -67,7 +67,7 @@ This is what lets GitHub send the app to Apple to be notarized.
 1. Open <https://appstoreconnect.apple.com/access/integrations/api>. It is also under **Users and Access** →
    **Integrations** → **App Store Connect API**.
 2. Stay on **Team Keys**; individual keys can't notarize. The first time, choose **Request Access** and accept.
-3. Choose **Generate API Key** (or **+**). Name it `WebUI Client GitHub` and give it the **Developer** role.
+3. Choose **Generate API Key** (or **+**). Name it `Yavlo GitHub` and give it the **Developer** role.
 4. Download the key, a file named `AuthKey_….p8`. Apple lets you download it **only once**.
 5. Keep the page open. You need the **Key ID** beside the key, and the **Issuer ID** above the list.
 
@@ -99,7 +99,7 @@ This is what lets GitHub send the app to Apple to be notarized.
 1. Open [the Build workflow](https://github.com/Crash132/webui-client/actions/workflows/build.yml), choose
    **Run workflow**, and leave the branch on `main`. This publishes nothing.
 2. When it is done, the **mac** job should have run the step **Build, sign, notarize and staple**, and
-   `WebUI-Client-Mac` should be under **Artifacts**. Try it on a Mac: it should open without a warning.
+   `Yavlo-Mac` should be under **Artifacts**. Try it on a Mac: it should open without a warning.
 3. Publish a release as usual. It now gets the Mac files too, after both platforms pass every check.
 4. Move `mac.p12`, `password.txt` and the `.p8` file to a password manager, and delete the `mac-signing` folder.
 
