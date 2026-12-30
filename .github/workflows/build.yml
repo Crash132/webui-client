@@ -278,12 +278,13 @@ jobs:
           for how in restart quit by-hand; do
             echo "::group::$how"
             rm -rf "$HOME/Library/Application Support/WebUI Client"
+            # The Dock remembers what was open before.
+            defaults delete com.apple.dock
+            killall -KILL Dock
+            sleep 5
             ditto 'dist-old/mac-arm64/WebUI Client.app' "$old"
             node scripts/rename-test.mjs "$old/Contents/MacOS/WebUI Client" dist-next 99.0.0 "$how"
             codesign --verify --deep --strict "$APP"
-            defaults delete com.apple.dock
-            killall Dock
-            sleep 5
             rm -rf "$APP"
             echo '::endgroup::'
           done
