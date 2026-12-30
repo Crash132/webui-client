@@ -85,6 +85,13 @@ export function lex(text: string, sources: number): Token[] {
   return tokens.filter((token) => token.type !== 'space' && token.type !== 'def')
 }
 
+/** The numbers of the sources that a text cites, going by what would be shown as a citation. */
+export function citedIn(text: string, sources: number): number[] {
+  const numbers: number[] = []
+  marked.walkTokens(lex(text, sources), (token) => { if (token.type === 'citation') numbers.push((token as Tokens.Generic).number) })
+  return numbers
+}
+
 export function renderToken(token: Token): string {
   return DOMPurify.sanitize(marked.parser([token]), {
     FORBID_TAGS: ['style', 'form', 'textarea', 'select', 'iframe', 'video', 'audio'],

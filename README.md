@@ -94,6 +94,9 @@ set on the Open WebUI web page, and the app follows that setting.
 What the model did on the way to its answer, such as thinking and using tools, is folded into one line. Click it
 to see each step.
 
+The pages and files it read are behind one button under the reply, with the ones it cites first. A page that was
+read more than once is listed once, with all its numbers.
+
 If web search is set up on the server, the model decides for itself when to look something up. The app
 shows a **Search web** button instead where a search would otherwise run for every message, which is
 on servers older than 0.14 and for models set to legacy tool calling, and where the server is set to

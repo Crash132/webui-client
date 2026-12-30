@@ -3,10 +3,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { blocksOf, citations, isImage, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
 import { pendingQuestion } from '../../../shared/native'
+import { labelOf, pagesOf, sectionsOf, type Page } from '../../../shared/sources'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
+import { citedIn } from '../lib/markdown'
 import { answer, imageData, modelNameOf, send, showVersion, useStore, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
 import { QuestionCard } from './QuestionCard'
+import { Sources } from './Sources'
 import { Dialog } from './ui'
 
 interface Props {
@@ -62,8 +65,9 @@ function Question({ chatKey, message, versions, busy, last }: Props) {
 function Answer({ chatKey, message, versions, live, busy, last }: Props) {
   const draft = live?.draft
   const modelName = useStore((s) => modelNameOf(s, message))
-  const [shownSource, setShownSource] = useState<number | null>(null)
+  const [source, setSource] = useState<Page | null>(null)
   const sources = useMemo(() => citations(draft?.sources ?? message.sources), [draft?.sources, message.sources])
+  const pages = useMemo(() => pagesOf(sources), [sources])
   const highest = sources.at(-1)?.number ?? 0
   const blocks = useMemo<Block[]>(() => {
     if (!draft) return blocksOf(message)
@@ -74,35 +78,39 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
       : body
   }, [message, draft])
   const parts = useMemo(() => partsOf(blocks), [blocks])
+  const sections = useMemo(() => draft || !pages.length ? []
+    : sectionsOf(pages, new Set(parts.flatMap((part) => (part.kind === 'text' ? citedIn(part.text, highest) : [])))), [draft, pages, parts, highest])
+  /** From a number in the text: only what was read under that number. */
+  const cite = (number: number): void => {
+    const page = pages.find((p) => p.numbers.includes(number))
+    if (page) setSource({ ...page, excerpts: sources.filter((s) => s.number === number).flatMap((s) => s.excerpts) })
+  }
   const failure = message.error ? errorMessage(message.error, 'Something went wrong with this reply.') : ''
   const question = live && !live.stopping ? live.question ?? pendingQuestion(live.draft.output) : null
   const latest = parts.at(-1)
   const working = !!draft && !question && (!latest || (latest.kind === 'steps' && latest.steps.at(-1)!.kind === 'tool'))
   const images = (message.files ?? []).filter(isImage)
-  const source = sources.find((s) => s.number === shownSource)
 
   return (
     <article className="message answer" aria-busy={!!draft}>
       <div className="model-name">{modelName}</div>
       {parts.map((part, i) => part.kind === 'text'
-        ? <Markdown key={i} text={part.text} sources={highest} onCite={setShownSource} />
+        ? <Markdown key={i} text={part.text} sources={highest} onCite={cite} />
         : <Steps key={i} steps={part.steps} live={!!draft} />)}
       {images.length > 0 && <div className="attachments">{images.map((file, i) => <FileView key={i} file={file} />)}</div>}
       {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
       {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
       {!draft && !blocks.length && !failure && !images.length && <div className="unanswered">No reply.</div>}
       {failure && <div className="failure" role="alert">{failure}</div>}
-      {sources.length > 0 && !draft && <div className="sources">
-        {sources.map((s) => <button key={s.number} onClick={() => setShownSource(s.number)} title={s.name}><b>{s.number}</b> {s.name}</button>)}
-      </div>}
+      <Sources sections={sections} onShow={setSource} />
       {!draft && <div className={`tools ${last ? 'always' : ''}`}>
         <Versions chatKey={chatKey} id={message.id} versions={versions} busy={busy} />
         <CopyButton text={plainText(message)} />
         <button className="icon small" aria-label="Try again" title="Try again" disabled={busy || !message.parentId} onClick={() => answer(chatKey, message.parentId!)}><RefreshCw size={15} /></button>
         <SentAt timestamp={message.timestamp} />
       </div>}
-      {source && <Dialog title={source.name} onClose={() => setShownSource(null)} className="source">
-        {source.url && <button className="link" onClick={() => window.app.openExternal(source.url!)}>{source.url} <ExternalLink size={13} /></button>}
+      {source && <Dialog title={labelOf(source)} onClose={() => setSource(null)} className="source">
+        {source.address && <button className="link" onClick={() => window.app.openExternal(source.address!)}>{source.address} <ExternalLink size={13} /></button>}
         {source.excerpts.map((text, i) => <blockquote key={i}>{text}</blockquote>)}
       </Dialog>}
     </article>
