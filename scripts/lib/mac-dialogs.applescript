@@ -62,6 +62,8 @@ on parts()
 				else if subrole of w is not "AXStandardWindow" then
 					set all_ to entire contents of w
 					set found_ to found_ & all_
+				else
+					set seen to seen & "(window without a dialog: " & ((name of w) as text) & ") "
 				end if
 			on error problem
 				set seen to seen & "(" & problem & ") "
