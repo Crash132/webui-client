@@ -25,7 +25,7 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
     if (current === newPath) {
       if (!isThisApp(oldPath)) return false
       forgetLoginItem()
-      updateDock(oldPath, newPath) // First, because the Dock would follow the old app into the Trash.
+      await updateDock(oldPath, newPath) // First, because the Dock would follow the old app into the Trash.
       await shell.trashItem(oldPath)
       return false
     }
@@ -37,7 +37,7 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
     } else {
       forgetLoginItem()
       renameSync(oldPath, newPath)
-      updateDock(oldPath, newPath)
+      await updateDock(oldPath, newPath)
     }
     reopen(newPath, wasOpenedAtLogin ? hiddenFlag : undefined)
     return true
@@ -61,15 +61,28 @@ function forgetLoginItem(): void {
   if (app.getLoginItemSettings().status === 'enabled') app.setLoginItemSettings({ openAtLogin: false })
 }
 
-function updateDock(from: string, to: string): void {
+async function updateDock(from: string, to: string): Promise<void> {
+  const settings = (): string => run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
   try {
-    const settings = run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
-    const moved = moveInDock(settings, from, to)
-    if (moved === settings) return
-    run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moved)
-    run('/usr/bin/killall', ['Dock']) // It starts again by itself, and only then reads its settings.
+    const before = settings()
+    if (moveInDock(before, from, to) === before) return
+    // When the Dock closes, it saves what it knows over any change made here. So it gets to save first, and is then
+    // stopped in a way that doesn't let it save again. It starts again by itself.
+    const dock = Number(run('/usr/bin/pgrep', ['-x', '-U', String(process.getuid!()), 'Dock']).trim().split('\n')[0])
+    process.kill(dock)
+    for (let i = 0; i < 50 && isAlive(dock); i++) await new Promise((resolve) => setTimeout(resolve, 100))
+    run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moveInDock(settings(), from, to))
+    run('/usr/bin/killall', ['-KILL', 'Dock'])
   } catch (e) {
     console.error('Could not update the Dock:', e)
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
   }
 }
 
