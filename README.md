@@ -58,6 +58,9 @@ offers to move itself there.
 WebUI Client updates to Yavlo like to any other version. You stay signed in, your settings stay, and the
 shortcuts, the Dock icon and opening at login change over to the new name. There is no second app to remove.
 
+During that one update, the Dock on a Mac disappears for a moment and comes back, to load the new icon. On Windows,
+an icon that you had pinned to the taskbar can turn into a blank page. Restarting the computer brings it back.
+
 Some places keep the old name, because changing it would sign you out or break the update:
 
 - the settings folder, `WebUI Client`, and the Mac's Keychain entry, `WebUI Client Safe Storage`

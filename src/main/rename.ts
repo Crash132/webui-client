@@ -61,22 +61,20 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
 }
 
 /**
- * Repairs the app's icons in the Windows taskbar. The installer corrects the one with the usual file name. But if
- * Windows couldn't read the new .exe right then, it goes on showing a blank page until the shortcut is written again.
- * A shortcut with another file name would still point to the old .exe.
+ * Points what is pinned to the Windows taskbar to the new .exe. The installer does it for the shortcut with the usual
+ * file name, but one that was pinned another way can have a different name.
  */
 export function repairTaskbar(): void {
   if (process.platform !== 'win32' || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return
   const folder = join(app.getPath('appData'), 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')
   const exe = process.execPath
-  const ours = [exe, join(dirname(exe), 'WebUI Client.exe')].map((path) => path.toLowerCase())
+  const oldExe = join(dirname(exe), 'WebUI Client.exe').toLowerCase()
   for (const name of existsSync(folder) ? readdirSync(folder) : []) {
     if (!name.toLowerCase().endsWith('.lnk')) continue
     try {
-      const { target, description } = shell.readShortcutLink(join(folder, name))
-      // The description, which the installer sets to something else, shows that this has been done.
-      if (!ours.includes(target.toLowerCase()) || (target.toLowerCase() === ours[0] && description === APP_NAME)) continue
-      shell.writeShortcutLink(join(folder, name), 'update', { target: exe, icon: exe, iconIndex: 0, description: APP_NAME })
+      const link = join(folder, name)
+      if (shell.readShortcutLink(link).target.toLowerCase() !== oldExe) continue
+      shell.writeShortcutLink(link, 'update', { target: exe, icon: exe, iconIndex: 0, description: APP_NAME })
     } catch (e) {
       console.error(`Could not repair ${name} in the taskbar:`, e)
     }
