@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { launch, until } from './lib/launch.mjs'
 import { SIGNED_IN, startServer } from './lib/server.mjs'
 import { downloaded, installedVersion, isMac, isRunning, offerUpdate, powershell, run, shareKeychainKey, stop } from './lib/updates.mjs'
@@ -23,8 +24,9 @@ const newBundle = join(dirname(oldBundle), `${NEW}.app`)
 const newExe = isMac ? join(newBundle, 'Contents/MacOS', OLD) : join(dirname(oldExe), `${NEW}.exe`)
 const appData = isMac ? join(homedir(), 'Library/Application Support') : process.env.APPDATA
 const check = (what, actual, expected) => {
-  assert.deepEqual(actual, expected, `Failed: ${what}`)
-  console.log(`OK: ${what}`)
+  const ok = isDeepStrictEqual(actual, expected)
+  console.log(ok ? `OK: ${what}` : `FAILED: ${what}\n  expected ${JSON.stringify(expected)}\n  but got  ${JSON.stringify(actual)}`)
+  if (!ok) process.exitCode = 1 // Carries on, to show everything that is wrong at once.
 }
 
 const desktop = isMac ? '' : powershell("[Environment]::GetFolderPath('Desktop')")
@@ -61,6 +63,8 @@ if (isMac) {
   run('killall', 'Dock')
   await until('the old app to be in the Dock', 20, () => dock().includes('WebUI%20Client.app'))
   assert.match(loginItems(), /WebUI%20Client\.app/)
+  await new Promise((resolve) => setTimeout(resolve, 5000))
+  console.log('Dock before:', dock())
 } else {
   console.log('Opens at login:', runAtLogin())
   assert.match(runAtLogin(), /WebUI Client\.exe/)
@@ -107,6 +111,8 @@ if (isMac || how !== 'quit') {
 if (isMac) {
   check('there is one copy of the app', readdirSync(dirname(oldBundle)).filter((name) => [`${OLD}.app`, `${NEW}.app`].includes(name)), [`${NEW}.app`])
   const icons = dock()
+  console.log('Dock after:', icons)
+  console.log('Login items after:', loginItems().split('\n').filter((line) => /webuiclient|WebUI|Yavlo/i.test(line)).join('\n'))
   check('the Dock icon opens the new app', [icons.includes('/Applications/Yavlo.app/'), icons.includes('WebUI%20Client.app'), /"file-label" = Yavlo;/.test(icons)], [true, false, true])
   const items = loginItems()
   check('macOS opens the new app at login', [items.includes('/Applications/Yavlo.app/'), items.includes('WebUI%20Client.app')], [true, false])
@@ -132,4 +138,4 @@ check('it uses the old settings folder', [existsSync(join(appData, OLD)), exists
 if (isMac) check('and can still open at login', (await app.evaluate('window.app.setSettings({ openAtLogin: true })')).error, undefined)
 await app.close()
 await stop(newExe)
-process.exit()
+process.exit(process.exitCode)

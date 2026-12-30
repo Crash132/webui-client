@@ -1,5 +1,5 @@
 // One-off: checks that an installed version finds and downloads updates from a repository that was renamed on GitHub.
-// Zulip's app is one (zulip-electron is now zulip-desktop), and its releases are made in the same way.
+// It takes someone else's app that did, and whose releases are made in the same way.
 import { readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,15 +7,26 @@ import { launch, until } from './lib/launch.mjs'
 import { isMac, stop } from './lib/updates.mjs'
 
 const exe = process.argv[2]
-for (let url of ['releases.atom', 'releases/latest'].map((path) => `https://github.com/zulip/zulip-electron/${path}`)) {
-  for (let hops = 0; url && hops < 5; hops++) {
-    const response = await fetch(url, { redirect: 'manual', headers: { accept: 'application/json' } })
-    console.log(response.status, url)
-    url = response.headers.get('location')
+const get = (url) => fetch(url, { redirect: 'manual', headers: { accept: 'application/json' } })
+let renamed
+for (const name of ['th-ch/youtube-music', 'zeit/hyper', 'getinsomnia/insomnia', 'gschier/insomnia', 'zulip/zulip-electron']) {
+  let works = true
+  for (const path of ['releases.atom', 'releases/latest', `releases/latest/download/latest${isMac ? '-mac' : ''}.yml`]) {
+    let url = `https://github.com/${name}/${path}`
+    for (let hops = 0; url && hops < 6; hops++) {
+      const response = await get(url)
+      console.log(response.status, url.replace(/\?.*/, '?…'))
+      if (hops === 0 && response.status !== 301 || response.status >= 400) works = false
+      url = response.headers.get('location')
+    }
   }
+  if (works) { renamed = name; break }
 }
+if (!renamed) throw new Error('None of these are redirected')
+const [owner, repo] = renamed.split('/')
+console.log('Using', renamed)
 writeFileSync(join(dirname(exe), isMac ? '../Resources' : 'resources', 'app-update.yml'),
-  'provider: github\nowner: zulip\nrepo: zulip-electron\nupdaterCacheDirName: redirect-check\n')
+  `provider: github\nowner: ${owner}\nrepo: ${repo}\nupdaterCacheDirName: redirect-check\n`)
 const app = await launch(exe)
 let last = ''
 let version = ''
