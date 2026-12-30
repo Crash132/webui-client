@@ -48,19 +48,26 @@ Links
 Shot 'pinned-old'
 $dir = "$programs\WebUI Client"
 $pin = "$bar\Chat.lnk"
-function Close { Get-Process Yavlo, 'WebUI Client' -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 2 }
-Start-Process "$dir\WebUI Client.exe"; Start-Sleep 6; Shot 'a1-old-open'; Close
-Start-Process (Get-Item new/*.exe).FullName '--updated', '/S', '--force-run' -Wait; Start-Sleep 8
-Shot 'a2-updated-to-1.6.0'; Links; Close; Shot 'a3-closed'
-Start-Process (Get-Item dist/Yavlo-Setup-*.exe).FullName '--updated', '/S', '--force-run' -Wait; Start-Sleep 10
-Shot 'a4-updated-to-the-fix'; Links; Close; Shot 'a5-closed'
-
-# Blank because the file could not be read at the end of the update.
-$lock = [IO.File]::Open("$dir\Yavlo.exe", 'Open', 'Read', 'None')
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut($pin); $link.Description = 'From the installer'; $link.Save()
-[Native.Shell]::SHChangeNotify(0x2000, 0x1005, $pin, $null); [Native.Shell]::SHChangeNotify(0x8000000, 0x1000, $null, $null); Start-Sleep 4
-$lock.Close(); Start-Sleep 2
-Shot 'b1-unreadable'
-Start-Process "$dir\Yavlo.exe"; Start-Sleep 8
-Shot 'b2-open'; Close; Shot 'b3-closed'
-Start-Process "$dir\Yavlo.exe"; Start-Sleep 6; Shot 'b4-open-again'; Links
+Start-Process (Get-Item new/*.exe).FullName '--updated', '/S' -Wait; Start-Sleep 3
+$id = 1 # The .exe's only group of icons.
+function Item { [Native.Shell]::SHChangeNotify(0x2000, 0x1005, $pin, $null) }
+function Rewrite($icon) {
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($pin)
+  $link.TargetPath = "$dir\Yavlo.exe"; $link.IconLocation = $icon; $link.Save(); Item
+}
+$n = 0
+foreach ($way in 'nothing', 'same', 'id', 'ie4uinit-show', 'all') {
+  $n++
+  Move-Item "$dir\Yavlo.exe" "$dir\kept.bin" -ErrorAction Stop
+  Rewrite "$dir\Yavlo.exe,0"; [Native.Shell]::SHChangeNotify(0x8000000, 0x1000, $null, $null); Start-Sleep 3
+  Move-Item "$dir\kept.bin" "$dir\Yavlo.exe"
+  Start-Sleep 1; Shot "$n-$way-1-blank"
+  switch ($way) {
+    'same' { Rewrite "$dir\Yavlo.exe,0" }
+    'id' { Rewrite "$dir\Yavlo.exe,-$id" }
+    'ie4uinit-show' { & ie4uinit.exe -show }
+    'all' { [Native.Shell]::SHChangeNotify(0x8000000, 0, $null, $null) }
+  }
+  Start-Sleep 3; Shot "$n-$way-2-after"
+}
+RestartExplorer; Shot '9-explorer'
