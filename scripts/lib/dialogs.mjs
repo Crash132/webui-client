@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, renameSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -47,12 +48,14 @@ const mac = {
   async print(file, look) {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-print'])
     await look?.()
-    run('osascript', [script('mac-dialogs.applescript'), 'print', dirname(file), basename(file, '.pdf')])
+    console.log(run('osascript', [script('mac-dialogs.applescript'), 'print', dirname(file), basename(file, '.pdf')]))
+    await wait(3000)
+    if (!existsSync(file)) console.log(`Not saved there. New PDFs: ${spawnSync('find', [homedir(), '-name', '*.pdf', '-mmin', '-3'], { encoding: 'utf8' }).stdout}`)
   },
   async save(file, look) {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-save'])
     await look?.()
-    run('osascript', [script('mac-dialogs.applescript'), 'save', dirname(file), basename(file, '.pdf')])
+    console.log(run('osascript', [script('mac-dialogs.applescript'), 'save', dirname(file), basename(file, '.pdf')]))
   }
 }
 
