@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { registerHooks } from 'node:module'
 import type { Site } from '../../src/shared/artifacts.ts'
+import type { Site } from '../../src/shared/artifacts.ts'
 import type { AppBridge, ArtifactNews, Live, Reply } from '../../src/shared/types.ts'
 
 /**
