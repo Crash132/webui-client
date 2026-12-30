@@ -45,26 +45,39 @@ RestartExplorer
 Remove-Item $policy -Recurse
 Links
 Shot 'pinned-old'
-Start-Process "$programs\WebUI Client\WebUI Client.exe"
-Start-Sleep 8
-Shot 'open-old'
-Get-Process 'WebUI Client' -ErrorAction Ignore | Stop-Process -Force
-Start-Sleep 2
-Start-Process (Get-Item new/*.exe).FullName '--updated', '/S', '--force-run' -Wait
-Start-Sleep 10
-Links
-Get-ChildItem "$programs\WebUI Client" -Filter *.exe | ForEach-Object { "$($_.Name) $($_.Length)" }
+$dir = "$programs\WebUI Client"
+$pin = "$bar\WebUI Client.lnk"
+# The real update, with a picture every half second.
+$update = Start-Process (Get-Item new/*.exe).FullName '--updated', '/S' -PassThru
+for ($i = 0; $i -lt 16 -and !$update.HasExited; $i++) { Shot ("during-{0:00}" -f $i); Write-Output "STATE $i $(Test-Path "$dir\WebUI Client.exe") $((Get-Item "$dir\Yavlo.exe" -ErrorAction Ignore).Length)"; Start-Sleep -Milliseconds 300 }
+$update.WaitForExit(); Start-Sleep 5
 Shot 'updated'
-foreach ($link in Get-ChildItem $bar -Filter 'WebUI Client.lnk') { [Native.Shell]::SHChangeNotify(0x2000, 0x1005, $link.FullName, $null) }
-Start-Sleep 4
-Shot 'after-updateitem'
-foreach ($link in Get-ChildItem $bar -Filter 'WebUI Client.lnk') {
-  Copy-Item $link.FullName "$env:TEMP\pin.lnk"; Copy-Item "$env:TEMP\pin.lnk" $link.FullName
+
+function Notify { [Native.Shell]::SHChangeNotify(0x2000, 0x1005, $pin, $null); [Native.Shell]::SHChangeNotify(0x8000000, 0x1000, $null, $null) }
+function Rewrite($icon) { # As CreateShortCut in the installer does.
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($pin)
+  $link.TargetPath = "$dir\Yavlo.exe"; $link.IconLocation = $icon; $link.Save()
 }
-Start-Sleep 4
-Shot 'after-touch'
-& ie4uinit.exe -show
-Start-Sleep 4
-Shot 'after-ie4uinit'
-RestartExplorer
-Shot 'after-explorer'
+foreach ($way in 'missing', 'empty', 'locked') {
+  if ($way -eq 'locked') { $lock = [IO.File]::Open("$dir\Yavlo.exe", 'Open', 'Read', 'None') } else { Move-Item "$dir\Yavlo.exe" "$dir\kept.bin" }
+  if ($way -eq 'empty') { New-Item "$dir\Yavlo.exe" | Out-Null }
+  Rewrite "$dir\Yavlo.exe,0"; Notify; Start-Sleep 4
+  Shot "$way-1-broken"
+  if ($way -eq 'locked') { $lock.Close() } else { Move-Item "$dir\kept.bin" "$dir\Yavlo.exe" -Force }
+  Start-Sleep 2
+  Shot "$way-2-file-is-back"
+  Rewrite "$dir\Yavlo.exe,0"; [Native.Shell]::SHChangeNotify(0x8000000, 0, $null, $null); Start-Sleep 3
+  Shot "$way-3-as-the-installer"
+  Notify; Start-Sleep 3
+  Shot "$way-4-notified"
+  $app = Start-Process "$dir\Yavlo.exe" -PassThru; Start-Sleep 5
+  Shot "$way-5-open"
+  Get-Process Yavlo -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 2
+  Copy-Item build/icon.ico "$dir\resources\$way.ico" -ErrorAction Ignore
+  Rewrite "$env:SystemRoot\System32\notepad.exe,0"; Notify; Start-Sleep 3
+  Shot "$way-6-other-picture"
+  Rewrite "$dir\Yavlo.exe,0"; Notify; Start-Sleep 3
+  Shot "$way-7-and-back"
+  RestartExplorer
+  Shot "$way-8-explorer"
+}
