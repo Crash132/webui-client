@@ -117,6 +117,8 @@ if (isMac) {
   check('the Dock icon opens the new app', icons.match(/file:.*(WebUI|Yavlo).*(?=")/g), ['file:///Applications/Yavlo.app/'])
   check('and has the new name', icons.match(/"file-label" = .*(WebUI|Yavlo).*(?=;)/g), ['"file-label" = Yavlo'])
   check('and is there once', run('defaults', 'export', 'com.apple.dock', '-').match(/<string>file:.*(WebUI|Yavlo).*<\/string>/g)?.length, 1)
+  const reports = join(homedir(), 'Library/Logs/DiagnosticReports')
+  check('nothing crashed', existsSync(reports) ? readdirSync(reports).filter((name) => /WebUI|Yavlo/.test(name)) : [], [])
   const items = loginItems()
   check('macOS opens the new app at login', [items.includes('/Applications/Yavlo.app/'), items.includes('WebUI%20Client.app')], [true, false])
 } else {

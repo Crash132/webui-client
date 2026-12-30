@@ -49,10 +49,10 @@ async function once(inDock) {
     '(process == "open" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "lsd") AND (eventMessage CONTAINS[c] "webuiclient" OR eventMessage CONTAINS[c] "Yavlo" OR process == "open")').split('\n').slice(-25).map((line) => line.slice(0, 300)).join('\n'))
 }
 
-for (const [inDock, times] of [[false, 40], [true, 10]]) {
+for (const [inDock, times] of [[false, 25], [true, 5]]) {
   const results = []
   for (let i = 0; i < times; i++) results.push(await once(inDock) ?? 'FAILED')
   console.log(`== ${inDock ? 'in the Dock' : 'not in the Dock'}: ${results.join(' ')}\nlast log:\n${read('/tmp/reopen.log')}`)
 }
 console.log(quiet('sh', '-c', `cd ~/Library/Logs/DiagnosticReports; ls | grep "WebUI\\|Yavlo" | cut -d- -f1 | sort | uniq -c
-for f in $(ls | grep "WebUI\\|Yavlo" | tr ' ' '?' | tail -4); do echo "== $f"; tail -n +2 $f | jq -c '{procName, procPath, procLaunch, captureTime, parentProc, exception, termination, asi, thread: (.threads[] | select(.triggered) | {name, queue, frames: [.frames[:14][] | .symbol]})}'; done`))
+for f in $(ls | grep "WebUI\\|Yavlo" | tr ' ' '?' | tail -2); do echo "== $f"; tail -n +2 "$f" | jq -c '{procName, procPath, procLaunch, captureTime, parentProc, exception, termination, asi, thread: (.threads[] | select(.triggered) | {name, queue, frames: [.frames[:14][] | .symbol]})}' 2>&1; done`))

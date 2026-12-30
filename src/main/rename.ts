@@ -40,6 +40,8 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
     }
     accessSync(dirname(current), constants.W_OK) // Before anything points to the new name.
     forgetLoginItem()
+    // The app's helper processes crash if this happens while they are starting.
+    await new Promise((resolve) => setTimeout(resolve, 1000))
     const dockChanged = await updateDock(oldPath, newPath)
     const opening = openAfterwards(args, dockChanged)
     try {
