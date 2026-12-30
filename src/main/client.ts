@@ -130,6 +130,16 @@ export class Client {
     return once ? this.once(target.href, init) : this.ses.fetch(target.href, init)
   }
 
+  /** One of an artifact's own files. Its address is the sign-in to it, so nothing of ours goes along. */
+  artifactFile(path: string, init: RequestInit): Promise<Response> {
+    return this.send(path, { ...init, redirect: 'error' })
+  }
+
+  /** Whether this computer reaches a site without a proxy. */
+  async isDirect(url: string): Promise<boolean> {
+    return (await this.ses.resolveProxy(url)) === 'DIRECT'
+  }
+
   /**
    * When a connection it has used before breaks, Chromium quietly sends the request again, up to several times.
    * That would start several replies or chats. It never does so on a new connection, so these get one each.

@@ -111,17 +111,27 @@ ask before searching. A model whose Web Search setting is off never searches.
 
 A model can save pages and small apps on the server, which Open WebUI calls artifacts. When a reply makes, changes
 or opens one, it opens in a panel next to the chat. Drag the line between them to change its width. In a narrow
-window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again, and
-**Artifacts** in the sidebar lists all of them.
+window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again. A chat
+with artifacts also has a button for them at the top right, which shows how many there are and opens the only one, or
+a list. **Artifacts** in the sidebar lists those of all chats.
 
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
 does the same. A dark artifact turns light while it prints.
 
 Anyone who can edit an artifact decides what it does, so it runs shut off from the app. It can't get to your sign-in, your
-chats or your files. Its links open in your browser, and only when you click them. An artifact can use tools only
-after you allow it. Tools that only read are then remembered for that artifact, as on the web page, and any other
-tool asks every time. An artifact that has tools can't reach other websites, and shows you the address of a link
-before it opens.
+chats or your files. When you click a link in it, the app shows you the address before your browser opens it.
+
+An artifact can load only its own files. If it tries to connect to another site, a bar lists every site it wants, and
+you can allow them or keep them blocked. A site you allow can receive whatever is in the page. Your choice counts for
+that artifact, those sites and that version, so a changed artifact has to ask again. Some connections can't be
+allowed: to your own computer or network, also through a public name that leads there, to your Open WebUI server, and
+any without encryption. The same goes for all sites if the artifact has tools, or if your computer uses a proxy, where
+the app can't check where a name leads. **Open in browser** shows the artifact on the web page, where none of this is
+blocked.
+
+An artifact can use tools only after you allow it. Tools that only read are then remembered for that artifact, as on
+the web page, and any other tool asks every time. **Permissions** in the panel lists the sites and tools you decided
+about, and takes them back.
 
 Artifacts need Open WebUI 0.14.1 or newer. If a reply opens something else, such as a note or a canvas, the app
 shows a link that opens it in your browser. That link is gone once you restart the app.
@@ -138,6 +148,13 @@ on the web page.
 
 Sections need Open WebUI 0.14 or newer, because older servers can delete the chats along with the folder. They
 don't show up if folders are turned off on the server or for your account.
+
+## Switching models
+
+The model you pick for a chat is saved with that chat right away, so your other computers and the web page use it too,
+also if you don't send anything. If the server can't be reached, the app keeps your pick and tries again. If a chat's
+model is gone or hidden, the app says so and waits for you to pick another. On some older servers, such as 0.9,
+switching moves the chat to the top of the list.
 
 ## Model controls
 

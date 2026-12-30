@@ -31,6 +31,7 @@ const bridge: AppBridge = {
   placeArtifact: (place) => ipcRenderer.send('artifact-place', place),
   pictureArtifact: () => ipcRenderer.invoke('artifact-picture'),
   tellArtifact: (key, page, message) => ipcRenderer.send('artifact-tell', key, page, message),
+  chooseSites: (key, sites, choice) => ipcRenderer.invoke('artifact-sites', key, sites, choice),
   printArtifact: (key) => ipcRenderer.invoke('artifact-print', key),
   saveArtifact: (key, title) => ipcRenderer.invoke('artifact-save', key, title),
   closeArtifact: () => ipcRenderer.send('artifact-close'),

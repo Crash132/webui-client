@@ -9,6 +9,8 @@ export const fake = {
   fetch: (async () => { throw new Error('net::ERR_CONNECTION_REFUSED') }) as Fetch,
   /** The value of the sign-in window's token cookie, once it has one. */
   cookie: '',
+  /** How this computer reaches the web. */
+  proxy: 'DIRECT',
   windows: [] as BrowserWindow[],
   views: [] as WebContentsView[]
 }
@@ -16,15 +18,17 @@ export const fake = {
 export class FakeSession extends EventEmitter {
   permissionRequest: ((contents: unknown, permission: string, callback: (allowed: boolean) => void) => void) | null = null
   permissionCheck: (() => boolean) | null = null
-  beforeRequest: ((details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
+  beforeRequest: ((details: { url: string; resourceType?: string; webContentsId?: number }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
   headersReceived: ((details: object, callback: (answer: { responseHeaders?: Record<string, string[]> }) => void) => void) | null = null
-  pages = new Map<string, () => Response>()
+  pages = new Map<string, (request: Request) => Promise<Response>>()
+  proxy: object | null = null
+  spellChecker = true
   webRequest = {
     onBeforeSendHeaders: () => {},
     onBeforeRequest: (handler: FakeSession['beforeRequest']) => { this.beforeRequest = handler },
     onHeadersReceived: (handler: FakeSession['headersReceived']) => { this.headersReceived = handler }
   }
-  protocol = { handle: (scheme: string, handler: () => Response) => { this.pages.set(scheme, handler) } }
+  protocol = { handle: (scheme: string, handler: (request: Request) => Promise<Response>) => { this.pages.set(scheme, handler) } }
   cookies = { get: async () => (fake.cookie ? [{ value: fake.cookie }] : []) }
   fetch: Fetch = (url, init) => fake.fetch(url, init)
   setCertificateVerifyProc(): void {}
@@ -34,9 +38,16 @@ export class FakeSession extends EventEmitter {
   setUserAgent(): void {}
   async closeAllConnections(): Promise<void> {}
   async clearStorageData(): Promise<void> {}
+  async clearCache(): Promise<void> {}
+  async setProxy(proxy: object): Promise<void> { this.proxy = proxy }
+  async resolveProxy(): Promise<string> { return fake.proxy }
+  setSpellCheckerEnabled(on: boolean): void { this.spellChecker = on }
 }
 
+let contents = 0
+
 export class FakeContents extends EventEmitter {
+  id = ++contents
   openHandler: ((details: { url: string }) => { action: string; overrideBrowserWindowOptions?: any }) | null = null
   setWindowOpenHandler(handler: FakeContents['openHandler']): void { this.openHandler = handler }
   getURL(): string { return 'about:blank' }
@@ -51,6 +62,7 @@ export class FakeContents extends EventEmitter {
   getZoomFactor(): number { return 1 }
   setZoomFactor(): void {}
   async loadURL(): Promise<void> {}
+  reload(): void {}
   close(): void { this.closed = true }
 }
 

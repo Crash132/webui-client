@@ -1,4 +1,4 @@
-import type { ArtifactTool } from './artifacts'
+import type { ArtifactTool, Site } from './artifacts'
 import type { LiveEvent } from './native'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -127,14 +127,16 @@ export type ChatEvent =
 export interface Look { theme: 'light' | 'dark'; language: string; font: string; fontSize: string }
 
 /** What an artifact's page starts with. */
-export interface ArtifactPage { tools: ArtifactTool[]; state: Record<string, unknown> }
+export interface ArtifactPage { tools: ArtifactTool[]; state: Record<string, unknown>; sites: Site[] }
 
 /** News from the view that shows an artifact. `key` is the one it was opened with. Whatever is in `data` came from its page. */
 export type ArtifactNews = { key: string } & (
   /** The page is there and wants its saved data. It gets a new number each time it loads. */
   | { type: 'connect'; page: number }
   | { type: 'message'; page: number; data: Record<string, unknown> }
-  /** A link was clicked in an artifact with tools, whose pages can't reach other sites by themselves. */
+  /** All the sites it has wanted to connect to, or that the person has decided about. */
+  | { type: 'sites'; sites: Site[] }
+  /** A link was clicked. Its address could carry something off, so the person gets to see it first. */
   | { type: 'link'; url: string }
   | { type: 'failed'; message: string }
 )
@@ -169,6 +171,8 @@ export interface AppBridge {
   /** A picture of it, for when something of ours has to be on top. */
   pictureArtifact(): Promise<string | null>
   tellArtifact(key: string, page: number, message: object): void
+  /** Remembers whether these sites may be reached, or forgets it. It counts from the next time the artifact is opened. */
+  chooseSites(key: string, sites: string[], choice: Site['choice']): Promise<void>
   printArtifact(key: string): Promise<Reply<void>>
   /** Resolves to whether a file was saved. */
   saveArtifact(key: string, title: string): Promise<Reply<boolean>>

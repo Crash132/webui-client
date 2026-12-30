@@ -2,6 +2,7 @@ import { Ghost, LoaderCircle, PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { ArtifactPanel } from './components/ArtifactPanel'
 import { Boundary } from './components/Boundary'
+import { ArtifactsButton } from './components/ChatArtifacts'
 import { ChatView } from './components/ChatView'
 import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -63,7 +64,7 @@ function Workspace() {
   const [settings, setSettings] = useState(false)
   const chat = useStore(currentChat)
   const toast = useStore((s) => s.toast)
-  const artifact = useStore((s) => !!s.artifact)
+  const artifact = useStore((s) => !!s.artifact || s.artifactList)
   const windowWidth = useWidth()
   const room = windowWidth - (sidebar && windowWidth >= NARROW ? SIDEBAR : 0)
   const over = artifact && room < CHAT + ARTIFACT
@@ -89,9 +90,21 @@ function Workspace() {
     const onKey = (e: KeyboardEvent): void => {
       if (hasShortcutKey(e) && e.key === 'b') { e.preventDefault(); setSidebar((on) => !on) }
     }
+    // Someone who used another computer comes back to a window that may have been in front all the time.
+    let last = Date.now()
+    const back = (): void => {
+      if (Date.now() - last > 30_000) catchUp()
+      last = Date.now()
+    }
+    const signs = ['pointermove', 'pointerdown', 'keydown', 'wheel']
     addEventListener('keydown', onKey)
     addEventListener('focus', catchUp)
-    return () => { removeEventListener('keydown', onKey); removeEventListener('focus', catchUp) }
+    for (const sign of signs) addEventListener(sign, back, { passive: true })
+    return () => {
+      removeEventListener('keydown', onKey)
+      removeEventListener('focus', catchUp)
+      for (const sign of signs) removeEventListener(sign, back)
+    }
   }, [])
   useEffect(() => {
     const narrow = matchMedia(`(max-width: ${NARROW - 1}px)`)
@@ -117,6 +130,7 @@ function Workspace() {
           <span className="grow" />
           {(!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
             title={chat.temporary ? 'Leave temporary chat' : 'Temporary chat: not saved'} onClick={() => startNewChat(!chat.temporary)}><Ghost size={18} /></button>}
+          <Boundary resetOn={[chat]} fallback={null}><ArtifactsButton /></Boundary>
         </header>
         <Boundary resetOn={[chat.key]} fallback={<Broken className="center" />}><ChatView /></Boundary>
       </main>

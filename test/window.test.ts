@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import type { ComponentType } from 'react'
+import type { Site } from '../src/shared/artifacts.ts'
 import { loader } from './lib/load.ts'
 import { bridgeTo, FakeServer, until } from './lib/server.ts'
 
@@ -124,7 +125,7 @@ test('an old reply has a card that opens its artifact beside the chat, or over i
   await until('the page', () => document.querySelector('.artifact-page') && server.artifactView.placed)
   assert.equal(document.querySelector('.artifact h2')!.textContent, 'Packing list')
   assert.deepEqual([...document.querySelectorAll('.artifact .top button')].map((b) => b.getAttribute('aria-label')),
-    ['Refresh', 'Open in browser', 'Print or save as PDF', 'Close artifact'])
+    ['Refresh', 'Open in browser', 'Print or save as PDF', 'Permissions', 'Close artifact'])
   click(document.querySelector('.artifact [aria-label="Open in browser"]'))
   assert.equal(server.artifactView.external.at(-1), `http://server/artifacts/${list.id}`)
 
@@ -175,6 +176,109 @@ test('the sidebar has a list of artifacts, with search', async () => {
   store.closeArtifact()
   click(button('Back to chats'))
   await until('the chats', () => titles().includes('Long read'))
+})
+
+/** A chat with one reply, which made these. */
+function chatThatMade(title: string, artifacts: { id: string; title: string }[]): string {
+  const output = artifacts.flatMap(({ id, title }) => [
+    { type: 'function_call', call_id: id, name: 'manage_artifact', arguments: '{"method":"create"}' },
+    { type: 'function_call_output', call_id: id, output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title }) }] }
+  ])
+  const chat = server.addChat(title)
+  const messages = [message('q', null, 'user'), message('a', 'q', 'assistant', { content: '', output })]
+  server.chats.get(chat)!.chat = { history: { currentId: 'a', messages: Object.fromEntries(messages.map((m) => [m.id, m])) } }
+  return chat
+}
+
+test('a chat with artifacts has a button at the top, and several come as a list', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const made = [server.addArtifact('Shopping list'), server.addArtifact('Route map')]
+  const button = () => document.querySelector('main .icon.counted')
+  store.startNewChat()
+  await until('an empty chat', () => !button())
+  await store.openChat(chatThatMade('One', made.slice(0, 1)))
+  await until('the button', button)
+  assert.deepEqual([button()!.textContent, button()!.getAttribute('aria-pressed')], ['', 'false'])
+  click(button())
+  await until('the artifact', () => document.querySelector('.artifact h2')?.textContent === 'Shopping list' && document.querySelector('.artifact-page'))
+  assert.equal(document.querySelector('.all-artifacts'), null, 'there is no list to go back to')
+  assert.equal(button()!.getAttribute('aria-pressed'), 'true')
+  click(button())
+  await until('it to close', () => !document.querySelector('.artifact'))
+
+  await store.openChat(chatThatMade('Two', made))
+  await until('the count', () => button()?.textContent === '2')
+  click(button())
+  await until('the list', () => document.querySelector('.artifact-list'))
+  assert.deepEqual(texts('.artifact-list b'), ['Route map', 'Shopping list'], 'the latest first')
+  click(document.querySelector('.artifact-list .artifact-card'))
+  await until('the map', () => document.querySelector('.artifact h2')?.textContent === 'Route map')
+  click(document.querySelector('.all-artifacts'))
+  await until('the list again', () => document.querySelector('.artifact-list'))
+  click(button())
+  await until('the list to close', () => !document.querySelector('.artifact'))
+})
+
+test('a bar asks about the sites an artifact wants, and the choices can be taken back', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const view = server.artifactView
+  view.chosen.length = 0
+  await store.openArtifact(server.addArtifact('Map').id, 'Map')
+  const bar = () => document.querySelector('.site-bar')
+  const buttons = () => [...bar()!.querySelectorAll('button')]
+  const wants = async (...sites: Site[]): Promise<void> => {
+    view.emit({ key: view.key!, type: 'sites', sites })
+    await until('the bar', () => sites.every(({ name }) => bar()?.textContent!.includes(name)))
+  }
+  assert.equal(bar(), null)
+  await wants({ name: 'cdn.jsdelivr.net', choice: null })
+  assert.match(bar()!.textContent!, /^This artifact wants to connect to cdn\.jsdelivr\.net.*can receive whatever is in the page/)
+  assert.deepEqual(texts('button', bar()!), ['Keep blocked', 'Allow'])
+  assert.ok(buttons().every((b) => b.disabled), 'a click that was meant for something else')
+  await until('the buttons', () => buttons().every((b) => !b.disabled))
+  // One more site, and the choice is another one.
+  const asks: Site[] = [{ name: 'cdn.jsdelivr.net', choice: null }, { name: 'tiles.example', choice: null }]
+  await wants(...asks)
+  assert.ok(buttons().every((b) => b.disabled))
+  assert.deepEqual(texts('li', bar()!), ['cdn.jsdelivr.net', 'tiles.example'])
+  view.emit({ key: view.key!, type: 'sites', sites: [...asks, { name: '192.168.1.5', choice: null, never: 'network' }] })
+  await until('the buttons again', () => buttons().every((b) => !b.disabled))
+  assert.doesNotMatch(bar()!.textContent!, /192/)
+  view.sites = [{ name: 'cdn.jsdelivr.net', choice: 'allowed' }, { name: 'tiles.example', choice: 'allowed' }]
+  click(buttons()[1])
+  await until('the choice', () => view.chosen.length)
+  assert.deepEqual(view.chosen, [[['cdn.jsdelivr.net', 'tiles.example'], 'allowed']])
+  await until('it to start over', () => !bar() && document.querySelector('.artifact-page'))
+
+  // What can't be allowed has no such button.
+  view.emit({ key: view.key!, type: 'sites', sites: [...view.sites, { name: '192.168.1.5', choice: null, never: 'network' }] })
+  await until('the bar', bar)
+  assert.match(bar()!.textContent!, /stopped.*192\.168\.1\.5.*own network/)
+  assert.deepEqual(texts('button', bar()!), ['OK'])
+
+  click(document.querySelector('.artifact [aria-label="Permissions"]'))
+  await until('the dialog', () => document.querySelector('dialog.access'))
+  assert.deepEqual(texts('dialog.access li'), ['cdn.jsdelivr.netAllowedTake back', 'tiles.exampleAllowedTake back', '192.168.1.5Never allowed. It is on this computer or your own network.'])
+  view.sites = view.sites.slice(1)
+  click(document.querySelector('dialog.access li button'))
+  await until('it to be gone', () => document.querySelectorAll('dialog.access li').length === 1)
+  assert.deepEqual(view.chosen.at(-1), [['cdn.jsdelivr.net'], null])
+  view.sites = []
+  store.closeArtifact()
+})
+
+test('a chat whose model is gone says so, and lets someone pick another', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const id = server.addChat('Old chat', { chat: { models: ['retired'], history: { currentId: 'q', messages: { q: message('q', null, 'user') } } } })
+  await store.openChat(id)
+  await until('the banner', () => document.querySelector('.chat .banner'))
+  assert.match(document.querySelector('.chat .banner')!.textContent!, /uses retired, which isn't available/)
+  assert.ok(document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled)
+  click(document.querySelector('.chat .banner button'))
+  await until('the list of models', () => document.querySelector('.panel.models .options button'))
+  click(document.querySelector('.panel.models .options button'))
+  await until('the banner to go', () => !document.querySelector('.chat .banner'))
+  await until('the pick to be saved', () => server.chats.get(id)!.chat.models[0] === 'plain')
 })
 
 test('a part that breaks comes back once it gets something it can show', async () => {

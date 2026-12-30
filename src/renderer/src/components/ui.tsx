@@ -36,11 +36,20 @@ export function Confirm({ title, text, action, onConfirm, onClose }: {
   )
 }
 
-/** A button with a popup below or above it. Closes on Escape, on an outside click, and when focus leaves. */
-export function Popup({ label, button, className = '', panelClass = '', children }: {
-  label: string; button: ReactNode; className?: string; panelClass?: string; children: (close: () => void) => ReactNode
+/**
+ * A button with a popup below or above it. Closes on Escape, on an outside click, and when focus leaves. An event
+ * called `opensOn` opens it from elsewhere.
+ */
+export function Popup({ label, button, className = '', panelClass = '', opensOn, children }: {
+  label: string; button: ReactNode; className?: string; panelClass?: string; opensOn?: string; children: (close: () => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!opensOn) return
+    const show = (): void => setOpen(true)
+    addEventListener(opensOn, show)
+    return () => removeEventListener(opensOn, show)
+  }, [opensOn])
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)

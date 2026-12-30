@@ -35,7 +35,9 @@ async function connect(target) {
   const socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
   let nextId = 0
-  const send = (method, params = {}) => new Promise((resolve) => {
+  // A page that goes away never answers.
+  const gone = new Promise((resolve) => { socket.onclose = () => resolve() })
+  const send = (method, params = {}) => Promise.race([gone, new Promise((resolve) => {
     const id = ++nextId
     socket.addEventListener('message', function listen({ data }) {
       const message = JSON.parse(data)
@@ -44,9 +46,10 @@ async function connect(target) {
       resolve(message.result)
     })
     socket.send(JSON.stringify({ id, method, params }))
-  })
-  const evaluate = async (expression) =>
-    (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value
+  })])
+  /** `userGesture` lets the page do what browsers allow only right after a click. */
+  const evaluate = async (expression, { userGesture = false } = {}) =>
+    (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture }))?.result?.value
   return { send, evaluate }
 }
 
@@ -71,8 +74,11 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
     evaluate,
     /** Another page of the app, once it is there: the first one whose address has `part` in it. */
     async page(part) {
-      return connect(await until(`the page ${part}`, 20, async () =>
-        (await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json())).find((p) => p.url.includes(part))))
+      return until(`the page ${part}`, 20, async () => {
+        const found = (await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json())).find((p) => p.url.includes(part))
+        // It may just be making way for another one.
+        return found && connect(found).catch(() => null)
+      })
     },
     async screenshot(file) {
       await wait(500)

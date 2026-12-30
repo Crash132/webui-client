@@ -1,12 +1,13 @@
 import {
-  app, autoUpdater as squirrel, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, Tray,
+  app, autoUpdater as squirrel, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, safeStorage, screen, shell, Tray,
   type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents
 } from 'electron'
 import { accessSync, constants } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Look, type Place, type Reply, type Settings } from '../shared/types'
-import { ArtifactView } from './artifact'
+import type { Site } from '../shared/artifacts'
+import { ArtifactView, SCHEME } from './artifact'
 import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
 import { finishRename, repairTaskbar } from './rename'
@@ -16,6 +17,8 @@ import { Updates } from './updates'
 // Lets tests and side-by-side setups keep their own settings.
 const profile = process.env.WEBUI_CLIENT_PROFILE
 if (profile) app.setPath('userData', profile)
+// Its pages work like any others. What answers to such an address exists only in an artifact's session.
+protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
 
 const HIDDEN_FLAG = '--hidden'
 /** The height of the strip at the top of the window that holds the window buttons. */
@@ -348,6 +351,7 @@ function registerIpc(resumed: Promise<void>): void {
   ipc.on('artifact-place', (_e, place: Place | null) => artifact.place(place))
   ipc.handle('artifact-picture', () => artifact.picture().catch(() => null))
   ipc.on('artifact-tell', (_e, key: string, page: number, message: { type: string }) => artifact.tell(key, page, message))
+  ipc.handle('artifact-sites', (_e, key: string, sites: string[], choice: Site['choice']) => artifact.choose(key, sites, choice))
   ipc.handle('artifact-print', (_e, key: string) => reply(() => artifact.print(key)))
   ipc.handle('artifact-save', (_e, key: string, title: string) => reply(async () =>
     saveFile(`${title.slice(0, 100)}.pdf`, { name: 'PDF', extensions: ['pdf'] }, await artifact.pdf(key))))
@@ -399,8 +403,7 @@ if (!app.requestSingleInstanceLock()) {
       artifact.close()
       window?.webContents.send('signed-out', message)
     }
-    artifact = new ArtifactView(client, () => window)
-    artifact.openExternal = openExternal
+    artifact = new ArtifactView(client, store, () => window)
     artifact.onContents = addContextMenu
     artifact.news = (news) => window?.webContents.send('artifact', news)
     client.live.emit = (news) => window?.webContents.send('live', news)

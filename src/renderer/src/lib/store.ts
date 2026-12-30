@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { artifactsIn, openedPage, whyNoArtifacts, type Artifact } from '../../../shared/artifacts'
+import { artifactsIn, openedPage, whyNoArtifacts, type Artifact, type MadeArtifact } from '../../../shared/artifacts'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as options from '../../../shared/controls'
@@ -34,6 +34,8 @@ export interface OpenChat {
   id: string | null
   title: string
   model: string
+  /** The model was picked here, and the server doesn't know yet. */
+  unsavedModel?: boolean
   history: History
   temporary: boolean
   loading: boolean
@@ -83,6 +85,8 @@ export interface State {
   toast: string | null
   /** The artifact beside the chat. */
   artifact: OpenArtifact | null
+  /** The list of this chat's artifacts is there instead. */
+  artifactList: boolean
   /** By message ID, pages that a reply wanted to open and only the web page can show. The server doesn't save these. */
   links: Record<string, { url: string; label: string }[]>
 }
@@ -98,7 +102,7 @@ const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, links: {}
+  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, artifactList: false, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -168,7 +172,7 @@ function leave(notice: string | null): void {
   savedPicks = {}
   openedHere.clear()
   openedBy.clear()
-  artifacts.close()
+  closeArtifact()
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
@@ -219,7 +223,7 @@ export async function loadModels(): Promise<void> {
       }))
     set({ models, controls, modelsError: null })
     const chat = currentChat(state)
-    if (!models.some((m) => m.id === chat.model) && !chat.id) setChat(chat.key, { model: preferredModel() })
+    if (!models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
   } catch (e) {
     set({ modelsError: message(e) })
   }
@@ -234,8 +238,42 @@ function preferredModel(): string {
   return wanted.find((id) => id && state.models.some((m) => m.id === id.trim()))?.trim() ?? state.models[0]?.id ?? ''
 }
 
+/** Saved with the chat right away, where other devices and the web page look for it. */
 export function chooseModel(id: string): void {
-  setChat(state.current, { model: id })
+  const { key, history, temporary } = currentChat(state)
+  // One that hasn't been sent yet is saved with its first message.
+  const kept = !temporary && (!!state.open[key]!.id || Object.keys(history.messages).length > 0)
+  setChat(key, { model: id, ...(kept ? { unsavedModel: true } : {}) })
+  void saveModel(key)
+}
+
+const savingModel = new Set<string>()
+let modelTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Sends the model and nothing else, so that it can't take away messages from elsewhere. */
+async function saveModel(key: string): Promise<void> {
+  if (savingModel.has(key)) return
+  savingModel.add(key)
+  try {
+    for (;;) {
+      const chat = state.open[key]
+      // Sending a message saves its model too, so a pick made meanwhile has to come after that.
+      const sending = !!chat?.streaming && runs.get(chat.streaming.messageId)?.started === false
+      if (!chat?.unsavedModel || !chat.id || sending || saving.has(key)) return
+      await api('POST', `/api/v1/chats/${chat.id}`, { chat: { models: [chat.model] } })
+      if (state.open[key]?.model === chat.model) setChat(key, { unsavedModel: false })
+    }
+  } catch (e) {
+    if (e instanceof RequestError && e.status >= 400 && e.status < 500 && !e.unsure) toast(`Couldn't save the model for this chat. ${message(e)}`)
+    else modelTimer ??= setTimeout(() => { modelTimer = undefined; saveModels() }, 15_000)
+  } finally {
+    savingModel.delete(key)
+  }
+}
+
+/** Tries again with every pick that hasn't been saved. */
+function saveModels(): void {
+  for (const chat of Object.values(state.open)) if (chat.unsavedModel) void saveModel(chat.key)
 }
 
 // ----------------------------------------------------------- model controls
@@ -584,13 +622,34 @@ async function creating<T>(key: string, request: (where: { folder_id?: string })
 // --------------------------------------------------------------- artifacts
 
 const artifacts = artifactPanel({
-  get: () => state.artifact, set: (artifact) => set({ artifact }), api, toast,
+  get: () => state.artifact, set: (artifact) => set({ artifact, artifactList: false }), api, toast,
   where: () => ({ config: state.app?.server?.config, user: state.app?.user })
 })
 
 export const openArtifact = artifacts.open
 export const refreshArtifact = artifacts.refresh
-export const closeArtifact = artifacts.close
+export const chooseSites = artifacts.chooseSites
+export const toolsAllowed = artifacts.toolsAllowed
+export const forgetTools = artifacts.forgetTools
+
+/** Closes the panel beside the chat, whatever is in it. */
+export function closeArtifact(): void {
+  artifacts.close()
+  if (state.artifactList) set({ artifactList: false })
+}
+
+/** Shows the list of this chat's artifacts beside it. */
+export function listArtifacts(): void {
+  artifacts.close()
+  set({ artifactList: true })
+}
+
+/** From the button at the top of the chat: closes the panel, or opens the artifact, or the list if there are several. */
+export function toggleArtifacts(made: MadeArtifact[]): void {
+  if (state.artifact || state.artifactList) closeArtifact()
+  else if (made.length === 1) void openArtifact(made[0]!.id, made[0]!.title)
+  else listArtifacts()
+}
 export const answerArtifact = artifacts.answer
 export const restyleArtifact = artifacts.restyle
 export const printArtifact = artifacts.print
@@ -636,7 +695,7 @@ export function startNewChat(temporary = false, folderId?: string): void {
     ...(folderId ? { folderId } : {})
   }
   // Finished chats are cheap to load again; ones still being answered or saved have to stay.
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || saving.has(c.key)))
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || c.unsavedModel || saving.has(c.key)))
   if (chat.key !== state.current) closeArtifact() // It belongs to the other chat.
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
 }
@@ -644,8 +703,10 @@ export function startNewChat(temporary = false, folderId?: string): void {
 const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params'> => {
   const history: History = saved.chat?.history?.messages ? saved.chat.history : tree.emptyHistory()
   const last = tree.thread(history).findLast((m) => m.role === 'assistant')
+  // What was picked last, here or elsewhere, also if no message was sent since.
+  const picked = [saved.chat?.models].flat().find(Boolean)
   return {
-    id: saved.id, title: saved.title, model: last?.model ?? saved.chat?.models?.[0] ?? '', params: saved.chat?.params,
+    id: saved.id, title: saved.title, model: picked ?? last?.model ?? '', params: saved.chat?.params,
     history: { currentId: history.currentId ?? null, messages: history.messages }
   }
 }
@@ -665,6 +726,7 @@ export function catchUp(): void {
   for (const chat of Object.values(state.open)) if (chat.saveError && !chat.streaming) void save(chat.key)
   void refreshChats()
   void loadPicks()
+  saveModels()
   void reloadChat(state.current)
   if (!state.app?.liveId) artifacts.catchUp()
 }
@@ -677,15 +739,17 @@ export async function reloadChat(key: string): Promise<void> {
   try {
     const saved = await api<any>('GET', `/api/v1/chats/${chat.id}`)
     const now = state.open[key]
-    if (!now || now.streaming || now.history !== chat.history) return
+    if (!now || now.streaming || saving.has(key) || now.history !== chat.history) return
     const next = fromServer(saved)
     if (next.title === UNNAMED && !now.loading) next.title = now.title
     const same = JSON.stringify(next.history) === JSON.stringify(now.history)
-    setChat(key, {
-      ...next, history: same ? now.history : next.history, loading: false, loadError: null,
-      model: now.loading ? next.model : now.model
-    })
+    // A pick from here that this answer may be older than.
+    const mine = chat.unsavedModel || now.unsavedModel || now.model !== chat.model
+    const model = mine ? now.model : next.model || now.model
+    setChat(key, { ...next, history: same ? now.history : next.history, loading: false, loadError: null, model })
     resumeRun(key, saved)
+    // It may be newer than our list.
+    if (model && !state.models.some((m) => m.id === model)) void loadModels()
   } catch (e) {
     if (state.open[key]?.loading || state.open[key]?.loadError) setChat(key, { loading: false, loadError: message(e) })
   }
@@ -699,7 +763,11 @@ const saving = new Map<string, Promise<void>>()
 function save(key: string): Promise<void> {
   const run = (saving.get(key) ?? Promise.resolve()).then(() => saveNow(key))
   saving.set(key, run)
-  void run.finally(() => { if (saving.get(key) === run) saving.delete(key) })
+  void run.finally(() => {
+    if (saving.get(key) !== run) return
+    saving.delete(key)
+    void saveModel(key)
+  })
   return run
 }
 
@@ -714,7 +782,9 @@ async function saveNow(key: string): Promise<void> {
       chat = state.open[key]!
       const merged = tree.mergeHistories(saved?.chat?.history, chat.history)
       if (Object.keys(merged.messages).length !== Object.keys(chat.history.messages).length) setChat(key, { history: merged })
-      await api('POST', `/api/v1/chats/${chat.id}`, { chat: payload(chat, merged) })
+      // The model is saved when it is picked. By now another device may have picked another one.
+      const { models: _, ...changes } = payload(chat, merged)
+      await api('POST', `/api/v1/chats/${chat.id}`, { chat: changes })
     } else {
       const saved = await api<{ id: string }>('POST', '/api/v1/chats/new', { chat: { ...payload(chat, chat.history), title: chat.title } })
       setChat(key, { id: saved.id })
@@ -750,7 +820,7 @@ async function saveNew(key: string): Promise<void> {
 
 export const retrySave = (key: string): Promise<void> => save(key)
 
-function payload(chat: OpenChat, history: History): object {
+function payload(chat: OpenChat, history: History) {
   // A reply still being written is saved when it's finished.
   if (chat.streaming) history = tree.removeLeaf(history, chat.streaming.messageId)
   const messages = tree.thread(history)
@@ -993,6 +1063,7 @@ function begun(messageId: string, chatId?: string): void {
     void refreshChats()
   }
   if (streamingOf(messageId)?.stopping) void stopRun(messageId)
+  void saveModel(run.key)
   void check(messageId)
 }
 
@@ -1197,7 +1268,7 @@ function receiveLive({ id, events }: Live): void {
     if (state.app) set({ app: { ...state.app, liveId: id } })
     // Catch up on whatever was missed.
     for (const messageId of runs.keys()) void check(messageId)
-    if (id) artifacts.catchUp()
+    if (id) { artifacts.catchUp(); saveModels() }
   }
   const drafts = new Map<string, Draft>()
   for (const event of events ?? []) {

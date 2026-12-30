@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { registerHooks } from 'node:module'
-import type { AppBridge, ArtifactNews, Live, Reply } from '../../src/shared/types.ts'
+import type { Site } from '../../src/shared/artifacts.ts'
+import type { AppBridge, ArtifactNews, ChatEvent, Live, Reply } from '../../src/shared/types.ts'
 
 /**
  * Runs the app's store against a stand-in for Open WebUI 0.14.3 that lives in memory. Where the real server does
@@ -57,7 +58,7 @@ export class FakeServer {
   folders = new Map<string, SavedFolder>()
   artifacts = new Map<string, SavedArtifact>()
   /** What the window sent to the view that shows an artifact, and a way to be that view. */
-  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], emit: (_news: ArtifactNews): void => {} }
+  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], sites: [] as Site[], chosen: [] as unknown[], emit: (_news: ArtifactNews): void => {} }
   /** Whether folders are on, and allowed. */
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
@@ -70,8 +71,14 @@ export class FakeServer {
   broken: { request: string; status: number; message: string } | null = null
   /** Whether replies finish at once, or wait for `finish`. */
   instant = true
+  /** As before 0.13, any change moves a chat to the top of the list. */
+  alwaysMoves = false
+  /** Holds up answers to requests that start with this until it is taken away. */
+  slow = ''
   private clock = 1_798_000_000
   emit: (live: Live) => void = () => {}
+  /** For older servers: what comes back from the model. */
+  reply: (event: ChatEvent) => void = () => {}
 
   addChat(title: string, extra: Partial<SavedChat> = {}): string {
     const id = randomUUID()
@@ -108,6 +115,7 @@ export class FakeServer {
     this.log.push(`${method} ${path}`)
     try {
       if (this.broken && `${method} ${path}`.startsWith(this.broken.request)) throw new Refusal(this.broken.status, this.broken.message)
+      if (this.slow && `${method} ${path}`.startsWith(this.slow)) await until('the slow request', () => !this.slow)
       const url = new URL(path, 'http://server')
       const data = this.answer(method, url.pathname, url.searchParams, body === undefined ? undefined : structuredClone(body))
       return { ok: true, data: structuredClone(data) }
@@ -152,7 +160,16 @@ export class FakeServer {
     if (method === 'DELETE' && !action) return this.chats.delete(id)
     if (method === 'POST' && action === 'pin') { chat.pinned = !chat.pinned; return chat }
     if (method === 'POST' && action === 'folder') { this.mustWrite(body.folder_id); chat.folder_id = body.folder_id; return chat }
-    if (method === 'POST' && !action) { Object.assign(chat, body.chat.title ? { title: body.chat.title } : {}); return chat }
+    if (method === 'POST' && !action) {
+      // models/chats.py: replaces each part of the chat that is sent, except that messages are merged. Only those
+      // move the chat up the list; older versions (0.9) move it whatever is sent.
+      const { history, ...rest } = body.chat
+      Object.assign(chat.chat, rest)
+      if (history) chat.chat.history = { currentId: history.currentId, messages: { ...chat.chat.history.messages, ...history.messages } }
+      if (body.chat.title) chat.title = body.chat.title
+      if (history || body.chat.messages || this.alwaysMoves) chat.updated_at = ++this.clock
+      return chat
+    }
     throw new Refusal(404, `Not in the test server: ${method} ${path}`)
   }
 
@@ -224,12 +241,14 @@ export class FakeServer {
     // main.py: a folder that isn't there is refused before the chat is made.
     if (!body.chat_id) this.mustWrite(body.folder_id)
     this.asked.push(body)
+    const { models } = body.user_message
     const id = body.chat_id ?? this.addChat('New Chat', { folder_id: body.folder_id ?? null })
     const { messages } = this.chats.get(id)!.chat.history
     const question = body.user_message
     messages[question.id] = { ...question, childrenIds: [...(messages[question.id]?.childrenIds ?? []), body.id] }
     messages[body.id] = { id: body.id, parentId: question.id, childrenIds: [], role: 'assistant', content: '', done: false, model: body.model, timestamp: 1 }
     this.chats.get(id)!.chat.history.currentId = body.id
+    this.chats.get(id)!.chat.models = models
     // utils/payload.py: found out only once the reply is under way, so the request itself succeeds.
     const controls = this.models.find((m) => m.id === body.model)?.info?.params?.model_controls ?? {}
     const gone = Object.entries(body.params.model_controls?.[body.model] ?? {})
@@ -259,16 +278,21 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
     request: server.request,
     openArtifact: async (key, id) => {
       const reply = await server.request('POST', `/api/v1/artifacts/${id}/view`, { origin: 'http://server' })
-      if (reply.ok) Object.assign(view, { key, shown: id })
-      return reply
+      if (!reply.ok) return reply
+      Object.assign(view, { key, shown: id })
+      return { ok: true, data: { ...reply.data, sites: structuredClone(view.sites) } }
     },
+    chooseSites: async (_key, sites, choice) => { view.chosen.push([sites, choice]) },
     placeArtifact: (place) => { view.placed = place },
     pictureArtifact: async () => null,
     tellArtifact: (_key, page, message) => { view.told.push({ page, ...structuredClone(message) }) },
     closeArtifact: () => { view.shown = null },
     onArtifact: (handler) => { view.emit = handler; return () => {} },
     openExternal: (url) => { view.external.push(url) },
-    onChat: () => () => {}, onUpdates: () => () => {}, onSignedOut: () => () => {},
+    // Older servers leave it to the app to ask the model and save the reply.
+    onChat: (handler) => { server.reply = handler; return () => {} },
+    startChat: (id, body) => { server.asked.push({ ...body as object, id }) },
+    onUpdates: () => () => {}, onSignedOut: () => () => {},
     onLive: (handler) => { server.emit = handler; return () => {} }
   }
 }
