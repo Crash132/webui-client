@@ -379,9 +379,9 @@ export function imageLocation(file: Attachment): string {
 }
 
 export async function buildMessages(
-  messages: Message[], system: string, loadImage: (file: Attachment) => Promise<string | null>
+  messages: Message[], loadImage: (file: Attachment) => Promise<string | null>
 ): Promise<{ role: string; content: unknown }[]> {
-  const out: { role: string; content: unknown }[] = system.trim() ? [{ role: 'system', content: system.trim() }] : []
+  const out: { role: string; content: unknown }[] = []
   for (const message of messages) {
     if (message.role !== 'user' && message.role !== 'assistant') continue
     const text = plainText(message)

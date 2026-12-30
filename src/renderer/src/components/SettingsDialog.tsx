@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { systemPrompt } from '../../../shared/preferences'
 import { APP_NAME, type Settings } from '../../../shared/types'
 import { isMac, systemName } from '../lib/platform'
 import { signOut, updateSettings, useStore } from '../lib/store'
@@ -14,6 +15,9 @@ const login = isMac ? 'Open at login' : 'Open when I sign in to Windows'
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const app = useStore((s) => s.app)!
   const models = useStore((s) => s.models)
+  const web = useStore((s) => s.web)
+  const webPrompt = systemPrompt(null, '', web)
+  const webTemperature = web?.params?.temperature
   const { settings, server, user, updates } = app
   const [error, setError] = useState('')
   const change = async (patch: Partial<Settings>): Promise<void> => setError((await updateSettings(patch)) ?? '')
@@ -38,11 +42,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </select>
         </Row>
         <label className="stacked">Instructions for every chat
-          <textarea rows={4} defaultValue={settings.instructions} placeholder="For example: keep answers short, and use metric units."
+          <textarea rows={4} defaultValue={settings.instructions} placeholder={webPrompt ? `From your web settings: ${webPrompt}` : 'For example: keep answers short, and use metric units.'}
             onBlur={(e) => { if (e.target.value !== settings.instructions) void change({ instructions: e.target.value }) }} />
+          {webPrompt && <small>{settings.instructions.trim() ? 'Used instead of the system prompt in your web settings.' : 'The system prompt in your web settings is used unless you write something here.'}</small>}
         </label>
         <Row label="Temperature" hint="Higher is more varied, lower is more predictable.">
-          <Check checked={settings.temperature !== null} onChange={(on) => change({ temperature: on ? 0.8 : null })} label="Set temperature myself" text={settings.temperature === null ? "Model's own" : ''} />
+          <Check checked={settings.temperature !== null} onChange={(on) => change({ temperature: on ? 0.8 : null })} label="Set temperature myself" text={settings.temperature !== null ? '' : webTemperature == null ? "Model's own" : `${webTemperature}, from your web settings`} />
           {settings.temperature !== null && <>
             <input type="range" min={0} max={2} step={0.1} value={settings.temperature} aria-label="Temperature" onChange={(e) => change({ temperature: Number(e.target.value) })} />
             <output>{settings.temperature.toFixed(1)}</output>

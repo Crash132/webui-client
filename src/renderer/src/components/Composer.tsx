@@ -1,8 +1,9 @@
-import { ArrowUp, FileText, Globe, Image, LoaderCircle, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, FileText, Globe, Image, KeyRound, LoaderCircle, Paperclip, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
+import { signInsFor } from '../../../shared/extras'
 import { readImage, uploadDocument } from '../lib/files'
-import { currentChat, getState, imagesFor, send, setImages, setWebSearch, stop, toast, useStore, webSearchFor } from '../lib/store'
+import { currentChat, getState, imagesFor, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
@@ -84,6 +85,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
 
   return (
     <div className={`composer ${dragging ? 'dragging' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); box.current?.focus() } }}>
+      <ToolSignIns />
       {files.length > 0 && <div className="attachments">
         {files.map((f) => (
           <span key={f.key} className={`file ${f.image && f.ready ? 'picture' : ''}`}>
@@ -117,5 +119,28 @@ export function Composer({ chatKey }: { chatKey: string }) {
           : <button className="send" aria-label="Send" title="Send" disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
       </div>
     </div>
+  )
+}
+
+/** Tools that the model could use, if only the person signed in to them. Messages go without them until then. */
+function ToolSignIns() {
+  const config = useStore((s) => s.app?.server?.config)
+  const model = useStore((s) => (withoutTools(currentChat(s), s) ? undefined : s.models.find((m) => m.id === currentChat(s).model)))
+  const tools = useStore((s) => s.tools)
+  const web = useStore((s) => s.web)
+  const later = useStore((s) => s.notNow)
+  const missing = model ? signInsFor(config, model.info, tools, web).filter((tool) => !later.includes(tool.id)) : []
+  if (!missing.length) return null
+  return (
+    <ul className="tool-sign-ins" aria-label="Tools that need you to sign in" role="status">
+      {missing.map((tool) => (
+        <li key={tool.id}>
+          <KeyRound size={16} />
+          <span>{model!.name} can't use <b>{tool.name ?? tool.id}</b> until you sign in to it.</span>
+          <button className="button" aria-label={`Sign in to ${tool.name ?? tool.id}`} onClick={() => signInToTool(tool)}>Sign in</button>
+          <button className="icon small" aria-label={`Not now: ${tool.name ?? tool.id}`} title="Not now" onClick={() => notNow(tool.id)}><X size={13} /></button>
+        </li>
+      ))}
+    </ul>
   )
 }

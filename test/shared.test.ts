@@ -138,9 +138,8 @@ test('requests carry images and leave out reasoning', async () => {
     msg('a', 'u', 'assistant', chat.withReasoning('secret', 1, 'ok')),
     msg('e', 'a', 'assistant', '')
   ]
-  const built = await chat.buildMessages(messages, ' be brief ', async (f) => `data:${chat.imageLocation(f)}`)
+  const built = await chat.buildMessages(messages, async (f) => `data:${chat.imageLocation(f)}`)
   assert.deepEqual(built, [
-    { role: 'system', content: 'be brief' },
     { role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image_url', image_url: { url: 'data:/api/v1/files/abc/content' } }] },
     { role: 'assistant', content: 'ok' }
   ])
@@ -292,6 +291,8 @@ test('who decides when to search the web', () => {
   assert.equal(native.searchMode(config('0.14.0'), { params: { function_calling: 'native' }, meta: { capabilities: { web_search: true } } }), 'auto')
   assert.equal(native.searchMode(config('0.13.9'), {}), 'ask', 'an older server searches for every message')
   assert.equal(native.searchMode(config('0.14.3'), legacy), 'ask', 'and so does a newer one for a model set to legacy')
+  assert.equal(native.searchMode(config('0.14.3'), {}, 'legacy'), 'ask', 'or for a person who chose that')
+  assert.equal(native.searchMode(config('0.14.3'), legacy, 'native'), 'auto')
   assert.equal(native.searchMode(config('0.14.3', { enable_web_search_confirmation: true }), {}), 'ask', 'nothing is looked up without consent')
   assert.equal(native.searchMode(config('0.14.3'), { meta: { capabilities: { web_search: false } } }), 'off', "the model's own setting")
   assert.equal(native.searchMode(config('0.14.3', { enable_web_search: false }), {}), 'off')

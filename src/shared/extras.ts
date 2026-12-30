@@ -22,9 +22,16 @@ export function allows(feature: Feature, config: ServerConfig | undefined, user:
 /** Whether a feature is on until someone switches it off, which is up to the model's settings. */
 export const onByDefault = (feature: Feature, model: ModelInfo | undefined): boolean => !!model?.meta?.defaultFeatureIds?.includes(feature)
 
+export interface ServerTool {
+  id: string
+  name?: string
+  /** False if the person has to sign in to it first. */
+  authenticated?: boolean
+}
+
 /** What the server said right before a message is sent. */
 export interface Offer {
-  tools: { id: string; authenticated?: boolean }[]
+  tools: ServerTool[]
   skills: { id: string; is_active?: boolean }[]
   /** The user's settings from the web page. */
   settings: any
@@ -39,6 +46,26 @@ export interface Extras {
 
 /** Goes with a message if there is no telling what the server allows now. */
 export const NO_EXTRAS: Extras = { features: { web_search: false, image_generation: false, video_generation: false, code_interpreter: false, memory: false } }
+
+/** The tools a model is set up with, whether they can be used now or not. */
+function chosenTools(config: ServerConfig, model: ModelInfo | undefined, ui: any): string[] {
+  // The user's own tools are for models that have no list, not for ones whose list is empty.
+  const chosen: string[] = model?.meta?.toolIds ?? (Array.isArray(ui?.tools) ? ui.tools : [])
+  return [...new Set(chosen)].filter((id) => config.features[id.startsWith('server:') ? 'enable_tool_servers' : 'enable_tools'] !== false)
+}
+
+/** Those of its tools that it has to do without until the person signs in to them. */
+export function signInsFor(config: ServerConfig | undefined, model: ModelInfo | undefined, tools: ServerTool[], ui: unknown): ServerTool[] {
+  if (!config) return []
+  const chosen = chosenTools(config, model, ui)
+  return tools.filter((tool) => tool.authenticated === false && chosen.includes(tool.id))
+}
+
+/** Where to sign in to a tool, on the server's own address. */
+export function signInAddress(server: string, id: string): string {
+  // Without a sign-in of its own, a tool uses the one to the server.
+  return id.startsWith('server:mcp:') ? `${server}/oauth/clients/mcp:${encodeURIComponent(id.split(':').at(-1)!)}/authorize` : server
+}
 
 interface About {
   config: ServerConfig
@@ -62,11 +89,8 @@ export function extrasFor({ config, user, model, offer, tools, webSearch, images
   // Which model makes them. Without one, the server uses its own choice.
   const by = (id: string | undefined): true | { model: string } => (id ? { model: id } : true)
 
-  // The user's own tools are for models that have no list, not for ones whose list is empty.
-  const chosen: string[] = meta?.toolIds ?? (Array.isArray(ui?.tools) ? ui.tools : [])
   const ready = new Set(offer.tools.filter((tool) => tool.authenticated !== false).map((tool) => tool.id))
-  const toolIds = !tools ? [] : [...new Set(chosen)].filter((id) =>
-    ready.has(id) && features[id.startsWith('server:') ? 'enable_tool_servers' : 'enable_tools'] !== false)
+  const toolIds = tools ? chosenTools(config, model.info, ui).filter((id) => ready.has(id)) : []
   const filterIds = features.enable_functions === false ? [] : (meta?.defaultFilterIds ?? []).filter((id) => model.filters.includes(id))
   const active = new Set(offer.skills.filter((skill) => skill.is_active !== false).map((skill) => skill.id))
   const skillIds = (meta?.skillIds ?? []).filter((id) => active.has(id))

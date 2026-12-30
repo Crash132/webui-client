@@ -188,17 +188,18 @@ export interface ModelInfo {
     imageModelId?: string
     videoModelId?: string
   } | null
-  params?: { function_calling?: string } | null
+  params?: { function_calling?: string; stream_response?: boolean } | null
 }
 
 /**
  * How web search works for a model. With native tool calling it is one more tool, so it can always be on offer
  * ("auto") and the model decides. Otherwise the server searches before every single message, and with some
- * settings the user has to agree first, so there it takes a button ("ask").
+ * settings the user has to agree first, so there it takes a button ("ask"). `calling` is the kind of tool calling
+ * that the person chose on the web page, which comes before the model's.
  */
-export function searchMode(config: { version?: string; features: Record<string, unknown> } | undefined, model: ModelInfo | undefined): 'off' | 'ask' | 'auto' {
+export function searchMode(config: { version?: string; features: Record<string, unknown> } | undefined, model: ModelInfo | undefined, calling?: unknown): 'off' | 'ask' | 'auto' {
   if (!config?.features.enable_web_search || model?.meta?.capabilities?.web_search === false) return 'off'
-  const native = runsReplies(config.version) && model?.params?.function_calling !== 'legacy'
+  const native = runsReplies(config.version) && (calling ?? model?.params?.function_calling) !== 'legacy'
   return native && !config.features.enable_web_search_confirmation ? 'auto' : 'ask'
 }
 

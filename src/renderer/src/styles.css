@@ -262,6 +262,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .composer.dragging { border: 1px dashed var(--accent); background: color-mix(in srgb, var(--raised) 92%, var(--accent)); }
 .composer textarea:is(*, :focus-visible) { border: 0; outline: 0; background: none; resize: none; padding: 6px 8px; line-height: 1.5; width: 100%; max-height: 40vh; }
+.tool-sign-ins { list-style: none; margin: 0; padding: 0 2px 6px 8px; display: grid; gap: 6px; font-size: .93em; color: var(--soft); }
+.tool-sign-ins li { display: flex; align-items: center; gap: 8px; }
+.tool-sign-ins svg { flex: none; }
+.tool-sign-ins span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-sign-ins b { font-weight: 600; color: var(--ink); }
 .composer-bar { display: flex; align-items: center; gap: 4px; }
 .toggle { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 17px; color: var(--soft); font-size: 14px; }
 .toggle:hover { background: var(--hover); }
@@ -413,6 +418,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .control input[type='range'] { accent-color: var(--accent); width: 110px; }
 .stacked { display: grid; gap: 6px; }
 .stacked textarea { resize: vertical; }
+.stacked small { color: var(--soft); }
 .choice { display: flex; background: var(--hover); border-radius: 9px; padding: 3px; }
 .choice button { padding: 4px 12px; border-radius: 7px; color: var(--soft); }
 .choice button[aria-pressed='true'] { background: light-dark(#fff, #454d4e); color: var(--ink); box-shadow: 0 1px 2px #0002; }
