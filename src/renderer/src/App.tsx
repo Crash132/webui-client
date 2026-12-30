@@ -2,6 +2,7 @@ import { Ghost, LoaderCircle, PanelLeft, SquarePen } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { ArtifactPanel } from './components/ArtifactPanel'
 import { Boundary } from './components/Boundary'
+import { ArtifactsButton } from './components/ChatArtifacts'
 import { ChatView } from './components/ChatView'
 import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -117,6 +118,7 @@ function Workspace() {
           <span className="grow" />
           {(!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
             title={chat.temporary ? 'Leave temporary chat' : 'Temporary chat: not saved'} onClick={() => startNewChat(!chat.temporary)}><Ghost size={18} /></button>}
+          <Boundary resetOn={[chat]} fallback={null}><ArtifactsButton /></Boundary>
         </header>
         <Boundary resetOn={[chat.key]} fallback={<Broken className="center" />}><ChatView /></Boundary>
       </main>

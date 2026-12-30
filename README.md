@@ -111,8 +111,9 @@ ask before searching. A model whose Web Search setting is off never searches.
 
 A model can save pages and small apps on the server, which Open WebUI calls artifacts. When a reply makes, changes
 or opens one, it opens in a panel next to the chat. Drag the line between them to change its width. In a narrow
-window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again, and
-**Artifacts** in the sidebar lists all of them.
+window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again. A chat
+with artifacts also has a button for them at the top right, which shows how many there are and opens the only one, or
+a list. **Artifacts** in the sidebar lists those of all chats.
 
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
 does the same. A dark artifact turns light while it prints.

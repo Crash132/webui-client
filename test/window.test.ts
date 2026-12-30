@@ -178,6 +178,47 @@ test('the sidebar has a list of artifacts, with search', async () => {
   await until('the chats', () => titles().includes('Long read'))
 })
 
+/** A chat with one reply, which made these. */
+function chatThatMade(title: string, artifacts: { id: string; title: string }[]): string {
+  const output = artifacts.flatMap(({ id, title }) => [
+    { type: 'function_call', call_id: id, name: 'manage_artifact', arguments: '{"method":"create"}' },
+    { type: 'function_call_output', call_id: id, output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title }) }] }
+  ])
+  const chat = server.addChat(title)
+  const messages = [message('q', null, 'user'), message('a', 'q', 'assistant', { content: '', output })]
+  server.chats.get(chat)!.chat = { history: { currentId: 'a', messages: Object.fromEntries(messages.map((m) => [m.id, m])) } }
+  return chat
+}
+
+test('a chat with artifacts has a button at the top, and several come as a list', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const made = [server.addArtifact('Shopping list'), server.addArtifact('Route map')]
+  const button = () => document.querySelector('main .icon.counted')
+  store.startNewChat()
+  await until('an empty chat', () => !button())
+  await store.openChat(chatThatMade('One', made.slice(0, 1)))
+  await until('the button', button)
+  assert.deepEqual([button()!.textContent, button()!.getAttribute('aria-pressed')], ['', 'false'])
+  click(button())
+  await until('the artifact', () => document.querySelector('.artifact h2')?.textContent === 'Shopping list' && document.querySelector('.artifact-page'))
+  assert.equal(document.querySelector('.all-artifacts'), null, 'there is no list to go back to')
+  assert.equal(button()!.getAttribute('aria-pressed'), 'true')
+  click(button())
+  await until('it to close', () => !document.querySelector('.artifact'))
+
+  await store.openChat(chatThatMade('Two', made))
+  await until('the count', () => button()?.textContent === '2')
+  click(button())
+  await until('the list', () => document.querySelector('.artifact-list'))
+  assert.deepEqual(texts('.artifact-list b'), ['Route map', 'Shopping list'], 'the latest first')
+  click(document.querySelector('.artifact-list .artifact-card'))
+  await until('the map', () => document.querySelector('.artifact h2')?.textContent === 'Route map')
+  click(document.querySelector('.all-artifacts'))
+  await until('the list again', () => document.querySelector('.artifact-list'))
+  click(button())
+  await until('the list to close', () => !document.querySelector('.artifact'))
+})
+
 test('a bar asks about the sites an artifact wants, and the choices can be taken back', async () => {
   const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
   const view = server.artifactView
