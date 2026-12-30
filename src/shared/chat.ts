@@ -364,6 +364,9 @@ export function draftContent(draft: Draft, now: number): string {
 export const isImage = (file: Attachment): boolean =>
   file.type === 'image' || !!file.content_type?.startsWith('image/')
 
+export const isVideo = (file: Attachment): boolean =>
+  file.type === 'video' || !!file.content_type?.startsWith('video/')
+
 /** Where to load an attached image from: a data: URL, or an API path on the server. */
 export function imageLocation(file: Attachment): string {
   const url = file.url || file.id || ''

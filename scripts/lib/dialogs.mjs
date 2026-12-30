@@ -49,8 +49,13 @@ const mac = {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-print'])
     await look?.()
     console.log(run('osascript', [script('mac-dialogs.applescript'), 'print', dirname(file), basename(file, '.pdf')]))
-    await wait(3000)
-    if (!existsSync(file)) console.log(`Not saved there. New PDFs: ${spawnSync('find', [homedir(), '-name', '*.pdf', '-mmin', '-3'], { encoding: 'utf8' }).stdout}`)
+    await until('the printed file', 15, () => existsSync(file)).catch(() => {
+      const say = (command, ...args) => (spawnSync(command, args, { encoding: 'utf8', timeout: 40_000 }).stdout ?? '').trim()
+      console.log(`Not saved there. New PDFs: ${say('find', homedir(), '/private/tmp', '/private/var/folders', '-name', '*.pdf', '-mmin', '-3')}`)
+      console.log(`Print jobs: ${say('lpstat', '-W', 'all', '-o')}`)
+      const log = say('log', 'show', '--last', '2m', '--style', 'compact', '--predicate', 'process CONTAINS "WebUI Client" OR process CONTAINS "print"')
+      console.log(`What the Mac noted: ${log.split('\n').filter((line) => /print|pdf|save|sandbox|deny|error/i.test(line)).slice(-60).join('\n')}`)
+    })
   },
   async save(file, look) {
     run('osascript', [script('mac-dialogs.applescript'), 'wait-save'])

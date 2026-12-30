@@ -68,6 +68,7 @@ export interface ServerConfig {
   default_prompt_suggestions?: { title: string | string[]; content: string }[]
   oauth?: { providers?: Record<string, string> }
   features: Record<string, unknown>
+  code?: { interpreter_engine?: string }
 }
 
 export interface Server {

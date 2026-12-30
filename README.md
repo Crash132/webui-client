@@ -102,8 +102,17 @@ shows a **Search web** button instead where a search would otherwise run for eve
 on servers older than 0.14 and for models set to legacy tool calling, and where the server is set to
 ask before searching. A model whose Web Search setting is off never searches.
 
+If the server can make images, and your account and the model are allowed to, there is an **Image** button. It is on
+from the start only if the model's settings say so, and what you choose counts for that chat. Videos, running code,
+filters and skills have no button: they follow the model's settings, and memory follows yours on the web page. A video
+opens in your browser.
+
+Before each message, the app asks the server which tools and settings count now, so a tool that was removed or switched
+off isn't used again. If there is no answer within three seconds, the message goes without any of this, and the app says so.
+
 - On servers older than 0.14, tools run once, before the model starts to answer. Upgrade the server
-  to get the rest.
+  to get the rest, including images.
+- Code runs only if the server does it itself. Its default, Pyodide, needs the web page.
 - With an API key, replies arrive in larger steps, tools can't ask you to confirm something while
   they run, and temporary chats have no tools or web search.
 
@@ -179,7 +188,7 @@ shortcuts such as ⌘W and ⌘Q on to the app. Press them again once the window 
 
 ## Not included
 
-Image generation, voice, comparing several models at once, terminals, and tools that need
+Voice, comparing several models at once, terminals, and tools that need
 the web page itself, such as ones that run code in the browser.
 
 ## Development

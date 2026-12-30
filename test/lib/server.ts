@@ -63,6 +63,11 @@ export class FakeServer {
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
   settings: any = { ui: {} }
+  /** GET /api/config, as an administrator can change it while the app is open. */
+  config: any = { name: 'Test', version: '0.14.3', features: {} }
+  user: any = { id: 'me', name: 'Me', email: '', role: 'user' }
+  tools: any[] = []
+  skills: any[] = []
   /** Every request, as "METHOD /path". */
   log: string[] = []
   /** What was sent to /api/chat/completions. */
@@ -128,6 +133,11 @@ export class FakeServer {
   private answer(method: string, path: string, query: URLSearchParams, body: any): unknown {
     switch (`${method} ${path}`) {
       case 'GET /api/models': return { data: this.models }
+      case 'GET /api/config': return this.config
+      case 'GET /api/v1/auths/': return this.user
+      // routers/tools.py: leaves out tools that are switched off or that this person can't use, but not skills.
+      case 'GET /api/v1/tools/': return this.tools
+      case 'GET /api/v1/skills/': return this.skills
       case 'GET /api/v1/users/user/settings': return this.settings
       case 'POST /api/v1/users/user/settings/update':
         // models/users.py: replaces each part of `ui` that is sent, without merging it.
@@ -265,11 +275,13 @@ let copies = 0
 /** What the main process gives the window, for someone who is signed in to a server. */
 export function bridgeTo(server: FakeServer, { features = {}, user = {}, version = '0.14.3', live = 'live' as string | null } = {}): Partial<AppBridge> {
   const view = server.artifactView
+  server.config = { ...server.config, version, features: { ...server.config.features, ...features } }
+  Object.assign(server.user, user)
   return {
     state: async () => structuredClone({
       version: '1', platform: 'win32', serverUrl: 'http://server', problem: null, updates: { state: 'idle' as const }, liveId: live,
-      server: { url: 'http://server', config: { name: 'Test', version, features } },
-      user: { id: 'me', name: 'Me', email: '', role: 'user', ...user },
+      server: { url: 'http://server', config: server.config },
+      user: server.user,
       settings: {
         theme: 'system' as const, textSize: 'medium' as const, sendWithEnter: true, instructions: '', temperature: null, defaultModel: '',
         closeToTray: false, openAtLogin: false, hotkey: '', notifyWhenDone: false, autoUpdate: false

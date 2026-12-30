@@ -281,6 +281,31 @@ test('a chat whose model is gone says so, and lets someone pick another', async 
   await until('the pick to be saved', () => server.chats.get(id)!.chat.models[0] === 'plain')
 })
 
+test('an Image button where the server and the model allow it, and videos open in the browser', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const button = (): Element | undefined => [...document.querySelectorAll('.composer-bar .toggle')].find((e) => e.textContent!.includes('Image'))
+  const pressed = (): string | null | undefined => button()?.getAttribute('aria-pressed')
+  store.startNewChat()
+  await until('the composer', () => document.querySelector('.composer-bar'))
+  assert.equal(button(), undefined)
+  server.config.features.enable_image_generation = true
+  server.user.permissions = { features: { image_generation: true } }
+  store.catchUp()
+  await until('the button', () => pressed() === 'false')
+  click(button())
+  await until('the button to be on', () => pressed() === 'true')
+  server.models[0].info = { meta: { capabilities: { image_generation: false } } }
+  store.catchUp()
+  await until('the button to go', () => !button())
+
+  const video = { type: 'video', name: 'waves.mp4', url: '/api/v1/files/v1/content' }
+  const id = server.addChat('Waves', { chat: { models: ['plain'], history: { currentId: 'a', messages: { q: message('q', null, 'user'), a: message('a', 'q', 'assistant', { files: [video] }) } } } })
+  await store.openChat(id)
+  await until('the video', () => texts('.artifact-card').some((card) => card.includes('waves.mp4')))
+  click([...document.querySelectorAll('.artifact-card')].find((card) => card.textContent!.includes('waves.mp4')))
+  assert.equal(server.artifactView.external.at(-1), `http://server/c/${id}`)
+})
+
 test('a part that breaks comes back once it gets something it can show', async () => {
   const { Boundary } = await load<{ Boundary: ComponentType<any> }>('src/renderer/src/components/Boundary.tsx')
   const Part = ({ value }: { value: any }) => createElement('p', null, value.toUpperCase())

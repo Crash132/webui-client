@@ -1,13 +1,13 @@
-import { AppWindow, Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
+import { AppWindow, Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, Play, RefreshCw, Wrench } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { artifactsIn } from '../../../shared/artifacts'
-import { blocksOf, citations, isImage, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
+import { blocksOf, citations, isImage, isVideo, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
 import { pendingQuestion } from '../../../shared/native'
 import { labelOf, pagesOf, sectionsOf, type Page } from '../../../shared/sources'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
 import { citedIn } from '../lib/markdown'
-import { answer, imageData, modelNameOf, openArtifact, send, showVersion, useStore, type Streaming } from '../lib/store'
+import { answer, imageData, modelNameOf, openArtifact, send, showVersion, useStore, watchVideo, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
 import { QuestionCard } from './QuestionCard'
 import { Sources } from './Sources'
@@ -93,6 +93,8 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
   const latest = parts.at(-1)
   const working = !!draft && !question && (!latest || (latest.kind === 'steps' && latest.steps.at(-1)!.kind === 'tool'))
   const images = (message.files ?? []).filter(isImage)
+  // The window's own protections let in pictures but no videos.
+  const videos = (message.files ?? []).filter(isVideo)
 
   return (
     <article className="message answer" aria-busy={!!draft}>
@@ -101,6 +103,9 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
         ? <Markdown key={i} text={part.text} sources={highest} onCite={cite} />
         : <Steps key={i} steps={part.steps} live={!!draft} />)}
       {images.length > 0 && <div className="attachments">{images.map((file, i) => <FileView key={i} file={file} />)}</div>}
+      {videos.map((file, i) => <button key={i} className="artifact-card" onClick={() => watchVideo(chatKey, file)}>
+        <Play size={20} /> <span><b>{file.name ?? 'Video'}</b><small>Watch in your browser</small></span>
+      </button>)}
       {artifacts.map(({ id, title }) => <button key={id} className="artifact-card" onClick={() => openArtifact(id, title)}>
         <AppWindow size={20} /> <span><b>{title}</b><small>Open artifact</small></span>
       </button>)}
@@ -109,7 +114,7 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
       </button>)}
       {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
       {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
-      {!draft && !blocks.length && !failure && !images.length && <div className="unanswered">No reply.</div>}
+      {!draft && !blocks.length && !failure && !images.length && !videos.length && <div className="unanswered">No reply.</div>}
       {failure && <div className="failure" role="alert">{failure}</div>}
       <Sources sections={sections} onShow={setSource} />
       {!draft && <div className={`tools ${last ? 'always' : ''}`}>

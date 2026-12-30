@@ -37,13 +37,23 @@ on saveAs(folder_, name_)
 		key code 36
 		delay 1.5
 	end tell
-	set button_ to findButton("Save")
-	set steps to steps & "In the dialog: " & seen
-	tell application "System Events" to click button_
-	delay 2
-	set seen to ""
-	set left_ to parts()
-	set steps to steps & " Parts of dialogs left after Save: " & (count of left_)
+	-- On a slow Mac the question about the folder can still be in the way, and then Save does nothing.
+	repeat with try_ from 1 to 3
+		set button_ to findButton("Save")
+		set steps to steps & "In the dialog: " & seen
+		tell application "System Events" to click button_
+		repeat 10 times
+			delay 0.5
+			set seen to ""
+			set left_ to parts()
+			if (count of left_) is 0 then
+				set steps to steps & " Closed after Save " & try_ & "."
+				return
+			end if
+		end repeat
+		set steps to steps & " Still open after Save " & try_ & ". "
+	end repeat
+	error "The dialog doesn't close. " & steps
 end saveAs
 
 -- Everything in the app's dialogs, which are sheets on its window or windows of their own. Not what is in its window,
@@ -88,7 +98,14 @@ on findButton(name_)
 							set called to (name of e) as text
 						end try
 						if role_ is "AXButton" and called is name_ then return contents of e
-						set seen to seen & role_ & " " & called & "; "
+						-- The folder and the name it is about to use.
+						set holds to ""
+						if role_ is in {"AXPopUpButton", "AXTextField"} then
+							try
+								set holds to " = " & ((value of e) as text)
+							end try
+						end if
+						set seen to seen & role_ & " " & called & holds & "; "
 					end if
 				end try
 			end repeat
