@@ -3,10 +3,10 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: { build: { rollupOptions: { input: 'src/main/index.ts' } } },
-  // A sandboxed preload script has to be CommonJS.
+  // Sandboxed preload scripts have to be CommonJS, and in one file each. The second is for the view that shows artifacts.
   preload: {
     build: {
-      rollupOptions: { input: 'src/preload/index.ts', output: { format: 'cjs', entryFileNames: 'index.cjs' } }
+      rollupOptions: { input: ['src/preload/index.ts', 'src/preload/artifact.ts'], output: { format: 'cjs', entryFileNames: '[name].cjs' } }
     }
   },
   renderer: {

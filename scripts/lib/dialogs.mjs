@@ -1,0 +1,73 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, renameSync } from 'node:fs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { until } from './launch.mjs'
+
+/**
+ * Works the system's own dialogs for printing and saving, the way someone at the keyboard would. `print` prints to a
+ * PDF, and `save` saves a file; both call `look` while the dialog is open.
+ */
+const run = (file, args, input) => {
+  const { status, stdout, stderr, error } = spawnSync(file, args, { encoding: 'utf8', timeout: 60_000, input })
+  if (status !== 0) throw new Error(`${file} failed: ${error ?? ''} ${stderr} ${stdout}`)
+  return stdout.trim()
+}
+
+// Needs xdotool and ImageMagick, and a window manager. GTK's dialogs have no names to go by, only places.
+const linux = {
+  screen: async (file) => void run('import', ['-window', 'root', file]),
+  async print(file, look) {
+    const at = await window('^Print$')
+    await look?.()
+    run('xdotool', ['mousemove', '--window', at, '80', '87', 'click', '1'])
+    await wait(500)
+    run('xdotool', ['mousemove', '--window', at, '582', '487', 'click', '1'])
+    await until('the printed file', 20, () => existsSync('output.pdf'))
+    await wait(500)
+    renameSync('output.pdf', file)
+  },
+  async save(file, look) {
+    const at = await window('Save')
+    await look?.()
+    run('xdotool', ['windowfocus', '--sync', at, 'key', 'ctrl+a', 'type', file])
+    await wait(800)
+    // Enter would only pick a suggestion.
+    const [width, height] = run('xdotool', ['getwindowgeometry', '--shell', at]).match(/(?<=WIDTH=|HEIGHT=)\d+/g).map(Number)
+    run('xdotool', ['mousemove', '--window', at, String(width - 52), String(height - 26), 'click', '1'])
+  }
+}
+const window = (name) => until(`the window ${name}`, 20, () => spawnSync('xdotool', ['search', '--onlyvisible', '--name', name], { encoding: 'utf8' }).stdout.trim().split('\n').at(-1))
+
+
+const script = (name) => fileURLToPath(new URL(name, import.meta.url))
+const mac = {
+  screen: async (file) => void run('screencapture', ['-x', file]),
+  async print(file, look) {
+    run('osascript', [script('mac-dialogs.applescript'), 'wait-print'])
+    await look?.()
+    run('osascript', [script('mac-dialogs.applescript'), 'print', file])
+  },
+  async save(file, look) {
+    run('osascript', [script('mac-dialogs.applescript'), 'wait-save'])
+    await look?.()
+    run('osascript', [script('mac-dialogs.applescript'), 'save', file])
+  }
+}
+
+const powershell = (...args) => run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script('windows-dialogs.ps1'), ...args])
+const windows = {
+  screen: async (file) => void powershell('screen', file),
+  async print(file, look) {
+    powershell('wait', 'print')
+    await look?.()
+    console.log(powershell('print', file))
+  },
+  async save(file, look) {
+    powershell('wait', 'save')
+    await look?.()
+    console.log(powershell('save', file))
+  }
+}
+
+export const dialogs = { linux, darwin: mac, win32: windows }[process.platform]

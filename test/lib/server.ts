@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { registerHooks } from 'node:module'
-import type { AppBridge, Live, Reply } from '../../src/shared/types.ts'
+import type { AppBridge, ArtifactNews, Live, Reply } from '../../src/shared/types.ts'
 
 /**
  * Runs the app's store against a stand-in for Open WebUI 0.14.3 that lives in memory. Where the real server does
@@ -37,6 +37,16 @@ export interface SavedFolder {
   write_access: boolean
 }
 
+export interface SavedArtifact {
+  id: string
+  title: string
+  data: { files: object[]; tools: string[] }
+  tools: { name: string; read_only: boolean }[]
+  state: Record<string, unknown>
+  write_access: boolean
+  user: { id: string; name: string }
+}
+
 class Refusal extends Error {
   readonly status: number
   constructor(status: number, detail: string) { super(detail); this.status = status }
@@ -45,6 +55,9 @@ class Refusal extends Error {
 export class FakeServer {
   chats = new Map<string, SavedChat>()
   folders = new Map<string, SavedFolder>()
+  artifacts = new Map<string, SavedArtifact>()
+  /** What the window sent to the view that shows an artifact, and a way to be that view. */
+  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], emit: (_news: ArtifactNews): void => {} }
   /** Whether folders are on, and allowed. */
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
@@ -70,6 +83,17 @@ export class FakeServer {
     const id = randomUUID()
     this.folders.set(id, { id, name, user_id: 'me', parent_id: null, is_expanded: false, write_access: true, ...extra })
     return id
+  }
+
+  addArtifact(title: string, extra: Partial<SavedArtifact> = {}): SavedArtifact {
+    const tools = extra.tools ?? []
+    const user = extra.user ?? { id: 'me', name: 'Me' }
+    const artifact = {
+      user_id: user.id, id: randomUUID(), title, state: {}, write_access: true, user, tools,
+      data: { files: [{ path: 'index.html', size: 1 }], tools: tools.map((tool) => tool.name) }, ...extra
+    }
+    this.artifacts.set(artifact.id, artifact)
+    return artifact
   }
 
   /** Ends the reply that is being written in a chat. */
@@ -112,6 +136,7 @@ export class FakeServer {
       case 'GET /api/v1/chats/search':
         return this.list((chat) => chat.title.toLowerCase().includes(query.get('text')!.toLowerCase()))
     }
+    if (path.startsWith('/api/v1/artifacts/')) return this.answerArtifacts(method, path.slice('/api/v1/artifacts/'.length), query, body)
     if (path.startsWith('/api/v1/folders/')) return this.answerFolders(method, path.slice('/api/v1/folders/'.length), query, body)
     const inFolder = /^\/api\/v1\/chats\/folder\/([^/]+)\/list$/.exec(path)?.[1]
     // Ten at a time, pinned ones included.
@@ -133,6 +158,28 @@ export class FakeServer {
 
   private mustWrite(folderId: string | null | undefined): void {
     if (folderId && !this.folders.get(folderId)?.write_access) throw new Refusal(404, "We could not find what you're looking for :/")
+  }
+
+  /** As in routers/artifacts.py. */
+  private answerArtifacts(method: string, path: string, query: URLSearchParams, body: any): unknown {
+    const [id = '', ...action] = path.split('/')
+    if (id === 'search') {
+      const items = [...this.artifacts.values()].filter((a) => a.title.toLowerCase().includes(query.get('query')!.toLowerCase()))
+      return { items: this.page(items, query, 60), total: items.length }
+    }
+    const artifact = this.artifacts.get(id)
+    if (!artifact) throw new Refusal(404, "We could not find what you're looking for :/")
+    switch (`${method} ${action.join('/')}`) {
+      case 'GET ': return artifact
+      case 'POST view': return { path: `/api/v1/artifacts/view/token-${id}/`, closed: !!artifact.tools.length, tools: artifact.tools, state: artifact.state }
+      case 'GET state': return artifact.state
+      case 'POST state/update':
+        if (!artifact.write_access) throw new Refusal(403, 'You do not have permission to access this resource.')
+        for (const [key, value] of Object.entries(body.changes)) if (value === null) delete artifact.state[key]; else artifact.state[key] = value
+        return true
+      case 'POST call': return { result: { called: body.name, with: body.arguments } }
+    }
+    throw new Refusal(404, `Not in the test server: ${method} artifacts/${path}`)
   }
 
   /** As in routers/folders.py. */
@@ -197,10 +244,11 @@ export type Store = typeof import('../../src/renderer/src/lib/store.ts')
 let copies = 0
 
 /** What the main process gives the window, for someone who is signed in to a server. */
-export function bridgeTo(server: FakeServer, { features = {}, user = {}, version = '0.14.3' } = {}): Partial<AppBridge> {
+export function bridgeTo(server: FakeServer, { features = {}, user = {}, version = '0.14.3', live = 'live' as string | null } = {}): Partial<AppBridge> {
+  const view = server.artifactView
   return {
     state: async () => structuredClone({
-      version: '1', platform: 'win32', serverUrl: 'http://server', problem: null, updates: { state: 'idle' as const }, liveId: 'live',
+      version: '1', platform: 'win32', serverUrl: 'http://server', problem: null, updates: { state: 'idle' as const }, liveId: live,
       server: { url: 'http://server', config: { name: 'Test', version, features } },
       user: { id: 'me', name: 'Me', email: '', role: 'user', ...user },
       settings: {
@@ -209,6 +257,17 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
       }
     }),
     request: server.request,
+    openArtifact: async (key, id) => {
+      const reply = await server.request('POST', `/api/v1/artifacts/${id}/view`, { origin: 'http://server' })
+      if (reply.ok) Object.assign(view, { key, shown: id })
+      return reply
+    },
+    placeArtifact: (place) => { view.placed = place },
+    pictureArtifact: async () => null,
+    tellArtifact: (_key, page, message) => { view.told.push({ page, ...structuredClone(message) }) },
+    closeArtifact: () => { view.shown = null },
+    onArtifact: (handler) => { view.emit = handler; return () => {} },
+    openExternal: (url) => { view.external.push(url) },
     onChat: () => () => {}, onUpdates: () => () => {}, onSignedOut: () => () => {},
     onLive: (handler) => { server.emit = handler; return () => {} }
   }

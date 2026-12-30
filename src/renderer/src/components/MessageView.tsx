@@ -1,12 +1,13 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
+import { AppWindow, Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, RefreshCw, Wrench } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { artifactsIn } from '../../../shared/artifacts'
 import { blocksOf, citations, isImage, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
 import { pendingQuestion } from '../../../shared/native'
 import { labelOf, pagesOf, sectionsOf, type Page } from '../../../shared/sources'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
 import { citedIn } from '../lib/markdown'
-import { answer, imageData, modelNameOf, send, showVersion, useStore, type Streaming } from '../lib/store'
+import { answer, imageData, modelNameOf, openArtifact, send, showVersion, useStore, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
 import { QuestionCard } from './QuestionCard'
 import { Sources } from './Sources'
@@ -85,6 +86,8 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
     const page = pages.find((p) => p.numbers.includes(number))
     if (page) setSource({ ...page, excerpts: sources.filter((s) => s.number === number).flatMap((s) => s.excerpts) })
   }
+  const artifacts = useMemo(() => artifactsIn(draft?.output ?? message.output), [draft?.output, message.output])
+  const links = useStore((s) => s.links[message.id])
   const failure = message.error ? errorMessage(message.error, 'Something went wrong with this reply.') : ''
   const question = live && !live.stopping ? live.question ?? pendingQuestion(live.draft.output) : null
   const latest = parts.at(-1)
@@ -98,6 +101,12 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
         ? <Markdown key={i} text={part.text} sources={highest} onCite={cite} />
         : <Steps key={i} steps={part.steps} live={!!draft} />)}
       {images.length > 0 && <div className="attachments">{images.map((file, i) => <FileView key={i} file={file} />)}</div>}
+      {artifacts.map(({ id, title }) => <button key={id} className="artifact-card" onClick={() => openArtifact(id, title)}>
+        <AppWindow size={20} /> <span><b>{title}</b><small>Open artifact</small></span>
+      </button>)}
+      {links?.map(({ url, label }) => <button key={url} className="artifact-card" title={url} onClick={() => window.app.openExternal(url)}>
+        <ExternalLink size={20} /> <span><b>Open {/\./.test(label) ? label : `this ${label}`}</b><small>In your browser</small></span>
+      </button>)}
       {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
       {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
       {!draft && !blocks.length && !failure && !images.length && <div className="unanswered">No reply.</div>}

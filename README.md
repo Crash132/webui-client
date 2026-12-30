@@ -107,6 +107,25 @@ ask before searching. A model whose Web Search setting is off never searches.
 - With an API key, replies arrive in larger steps, tools can't ask you to confirm something while
   they run, and temporary chats have no tools or web search.
 
+## Artifacts
+
+A model can save pages and small apps on the server, which Open WebUI calls artifacts. When a reply makes, changes
+or opens one, it opens in a panel next to the chat. Drag the line between them to change its width. In a narrow
+window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again, and
+**Artifacts** in the sidebar lists all of them.
+
+The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
+does the same.
+
+Anyone who can edit an artifact decides what it does, so it runs shut off from the app. It can't get to your sign-in, your
+chats or your files. Its links open in your browser, and only when you click them. An artifact can use tools only
+after you allow it. Tools that only read are then remembered for that artifact, as on the web page, and any other
+tool asks every time. An artifact that has tools can't reach other websites, and shows you the address of a link
+before it opens.
+
+Artifacts need Open WebUI 0.14.1 or newer. If a reply opens something else, such as a note or a canvas, the app
+shows a link that opens it in your browser. That link is gone once you restart the app.
+
 ## Sections
 
 The sidebar has your folders from the Open WebUI web page as sections, between the pinned chats and the rest.

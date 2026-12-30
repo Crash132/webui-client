@@ -14,24 +14,13 @@ export async function until(what, seconds, check) {
   throw new Error(`Gave up after ${seconds} seconds waiting for ${what}`)
 }
 
+const port = 9222
+
 export const newProfile = () => mkdtempSync(join(tmpdir(), 'yavlo-'))
 
-/**
- * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
- * unless it is given one from an earlier start, or null for the one that people use.
- */
-export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address', stdio = 'ignore' } = {}) {
-  const port = 9222
-  const env = { ...process.env, ...(profile && { WEBUI_CLIENT_PROFILE: profile }) }
-  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio, detached: true })
-  app.on('error', (error) => { console.error(error); process.exit(1) })
-
-  // The portable version unpacks itself first, which can take a while.
-  const page = await until('the window', 90, async () => {
-    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => [])
-    return pages.find((p) => p.type === 'page')
-  })
-  const socket = new WebSocket(page.webSocketDebuggerUrl)
+/** Talks to one of the app's pages. */
+async function connect(target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
   let nextId = 0
   const send = (method, params = {}) => new Promise((resolve) => {
@@ -46,10 +35,33 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
   })
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value
+  return { send, evaluate }
+}
+
+/**
+ * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
+ * unless it is given one from an earlier start, or null for the one that people use.
+ */
+export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address', stdio = 'ignore' } = {}) {
+  const env = { ...process.env, ...(profile && { WEBUI_CLIENT_PROFILE: profile }) }
+  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio, detached: true })
+  app.on('error', (error) => { console.error(error); process.exit(1) })
+
+  // The portable version unpacks itself first, which can take a while.
+  const page = await until('the window', 90, async () => {
+    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => [])
+    return pages.find((p) => p.type === 'page')
+  })
+  const { send, evaluate } = await connect(page)
 
   await until(`the screen with "${shows}"`, 30, async () => (await evaluate('document.body.innerText'))?.includes(shows))
   return {
     evaluate,
+    /** Another page of the app, once it is there: the first one whose address has `part` in it. */
+    async page(part) {
+      return connect(await until(`the page ${part}`, 20, async () =>
+        (await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json())).find((p) => p.url.includes(part))))
+    },
     async screenshot(file) {
       await wait(500)
       writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))

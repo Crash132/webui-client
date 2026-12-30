@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { artifactsIn, openedPage, whyNoArtifacts, type Artifact } from '../../../shared/artifacts'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as options from '../../../shared/controls'
@@ -9,6 +10,7 @@ import type { Folder } from '../../../shared/folders'
 import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
 import type { AppState, ChatEvent, Live, Settings } from '../../../shared/types'
+import { artifactPanel, type OpenArtifact } from './artifacts'
 
 export interface Model {
   id: string
@@ -79,6 +81,10 @@ export interface State {
   open: Record<string, OpenChat>
   webSearch: boolean
   toast: string | null
+  /** The artifact beside the chat. */
+  artifact: OpenArtifact | null
+  /** By message ID, pages that a reply wanted to open and only the web page can show. The server doesn't save these. */
+  links: Record<string, { url: string; label: string }[]>
 }
 
 const PAGE = 60
@@ -92,7 +98,7 @@ const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null
+  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -138,6 +144,7 @@ export async function start(): Promise<void> {
   window.app.onChat(receive)
   window.app.onLive(receiveLive)
   window.app.onSignedOut((notice) => leave(notice))
+  window.app.onArtifact((news) => void artifacts.news(news))
   window.app.onUpdates((updates) => { if (state.app) set({ app: { ...state.app, updates } }) })
   const app = await window.app.state()
   set({ app, phase: app.user ? 'ready' : 'sign-in', notice: app.problem })
@@ -160,10 +167,12 @@ function leave(notice: string | null): void {
   unsavedPicks = []
   savedPicks = {}
   openedHere.clear()
+  openedBy.clear()
+  artifacts.close()
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
-    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false
+    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, links: {}
   })
 }
 
@@ -572,6 +581,52 @@ async function creating<T>(key: string, request: (where: { folder_id?: string })
   }
 }
 
+// --------------------------------------------------------------- artifacts
+
+const artifacts = artifactPanel({
+  get: () => state.artifact, set: (artifact) => set({ artifact }), api, toast,
+  where: () => ({ config: state.app?.server?.config, user: state.app?.user })
+})
+
+export const openArtifact = artifacts.open
+export const refreshArtifact = artifacts.refresh
+export const closeArtifact = artifacts.close
+export const answerArtifact = artifacts.answer
+export const restyleArtifact = artifacts.restyle
+export const printArtifact = artifacts.print
+
+/** Where the web page shows it. */
+export const artifactAddress = (id: string): string => `${state.app!.server!.url}/artifacts/${id}`
+
+export async function searchArtifacts(query: string, page: number): Promise<{ items: Artifact[]; total: number }> {
+  const why = whyNoArtifacts(state.app?.server?.config, state.app?.user)
+  if (why) throw new Error(why)
+  return api('GET', `/api/v1/artifacts/search?query=${encodeURIComponent(query)}&page=${page}`)
+}
+
+/** Replies that have opened an artifact, so that one closed since then stays closed. */
+const openedBy = new Set<string>()
+
+/** The model wants something shown beside the chat. */
+function showPage({ chat_id: chatId, message_id: messageId = '', data }: LiveEvent): void {
+  const run = runs.get(messageId)
+  const key = run?.key ?? (chatId ? keyOf(chatId) : undefined)
+  const page = openedPage(data.data, state.app?.server?.url ?? '', run?.temporary ? undefined : chatId)
+  if (!key || !page) return
+  if ('artifact' in page) {
+    openedBy.add(messageId)
+    if (key === state.current) void openArtifact(page.artifact)
+  } else if (!state.links[messageId]?.some((link) => link.url === page.url)) {
+    set({ links: { ...state.links, [messageId]: [...(state.links[messageId] ?? []), page] } })
+  }
+}
+
+/** The same for a finished reply, where the server had no way to say so, as with an API key. */
+function showArtifact(key: string, reply: Message): void {
+  const made = artifactsIn(reply.output).findLast((artifact) => artifact.opens)
+  if (made && key === state.current && !openedBy.has(reply.id)) void openArtifact(made.id, made.title)
+}
+
 // ------------------------------------------------------------ opening chats
 
 export function startNewChat(temporary = false, folderId?: string): void {
@@ -582,6 +637,7 @@ export function startNewChat(temporary = false, folderId?: string): void {
   }
   // Finished chats are cheap to load again; ones still being answered or saved have to stay.
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || saving.has(c.key)))
+  if (chat.key !== state.current) closeArtifact() // It belongs to the other chat.
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
 }
 
@@ -598,6 +654,7 @@ export async function openChat(id: string): Promise<void> {
   const existing = keyOf(id)
   const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true }
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key)))
+  if (chat.key !== state.current) closeArtifact()
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   await reloadChat(chat.key)
 }
@@ -609,6 +666,7 @@ export function catchUp(): void {
   void refreshChats()
   void loadPicks()
   void reloadChat(state.current)
+  if (!state.app?.liveId) artifacts.catchUp()
 }
 
 /** Picks up changes made in the web page or on another device. */
@@ -1000,6 +1058,7 @@ function complete(messageId: string, saved: any): void {
   const history = tree.mergeHistories(next.history, chat.history)
   setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null })
   const reply = history.messages[messageId]!
+  showArtifact(run.key, reply)
   void checkOptions(reply.error)
   if (!reply.error && !chat.streaming?.stopping) announce(state.open[run.key]!.title, reply)
   void refreshChats()
@@ -1138,9 +1197,12 @@ function receiveLive({ id, events }: Live): void {
     if (state.app) set({ app: { ...state.app, liveId: id } })
     // Catch up on whatever was missed.
     for (const messageId of runs.keys()) void check(messageId)
+    if (id) artifacts.catchUp()
   }
   const drafts = new Map<string, Draft>()
   for (const event of events ?? []) {
+    if (artifacts.live(event)) continue
+    if (event.data.type === 'chat:tab:open') showPage(event)
     const { message_id: messageId = '' } = event
     const streaming = streamingOf(messageId)
     const run = runs.get(messageId)

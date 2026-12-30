@@ -105,6 +105,78 @@ test('many sources are one button that opens a list', async () => {
   assert.deepEqual(texts('.source-row b', short), ['2', '1', '3'], 'a few are shown directly')
 })
 
+test('an old reply has a card that opens its artifact beside the chat, or over it', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const list = server.addArtifact('Packing list')
+  server.addArtifact('Team calendar', { user: { id: 'x', name: 'Ann' } })
+  const output = [
+    { type: 'function_call', call_id: 'c', name: 'manage_artifact', arguments: '{"method":"create"}' },
+    { type: 'function_call_output', call_id: 'c', output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id: list.id, title: list.title }) }] },
+    { type: 'message', content: [{ type: 'output_text', text: 'Here it is.' }] }
+  ]
+  const chat = server.addChat('Trip')
+  const messages = [message('q', null, 'user'), message('a', 'q', 'assistant', { content: '', output })]
+  server.chats.get(chat)!.chat = { history: { currentId: 'a', messages: Object.fromEntries(messages.map((m) => [m.id, m])) } }
+  await store.openChat(chat)
+  await until('the card', () => document.querySelector('.artifact-card'))
+  assert.equal(document.querySelector('.artifact'), null)
+  click(document.querySelector('.artifact-card'))
+  await until('the page', () => document.querySelector('.artifact-page') && server.artifactView.placed)
+  assert.equal(document.querySelector('.artifact h2')!.textContent, 'Packing list')
+  assert.deepEqual([...document.querySelectorAll('.artifact .top button')].map((b) => b.getAttribute('aria-label')),
+    ['Refresh', 'Open in browser', 'Print or save as PDF', 'Close artifact'])
+  click(document.querySelector('.artifact [aria-label="Open in browser"]'))
+  assert.equal(server.artifactView.external.at(-1), `http://server/artifacts/${list.id}`)
+
+  // Nothing of ours can be drawn over it, so it makes way for a dialog.
+  const uncover = (await load<typeof import('../src/renderer/src/lib/covers.ts')>('src/renderer/src/lib/covers.ts')).cover()
+  await until('it to make way', () => server.artifactView.placed === null)
+  uncover()
+  await until('it to come back', () => server.artifactView.placed !== null)
+
+  const divider = document.querySelector('.divider')!
+  const width = Number(divider.getAttribute('aria-valuenow'))
+  divider.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await until('the panel to grow', () => Number(document.querySelector('.divider')!.getAttribute('aria-valuenow')) === width + 40)
+
+  Object.assign(globalThis, { innerWidth: 700 })
+  window.dispatchEvent(new window.Event('resize'))
+  await until('it to cover the chat', () => document.querySelector('.workspace.covered'))
+  assert.ok(document.querySelector('main')!.hasAttribute('inert'))
+  assert.equal(document.querySelector('.divider'), null)
+  click(document.querySelector('.artifact .back'))
+  await until('the chat', () => !document.querySelector('.artifact'))
+  assert.ok(!document.querySelector('main')!.hasAttribute('inert'))
+  Object.assign(globalThis, { innerWidth: 1200 })
+  window.dispatchEvent(new window.Event('resize'))
+})
+
+test('the sidebar has a list of artifacts, with search', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const button = (label: string) => [...document.querySelectorAll('.sidebar button')].find((b) => b.textContent!.trim() === label)
+  if (!document.querySelector('.sidebar')) click(document.querySelector('[aria-label="Show sidebar"]'))
+  await until('the button', () => button('Artifacts'))
+  click(button('Artifacts'))
+  const titles = () => texts('.sidebar .chat-title')
+  await until('the list', () => titles().some((title) => title.startsWith('Team calendar')))
+  assert.deepEqual(titles(), ['Packing list', 'Team calendar · Ann'])
+
+  const search = document.querySelector<HTMLInputElement>('.sidebar input')!
+  const type = (value: string): void => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+    search.dispatchEvent(new window.Event('input', { bubbles: true }))
+  }
+  type('cal')
+  await until('what was found', () => titles().length === 1)
+  click(document.querySelector('.sidebar .chat-title'))
+  await until('the artifact', () => document.querySelector('.artifact h2')?.textContent === 'Team calendar')
+  type('nothing like it')
+  await until('the answer', () => text().includes('Nothing matches "nothing like it"'))
+  store.closeArtifact()
+  click(button('Back to chats'))
+  await until('the chats', () => titles().includes('Trip'))
+})
+
 test('a part that breaks comes back once it gets something it can show', async () => {
   const { Boundary } = await load<{ Boundary: ComponentType<any> }>('src/renderer/src/components/Boundary.tsx')
   const Part = ({ value }: { value: any }) => createElement('p', null, value.toUpperCase())

@@ -1,7 +1,8 @@
-import { PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
+import { AppWindow, PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { loadMoreChats, refreshChats, searchChats, startNewChat, useStore, type ChatItem } from '../lib/store'
 import { hasShortcutKey, shortcut } from '../lib/platform'
+import { ArtifactList } from './ArtifactList'
 import { Item } from './ChatItem'
 import { DragArea, NoSection, Sections } from './Sections'
 import { UpdateBanner } from './Updates'
@@ -30,6 +31,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const serverName = useStore((s) => s.app?.server?.config.name)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ChatItem[] | null>(null)
+  const [artifacts, setArtifacts] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -46,7 +48,10 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
     const onKey = (e: KeyboardEvent): void => {
       if (hasShortcutKey(e) && e.key === 'k') { e.preventDefault(); focus() }
     }
-    const focus = (): void => searchBox.current?.focus()
+    const focus = (): void => {
+      setArtifacts(false)
+      setTimeout(() => searchBox.current?.focus()) // Once it is there.
+    }
     addEventListener('keydown', onKey)
     addEventListener('search:focus', focus)
     return () => { removeEventListener('keydown', onKey); removeEventListener('search:focus', focus) }
@@ -56,30 +61,33 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const groups = useMemo(() => groupByDate(chats.filter((c) => !pins.has(c.id))), [chats, pins])
 
   return (
-    <nav className="sidebar" aria-label="Chats">
+    <nav className="sidebar" aria-label={artifacts ? 'Artifacts' : 'Chats'}>
       <div className="sidebar-top drag">
         <button className="icon" aria-label="Hide sidebar" title={`Hide sidebar (${shortcut('B')})`} onClick={onHide}><PanelLeft size={18} /></button>
       </div>
       <button className="new-chat" onClick={() => startNewChat()} title={`New chat (${shortcut('N')})`}><SquarePen size={17} /> New chat</button>
-      <div className="search">
-        <Search size={15} />
-        <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"
-          onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }} />
-        {query && <button className="icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
-      </div>
-      <div className="chat-list" onScroll={(e) => {
-        const el = e.currentTarget
-        if (!results && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
-      }}>
-        {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : <DragArea>
-          {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
-          {folders && <Sections folders={folders} pins={pins} />}
-          <NoSection>{groups.map(([label, items]) => <Group key={label} label={label} items={items} folderId={null} />)}</NoSection>
-          {!pinned.length && !chats.length && !folders?.length && !chatsError && <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>}
-          {chatsError && <p className="hint">Couldn't load your chats. {chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
-          {moreChats && <button className="link more" onClick={() => loadMoreChats()}>Show older chats</button>}
-        </DragArea>}
-      </div>
+      {artifacts ? <ArtifactList onBack={() => setArtifacts(false)} /> : <>
+        <button className="new-chat" onClick={() => setArtifacts(true)}><AppWindow size={17} /> Artifacts</button>
+        <div className="search">
+          <Search size={15} />
+          <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"
+            onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }} />
+          {query && <button className="icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
+        </div>
+        <div className="chat-list" onScroll={(e) => {
+          const el = e.currentTarget
+          if (!results && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
+        }}>
+          {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : <DragArea>
+            {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
+            {folders && <Sections folders={folders} pins={pins} />}
+            <NoSection>{groups.map(([label, items]) => <Group key={label} label={label} items={items} folderId={null} />)}</NoSection>
+            {!pinned.length && !chats.length && !folders?.length && !chatsError && <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>}
+            {chatsError && <p className="hint">Couldn't load your chats. {chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
+            {moreChats && <button className="link more" onClick={() => loadMoreChats()}>Show older chats</button>}
+          </DragArea>}
+        </div>
+      </>}
       <UpdateBanner />
       <button className="account" onClick={onSettings} title={`Settings (${shortcut(',')})`}>
         <span className="avatar">{(user?.name || '?').slice(0, 1).toUpperCase()}</span>
