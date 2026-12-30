@@ -58,16 +58,16 @@ function Rewrite($icon) {
 }
 function Describe { $l = (New-Object -ComObject WScript.Shell).CreateShortcut($pin); Write-Output "STATE $args | $($l.TargetPath) | $($l.IconLocation) | $($l.Description)" }
 function Electron($steps) { & npx electron scripts/taskbar-write.cjs $pin "$dir\Yavlo.exe" $steps | Out-String | ForEach-Object { "STATE electron $_".Trim() } }
-function Break {
+function Spoil {
   RestartExplorer
   $lock = [IO.File]::Open("$dir\Yavlo.exe", 'Open', 'Read', 'None')
   Rewrite "$dir\Yavlo.exe,0"; [Native.Shell]::SHChangeNotify(0x8000000, 0x1000, $null, $null); Start-Sleep 3
   $lock.Close(); Start-Sleep 1
 }
 # The first time it is a blue placeholder, and only after that a white page.
-Break; Rewrite "$dir\Yavlo.exe,0"; Start-Sleep 4
+Spoil; Rewrite "$dir\Yavlo.exe,0"; Start-Sleep 4
 foreach ($n in 1, 2, 3) {
-  Break; Shot "$way-$n-1-blank"
+  Spoil; Shot "$way-$n-1-blank"
   switch ($way) {
     'touch' { (Get-Item "$dir\Yavlo.exe").LastWriteTime = Get-Date; Electron 'same' }
     'other-exe' { Rewrite "$dir\Uninstall Yavlo.exe,0" }
