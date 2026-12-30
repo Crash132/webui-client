@@ -79,8 +79,8 @@ if (how === 'by-hand') {
     run('ditto', join(folder, 'mac-arm64', `${NEW}.app`), newBundle)
     run('open', newBundle)
   } else {
-    run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/click-through.ps1',
-      join(folder, readdirSync(folder).find((name) => name.endsWith('.exe'))), `${NEW} Setup`)
+    console.log(run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/click-through.ps1',
+      join(folder, readdirSync(folder).find((name) => name.endsWith('.exe')))))
   }
 } else {
   await downloaded(app)
