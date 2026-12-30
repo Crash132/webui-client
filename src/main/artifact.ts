@@ -33,7 +33,8 @@ interface Shown {
 export class ArtifactView {
   news: (news: ArtifactNews) => void = () => {}
   openExternal: (url: string) => void = () => {}
-  onContents: (contents: WebContents) => void = () => {}
+  /** For the menu of a right-click; `open` is for the links in it. */
+  onContents: (contents: WebContents, open: (url: string) => void) => void = () => {}
 
   private shown: Shown | null = null
   /** Goes up whenever what is on its way is no longer wanted. */
@@ -71,7 +72,10 @@ export class ArtifactView {
     }
     this.shown = shown
     this.guard(shown)
-    this.onContents(view.webContents)
+    this.onContents(view.webContents, (url) => {
+      shown.touched = Date.now() // Choosing it from the menu is as good as a click.
+      this.link(shown, url)
+    })
     view.setVisible(false)
     view.setBackgroundColor(look.theme === 'dark' ? '#171717' : '#ffffff')
     window.contentView.addChildView(view)

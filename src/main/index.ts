@@ -116,7 +116,7 @@ function createWindow(hidden = false): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
-function addContextMenu(contents: WebContents): void {
+function addContextMenu(contents: WebContents, open = openExternal): void {
   contents.on('context-menu', (_event, params) => {
     const items: MenuItemConstructorOptions[] = []
     for (const word of params.dictionarySuggestions) {
@@ -132,7 +132,7 @@ function addContextMenu(contents: WebContents): void {
     else if (params.selectionText.trim()) items.push({ role: 'copy' })
     if (/^https?:/.test(params.linkURL)) {
       items.push(
-        { label: 'Open link', click: () => openExternal(params.linkURL) },
+        { label: 'Open link', click: () => open(params.linkURL) },
         { label: 'Copy link', click: () => clipboard.writeText(params.linkURL) }
       )
     }

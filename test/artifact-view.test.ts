@@ -33,12 +33,14 @@ async function setUp() {
   const news: any[] = []
   artifact.openExternal = (url) => external.push(url)
   artifact.news = (item) => news.push(item)
+  let menuOpen = (_url: string): void => {}
+  artifact.onContents = (_contents, open) => { menuOpen = open }
   const opened = await artifact.open('k', ID, LOOK)
   const view = fake.views.at(-1)!
   const contents = view.webContents
   const ses = view.options.webPreferences.session as Electron.FakeSession
   return {
-    artifact, window, view, contents, ses, external, news, opened,
+    artifact, window, view, contents, ses, external, news, opened, menuOpen,
     may: (url: string) => { let ok = false; ses.beforeRequest!({ url }, ({ cancel }) => { ok = !cancel }); return ok },
     /** Whether the page got to go there. */
     go(url: string, { main = false, inside = false } = {}) {
@@ -113,7 +115,9 @@ test('links open in the browser, one for each click, and the artifact stays', as
 
 test('with tools, a link is asked about first', async () => {
   page = withTools
-  const { go, touch, external, news } = await setUp()
+  const { go, touch, external, news, menuOpen } = await setUp()
+  menuOpen('https://example.com/?menu')
+  assert.deepEqual([external, news.splice(0)], [[], [{ key: 'k', type: 'link', url: 'https://example.com/?menu' }]])
   touch()
   assert.equal(go('https://example.com/?secret'), false)
   assert.equal(go('https://video.example/', { inside: true }), false)
