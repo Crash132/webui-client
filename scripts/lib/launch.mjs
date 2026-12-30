@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { connect as dial } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -15,6 +16,17 @@ export async function until(what, seconds, check) {
 }
 
 const port = 9222
+
+/** Whether anything still holds the port. */
+const portInUse = () => new Promise((resolve) => {
+  const socket = dial(port, '127.0.0.1', () => { socket.destroy(); resolve(true) })
+  socket.on('error', () => resolve(false))
+})
+
+/** What started lately, and what holds the port, for when an app that was closed isn't quite gone. */
+const leftovers = () => process.platform !== 'win32' ? '' : spawnSync('powershell', ['-NoProfile', '-Command', `
+  Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.State) held by $($_.OwningProcess)" }
+  Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-5) } | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId): $($_.Name) $($_.CommandLine)" }`], { encoding: 'utf8' }).stdout
 
 export const newProfile = () => mkdtempSync(join(tmpdir(), 'yavlo-'))
 
@@ -72,6 +84,10 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
       else app.kill()
       await until('the app to close', 20, () => app.exitCode !== null || app.signalCode !== null)
+      // Something of it that stays behind would be in the way of the next start, and of updates.
+      await until('all of the app to be gone', 20, async () => !(await portInUse())).catch((error) => {
+        throw new Error(`${error.message}. There are:\n${leftovers()}`)
+      })
     }
   }
 }
