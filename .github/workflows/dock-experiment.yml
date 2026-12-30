@@ -1,0 +1,17 @@
+name: Dock experiment
+on:
+  push:
+    branches: [claude/sharp-volta-08ssm4]
+    paths: [scripts/dock-experiment.mjs]
+permissions:
+  contents: read
+jobs:
+  dock:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/dock-experiment.mjs

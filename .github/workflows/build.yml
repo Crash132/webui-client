@@ -122,14 +122,6 @@ jobs:
           node scripts/smoke-test.mjs (Get-Item dist/Yavlo-Portable-*.exe).FullName shots/portable.png
           if ($LASTEXITCODE) { throw 'The portable app did not start' }
 
-      - name: 'One-off: find updates in a renamed repository'
-        if: success() || failure()
-        shell: pwsh
-        run: |
-          Start-Process (Get-Item dist-old/*.exe).FullName '/S', '/currentuser' -Wait
-          node scripts/redirect-check.mjs (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'WebUI Client.exe' | Select-Object -First 1).FullName
-          if ($LASTEXITCODE) { throw 'Failed' }
-
       - uses: actions/upload-artifact@v7
         with: { name: Yavlo-Setup, path: dist/Yavlo-Setup-*.exe, compression-level: 0, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
@@ -295,15 +287,6 @@ jobs:
             rm -rf "$APP"
             echo '::endgroup::'
           done
-
-      - name: 'One-off: find updates in a renamed repository'
-        if: success() || failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$OLD_NAME_VERSION" --pattern '*-Mac-*.zip' --dir "$RUNNER_TEMP/redirect"
-          ditto -x -k "$RUNNER_TEMP"/redirect/*.zip "$RUNNER_TEMP/redirect"
-          node scripts/redirect-check.mjs "$RUNNER_TEMP/redirect/WebUI Client.app/Contents/MacOS/WebUI Client"
 
       - if: failure()
         run: screencapture -x shots/failure.png
