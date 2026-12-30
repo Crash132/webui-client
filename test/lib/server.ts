@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { registerHooks } from 'node:module'
+import type { Site } from '../../src/shared/artifacts.ts'
 import type { AppBridge, ArtifactNews, Live, Reply } from '../../src/shared/types.ts'
 
 /**
@@ -57,7 +58,7 @@ export class FakeServer {
   folders = new Map<string, SavedFolder>()
   artifacts = new Map<string, SavedArtifact>()
   /** What the window sent to the view that shows an artifact, and a way to be that view. */
-  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], emit: (_news: ArtifactNews): void => {} }
+  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], sites: [] as Site[], chosen: [] as unknown[], emit: (_news: ArtifactNews): void => {} }
   /** Whether folders are on, and allowed. */
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
@@ -259,9 +260,11 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
     request: server.request,
     openArtifact: async (key, id) => {
       const reply = await server.request('POST', `/api/v1/artifacts/${id}/view`, { origin: 'http://server' })
-      if (reply.ok) Object.assign(view, { key, shown: id })
-      return reply
+      if (!reply.ok) return reply
+      Object.assign(view, { key, shown: id })
+      return { ok: true, data: { ...reply.data, sites: structuredClone(view.sites) } }
     },
+    chooseSites: async (_key, sites, choice) => { view.chosen.push([sites, choice]) },
     placeArtifact: (place) => { view.placed = place },
     pictureArtifact: async () => null,
     tellArtifact: (_key, page, message) => { view.told.push({ page, ...structuredClone(message) }) },

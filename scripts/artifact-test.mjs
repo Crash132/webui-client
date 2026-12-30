@@ -67,9 +67,30 @@ check('its page is shut in', JSON.stringify(shutIn) === JSON.stringify({
   node: 'undefinedundefinedundefined', bridge: 'undefined', origin: 'null', parent: 'no', top: 'no', storage: 'no', cookies: 'no', file: 'no',
   popup: 'no', camera: 'no', notifications: 'no'
 }), JSON.stringify(shutIn))
-await page.evaluate(`location.href = 'https://example.com/unasked'; 1`)
+/** A real click, which is what lets an artifact open a link. */
+const press = async (id) => {
+  const [x, y] = await page.evaluate(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+}
+for (const [id, address] of [['link', 'https://example.com/here?a=1'], ['blank', 'https://example.com/there']]) {
+  await press(id)
+  await until('the question about the link', 10, () => has('dialog', address))
+  await wait(800)
+  await dialogs.screen(join(shots, 'artifact-link.png'))
+  await click('dialog .button', 'Cancel')
+  await until('the question to go', 5, async () => !(await has('dialog')))
+}
+check('a link asks first, and the page stays', await page.evaluate('location.pathname') === `/api/v1/artifacts/view/secret-${list.id}/`)
+await page.evaluate('location.reload(); 1')
 await wait(500)
-check('it stays where it is', await page.evaluate('location.pathname') === `/api/v1/artifacts/view/secret-${list.id}/`)
+page = await open(list)
+check('it can load itself again', true)
+void page.evaluate(`location.href = 'https://example.com/unasked'; 1`)
+await until('the app to say so', 10, () => has('.artifact', 'tried to go to another page by itself'))
+check("it can't go elsewhere without a click", !(await has('dialog')))
+await click('.artifact button[aria-label="Refresh"]')
+await wait(1000)
+page = await open(list)
 check("none of the app's sign-in came along", !server.calls.some((call) => call.leaked))
 
 await page.evaluate(`openwebui.set('ticked', 3)`)
@@ -168,10 +189,10 @@ await wait(800)
 await click('dialog .primary', 'Allow')
 check('one that was allowed gets its answer', await answered() === '{"answered":"gmail.send_email"}')
 
-/** Whether the panel's buttons keep clear of the window's own, which are on the left on a Mac. */
-const buttonsClear = () => app.evaluate(`(() => {
+/** Whether buttons keep clear of the window's own, which are on the left on a Mac. */
+const buttonsClear = (buttons = '.artifact .top button') => app.evaluate(`(() => {
   const { left, right } = navigator.windowControlsOverlay.getTitlebarAreaRect()
-  return [...document.querySelectorAll('.artifact .top button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= left && r.right <= right && r.width > 0 })
+  return [...document.querySelectorAll(${JSON.stringify(buttons)})].every((b) => { const r = b.getBoundingClientRect(); return r.left >= left && r.right <= right && r.width > 0 })
 })()`)
 check("the panel's buttons are clear of the window's own", await buttonsClear())
 await app.evaluate('resizeTo(520, 760)')
@@ -182,6 +203,30 @@ await dialogs.screen(join(shots, 'artifact-narrow.png'))
 check('also when it covers the chat', await buttonsClear())
 await click('.artifact .back')
 await until('the panel to close', 5, async () => !(await has('.artifact')))
+await app.evaluate('resizeTo(1200, 800)')
+await until('the wide window', 10, () => app.evaluate(`!document.querySelector('.workspace.covered')`))
+
+// The button at the top of a chat.
+const button = '.chat [aria-label*="in this chat"], main [aria-label*="in this chat"]'
+if (!(await has('.sidebar'))) await click('[aria-label="Show sidebar"]')
+await click('.chat-title', 'Plan the team trip')
+await until('the button with a count', 10, () => has(button, '2'))
+check("the button at the top is clear of the window's own", await buttonsClear(button))
+await dialogs.screen(join(shots, 'artifact-button.png'))
+await click(button)
+await click('.artifact-list .artifact-card', calendar.title)
+await open(calendar)
+await click('.all-artifacts', 'All 2 artifacts in this chat')
+await until('the list again', 5, () => has('.artifact-list .artifact-card', list.title))
+await wait(500)
+await dialogs.screen(join(shots, 'artifact-list.png'))
+await click(button)
+await until('the list to close', 5, async () => !(await has('.artifact')))
+await click('.chat-title', 'Make me a packing list')
+await until('the button without a count', 10, async () => await app.evaluate(`document.querySelector('main [aria-label="Artifact in this chat"]')?.textContent`) === '')
+await click(button)
+await open(list)
+check('it opens the only artifact at once, and a list of several', await has('.artifact h2', list.title))
 await app.close()
 console.log(`::notice::Artifacts work in ${process.platform}: shut in, saved data, tools, and all three ways to print.`)
 process.exit()

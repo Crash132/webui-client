@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { ARTIFACTS, chatWith, page } from './artifacts.mjs'
+import { ARTIFACTS, chats, page } from './artifacts.mjs'
 
 const KEY = 'sk-test-key'
 const VIEW = '/api/v1/artifacts/view/'
@@ -13,9 +13,9 @@ const ANSWERS = {
  * Just enough of an Open WebUI server to sign in to, for as long as this script runs. With `artifacts` it is one of
  * version 0.14.3 that has a few of them, and `calls` lists what was asked of it.
  */
-export async function startServer({ artifacts = false } = {}) {
+export async function startServer({ artifacts = false, trap = 'http://127.0.0.1:9' } = {}) {
   const calls = []
-  const answers = artifacts ? { ...ANSWERS, '/api/config': { name: 'Test server', version: '0.14.3', features: { auth: true, enable_artifacts: true } }, ...chatWith(ARTIFACTS[0]) } : ANSWERS
+  const answers = artifacts ? { ...ANSWERS, '/api/config': { name: 'Test server', version: '0.14.3', features: { auth: true, enable_artifacts: true } }, ...chats() } : ANSWERS
   const saved = new Map(ARTIFACTS.map(({ id }) => [id, {}]))
 
   const answer = (method, { pathname, searchParams }, body) => {
@@ -45,7 +45,7 @@ export async function startServer({ artifacts = false } = {}) {
     const shown = artifacts && ARTIFACTS.find(({ id }) => url.pathname.startsWith(`${VIEW}secret-${id}/`))
     if (shown) {
       if (request.headers.authorization || request.headers.cookie) calls.push({ leaked: request.url })
-      const { html, policy } = page(shown, `http://127.0.0.1:${server.address().port}${VIEW}`)
+      const { html, policy } = page(shown, `http://127.0.0.1:${server.address().port}${VIEW}`, trap)
       return send(200, html, { 'content-type': 'text/html', 'content-security-policy': policy, 'cache-control': 'no-store' })
     }
     if (url.pathname !== '/api/config' && request.headers.authorization !== `Bearer ${KEY}`) return send(401, { detail: 'Not signed in' })

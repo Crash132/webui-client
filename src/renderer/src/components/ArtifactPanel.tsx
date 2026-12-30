@@ -1,15 +1,35 @@
-import { AppWindow, ArrowLeft, ExternalLink, FileDown, LoaderCircle, Printer, RefreshCw, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, ExternalLink, FileDown, LoaderCircle, Printer, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useCovered } from '../lib/covers'
-import { answerArtifact, artifactAddress, closeArtifact, printArtifact, refreshArtifact, restyleArtifact, useStore } from '../lib/store'
-import type { ArtifactQuestion } from '../lib/artifacts'
+import { answerArtifact, artifactAddress, closeArtifact, listArtifacts, printArtifact, refreshArtifact, restyleArtifact, useStore } from '../lib/store'
+import type { ArtifactQuestion, OpenArtifact } from '../lib/artifacts'
+import { AccessDialog, SiteBar, useSettled } from './ArtifactAccess'
+import { ChatArtifacts, useChatArtifacts } from './ChatArtifacts'
 import { Dialog, Popup } from './ui'
 
-/** An artifact beside the chat or, where there is no room for both, `over` it. */
+/** An artifact, or the list of this chat's, beside the chat or, where there is no room for both, `over` it. */
 export function ArtifactPanel({ over }: { over: boolean }) {
-  const artifact = useStore((s) => s.artifact)!
+  const artifact = useStore((s) => s.artifact)
+  if (artifact) return <Artifact artifact={artifact} over={over} />
+  return (
+    <aside className="artifact" aria-label="Artifacts in this chat">
+      <header className="top drag">
+        {over && <BackToChat />}
+        <h2>Artifacts in this chat</h2>
+        <button className="icon" aria-label="Close artifacts" title="Close" onClick={closeArtifact}><X size={18} /></button>
+      </header>
+      <ChatArtifacts />
+    </aside>
+  )
+}
+
+const BackToChat = () => <button className="button back" onClick={closeArtifact}><ArrowLeft size={16} /> Back to chat</button>
+
+function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean }) {
+  const [access, setAccess] = useState(false)
+  const made = useChatArtifacts()
   const textSize = useStore((s) => s.app?.settings.textSize)
-  const { id, title, loading, problem, question } = artifact
+  const { id, title, loading, problem, question, sites, tools } = artifact
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -21,21 +41,25 @@ export function ArtifactPanel({ over }: { over: boolean }) {
   return (
     <aside className="artifact" aria-label={`Artifact: ${title}`}>
       <header className="top drag">
-        {over && <button className="button back" onClick={closeArtifact}><ArrowLeft size={16} /> Back to chat</button>}
+        {over && <BackToChat />}
         <h2 title={title}>{title}</h2>
         <button className="icon" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => refreshArtifact()}><RefreshCw size={17} /></button>
-        <button className="icon" aria-label="Open in browser" title="Open in browser" onClick={() => window.app.openExternal(artifactAddress(id))}><ExternalLink size={17} /></button>
+        <button className="icon" aria-label="Open in browser" title="Open in browser, where its connections aren't blocked" onClick={() => window.app.openExternal(artifactAddress(id))}><ExternalLink size={17} /></button>
         {!loading && !problem && <Popup label="Print or save as PDF" className="print" panelClass="menu" button={<span className="icon" title="Print or save as PDF"><Printer size={17} /></span>}>
           {(close) => <>
             <button onClick={() => { close(); void printArtifact('print') }}><Printer size={15} /> Print…</button>
             <button onClick={() => { close(); void printArtifact('pdf') }}><FileDown size={15} /> Save as PDF…</button>
           </>}
         </Popup>}
+        {!problem && <button className="icon" aria-label="Permissions" title="Permissions" onClick={() => setAccess(true)}><ShieldCheck size={17} /></button>}
         <button className="icon" aria-label="Close artifact" title="Close" onClick={closeArtifact}><X size={18} /></button>
       </header>
+      {made.length > 1 && made.some((one) => one.id === id) && <button className="all-artifacts" onClick={listArtifacts}><ArrowLeft size={14} /> All {made.length} artifacts in this chat</button>}
+      {!problem && !loading && <SiteBar sites={sites} />}
       {problem ? <div className="center" role="alert"><AppWindow size={22} />{problem}</div>
         : loading ? <div className="center"><LoaderCircle className="spin" aria-label="Loading the artifact" /></div>
           : <Page key={id} title={title} />}
+      {access && <AccessDialog title={title} sites={sites} tools={tools} onClose={() => setAccess(false)} />}
       {question && <Question key={question.id} title={title} question={question} />}
     </aside>
   )
@@ -79,12 +103,7 @@ function Page({ title }: { title: string }) {
 
 /** Drawn by the app, over the artifact, so the artifact can neither fake nor answer it. */
 function Question({ title, question }: { title: string; question: ArtifactQuestion }) {
-  const [ready, setReady] = useState(false)
-  // The artifact picks the moment, which could be right when someone is about to click or press Enter.
-  useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 700)
-    return () => clearTimeout(timer)
-  }, [])
+  const [ready] = useSettled(question.id)
   const [heading, yes, no] = question.kind === 'tools' ? ['Let this artifact use your tools?', 'Allow', "Don't allow"]
     : question.kind === 'call' ? [`Allow ${question.name}?`, 'Allow', "Don't allow"] : ['Open this link?', 'Open', 'Cancel']
   return (
@@ -96,7 +115,7 @@ function Question({ title, question }: { title: string; question: ArtifactQuesti
       </>}
       {question.kind === 'call' && <><p>"{title}" wants to use this tool with:</p><pre>{question.input}</pre></>}
       {question.kind === 'link' && <>
-        <p>"{title}" can use tools, and what they told it could be part of this address. Check it before you open it.</p><pre>{question.url}</pre>
+        <p>What is in "{title}" could be part of this address. Check it before you open it.</p><pre>{question.url}</pre>
       </>}
       <div className="actions">
         <button className="button" autoFocus onClick={() => answerArtifact(false)}>{no}</button>

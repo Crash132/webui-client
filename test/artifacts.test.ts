@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { artifactsIn, openedPage, settingsWithTools, whyNoArtifacts } from '../src/shared/artifacts.ts'
+import { artifactsAfter, artifactsIn, openedPage, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type MadeArtifact, type Site } from '../src/shared/artifacts.ts'
 import { FakeServer, signIn, until, type SavedArtifact } from './lib/server.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -36,6 +36,14 @@ test('finds the artifacts of a reply in its saved tool results', () => {
   assert.deepEqual(artifactsIn('nonsense'), [])
 })
 
+test('finds the artifacts of a whole chat, the latest last', () => {
+  const same = (args: object, result: object): object[] => used(args, result).map((item) => ({ ...item, call_id: 'same' }))
+  assert.deepEqual(artifactsAfter([
+    same({ method: 'create' }, ok(A, 'List')), undefined, same({ method: 'create' }, ok(B, 'Map')), same({ method: 'update', id: A }, ok(A, 'Better list'))
+  ]).map((one) => one.title), ['Map', 'Better list'])
+  assert.deepEqual(artifactsAfter([used({ method: 'delete', id: B }, { status: 'success', id: B })], artifactsAfter([used({ method: 'create' }, ok(B, 'Map'))])), [])
+})
+
 test('tells artifacts from pages that only the browser can show', () => {
   const page = (href: unknown) => openedPage({ href }, 'https://ai.example/webui', 'chat')
   assert.deepEqual(page(`/artifacts/${A}`), { artifact: A })
@@ -66,6 +74,8 @@ test('says why there are no artifacts', () => {
 test('remembers allowed tools without losing those of other artifacts', () => {
   const settings = { ui: { artifactTools: { [B]: ['x'] }, theme: 'dark' } }
   assert.deepEqual(settingsWithTools(settings, A, [{ name: 'y', read_only: true }]), { ui: { artifactTools: { [B]: ['x'], [A]: ['y'] } } })
+  assert.deepEqual(settingsWithoutTools({ ui: { artifactTools: { [B]: ['x'], [A]: ['y'] } } }, A), { ui: { artifactTools: { [B]: ['x'] } } })
+  assert.deepEqual(settingsWithoutTools(null, A), { ui: { artifactTools: {} } })
 })
 
 // ------------------------------------------------------- with a server
@@ -223,9 +233,72 @@ test('a no stands for all tools, and closing the panel is a no', async () => {
   assert.equal(server.log.filter((line) => line.endsWith('/call')).length, 0)
 })
 
-test('a link in one with tools shows its address first', async () => {
+test('allowed tools can be taken back, and are asked about again', async () => {
+  const { server, store, shown, open, say, result } = await setUp()
+  const calendar = server.addArtifact('Calendar', { tools: TOOLS })
+  server.settings = { ui: { artifactTools: { [B]: ['x'] } } }
+  await open(calendar)
+  assert.deepEqual(shown()!.tools, TOOLS)
+  assert.deepEqual(await store.toolsAllowed(), [])
+  const ask = async (id: number): Promise<void> => { say({ type: 'call', id, name: 'read' }); await until('the question', () => shown()?.question?.kind === 'tools') }
+  await ask(1)
+  store.answerArtifact(true)
+  await result(1)
+  assert.deepEqual(await store.toolsAllowed(), ['read', 'write'])
+  await store.forgetTools()
+  assert.deepEqual(await store.toolsAllowed(), [])
+  assert.deepEqual(server.settings.ui.artifactTools, { [B]: ['x'] })
+  await ask(2)
+  store.answerArtifact(false)
+  assert.match((await result(2)).error, /not allowed/)
+})
+
+test('sites it wants are listed, and allowing one or taking that back starts it over', async () => {
   const { server, store, view, shown, open } = await setUp()
-  await open(server.addArtifact('Calendar', { tools: TOOLS }))
+  await open(server.addArtifact('Map'))
+  assert.deepEqual(shown()!.sites, [])
+  const asks: Site[] = [{ name: 'a.example', choice: null }, { name: 'b.example', choice: null }]
+  view.emit({ key: 'an earlier one', type: 'sites', sites: [{ name: 'old.example', choice: null }] })
+  view.emit({ key: view.key, type: 'sites', sites: asks })
+  await until('the sites', () => shown()!.sites.length)
+  assert.deepEqual(shown()!.sites, asks)
+  const { key } = view
+  await store.chooseSites(['b.example'], 'blocked')
+  assert.deepEqual(shown()!.sites, [asks[0], { name: 'b.example', choice: 'blocked' }])
+  assert.equal(view.key, key, 'it is blocked already')
+  view.sites = [{ name: 'a.example', choice: 'allowed' }]
+  await store.chooseSites(['a.example'], 'allowed')
+  assert.notEqual(view.key, key)
+  assert.deepEqual(shown()!.sites, view.sites)
+  view.sites = []
+  await store.chooseSites(['a.example'], null)
+  assert.deepEqual([view.chosen, shown()!.sites], [[[['b.example'], 'blocked'], [['a.example'], 'allowed'], [['a.example'], null]], []])
+})
+
+test('the button at the top opens the only artifact, or a list of several, and closes either', async () => {
+  const { server, store, view, shown } = await setUp()
+  const [one, two] = ['List', 'Map'].map((title) => { const { id } = server.addArtifact(title); return { id, title, opens: true } }) as [MadeArtifact, MadeArtifact]
+  store.toggleArtifacts([one])
+  await until('the artifact', () => shown()?.id === one.id && !shown()!.loading)
+  const listed = () => [store.getState().artifactList, !!shown()]
+  store.toggleArtifacts([one])
+  assert.deepEqual(listed(), [false, false])
+  store.toggleArtifacts([two, one])
+  assert.deepEqual(listed(), [true, false])
+  await store.openArtifact(two.id)
+  assert.deepEqual(listed(), [false, true])
+  store.listArtifacts()
+  assert.deepEqual([...listed(), view.shown], [true, false, null])
+  store.toggleArtifacts([two, one])
+  assert.deepEqual(listed(), [false, false])
+  store.listArtifacts()
+  store.startNewChat()
+  assert.deepEqual(listed(), [false, false], 'the list goes with its chat')
+})
+
+test('a link shows its address first', async () => {
+  const { server, store, view, shown, open } = await setUp()
+  await open(server.addArtifact('Calendar'))
   for (const yes of [false, true]) {
     view.emit({ key: view.key, type: 'link', url: `https://example.com/${yes}` })
     await until('the question', () => shown()?.question?.kind === 'link')

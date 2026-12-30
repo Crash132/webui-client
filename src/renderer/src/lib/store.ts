@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { artifactsIn, openedPage, whyNoArtifacts, type Artifact } from '../../../shared/artifacts'
+import { artifactsIn, openedPage, whyNoArtifacts, type Artifact, type MadeArtifact } from '../../../shared/artifacts'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as options from '../../../shared/controls'
@@ -83,6 +83,8 @@ export interface State {
   toast: string | null
   /** The artifact beside the chat. */
   artifact: OpenArtifact | null
+  /** The list of this chat's artifacts is there instead. */
+  artifactList: boolean
   /** By message ID, pages that a reply wanted to open and only the web page can show. The server doesn't save these. */
   links: Record<string, { url: string; label: string }[]>
 }
@@ -98,7 +100,7 @@ const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, links: {}
+  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, toast: null, artifact: null, artifactList: false, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -168,7 +170,7 @@ function leave(notice: string | null): void {
   savedPicks = {}
   openedHere.clear()
   openedBy.clear()
-  artifacts.close()
+  closeArtifact()
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
@@ -584,13 +586,34 @@ async function creating<T>(key: string, request: (where: { folder_id?: string })
 // --------------------------------------------------------------- artifacts
 
 const artifacts = artifactPanel({
-  get: () => state.artifact, set: (artifact) => set({ artifact }), api, toast,
+  get: () => state.artifact, set: (artifact) => set({ artifact, artifactList: false }), api, toast,
   where: () => ({ config: state.app?.server?.config, user: state.app?.user })
 })
 
 export const openArtifact = artifacts.open
 export const refreshArtifact = artifacts.refresh
-export const closeArtifact = artifacts.close
+export const chooseSites = artifacts.chooseSites
+export const toolsAllowed = artifacts.toolsAllowed
+export const forgetTools = artifacts.forgetTools
+
+/** Closes the panel beside the chat, whatever is in it. */
+export function closeArtifact(): void {
+  artifacts.close()
+  if (state.artifactList) set({ artifactList: false })
+}
+
+/** Shows the list of this chat's artifacts beside it. */
+export function listArtifacts(): void {
+  artifacts.close()
+  set({ artifactList: true })
+}
+
+/** From the button at the top of the chat: closes the panel, or opens the artifact, or the list if there are several. */
+export function toggleArtifacts(made: MadeArtifact[]): void {
+  if (state.artifact || state.artifactList) closeArtifact()
+  else if (made.length === 1) void openArtifact(made[0]!.id, made[0]!.title)
+  else listArtifacts()
+}
 export const answerArtifact = artifacts.answer
 export const restyleArtifact = artifacts.restyle
 export const printArtifact = artifacts.print

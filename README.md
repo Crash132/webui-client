@@ -118,10 +118,19 @@ The panel can print an artifact, or save it as a PDF, without the app around it.
 does the same. A dark artifact turns light while it prints.
 
 Anyone who can edit an artifact decides what it does, so it runs shut off from the app. It can't get to your sign-in, your
-chats or your files. Its links open in your browser, and only when you click them. An artifact can use tools only
-after you allow it. Tools that only read are then remembered for that artifact, as on the web page, and any other
-tool asks every time. An artifact that has tools can't reach other websites, and shows you the address of a link
-before it opens.
+chats or your files. When you click a link in it, the app shows you the address before your browser opens it.
+
+An artifact can load only its own files. If it tries to connect to another site, a bar lists every site it wants, and
+you can allow them or keep them blocked. A site you allow can receive whatever is in the page. Your choice counts for
+that artifact, those sites and that version, so a changed artifact has to ask again. Some connections can't be
+allowed: to your own computer or network, also through a public name that leads there, to your Open WebUI server, and
+any without encryption. The same goes for all sites if the artifact has tools, or if your computer uses a proxy, where
+the app can't check where a name leads. **Open in browser** shows the artifact on the web page, where none of this is
+blocked.
+
+An artifact can use tools only after you allow it. Tools that only read are then remembered for that artifact, as on
+the web page, and any other tool asks every time. **Permissions** in the panel lists the sites and tools you decided
+about, and takes them back.
 
 Artifacts need Open WebUI 0.14.1 or newer. If a reply opens something else, such as a note or a canvas, the app
 shows a link that opens it in your browser. That link is gone once you restart the app.

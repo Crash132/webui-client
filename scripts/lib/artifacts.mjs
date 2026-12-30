@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { hostile } from './hostile.mjs'
 
-/** Artifacts for the test server: one that anyone could have made, and one with tools. */
+/** Artifacts for the test server: one that anyone could have made, one with tools, and one that tries to get out. */
 
 const tools = [{ name: 'calendar.search_events', read_only: true }, { name: 'gmail.send_email', read_only: false }]
 const artifact = (id, title, tools = []) => ({
@@ -9,21 +10,31 @@ const artifact = (id, title, tools = []) => ({
 })
 export const ARTIFACTS = [
   artifact('11111111-1111-4111-8111-111111111111', 'Packing list'),
-  artifact('22222222-2222-4222-8222-222222222222', 'Team calendar', tools)
+  artifact('22222222-2222-4222-8222-222222222222', 'Team calendar', tools),
+  artifact('33333333-3333-4333-8333-333333333333', 'Hostile page')
 ]
+/** Every name that the hostile one tries is under this one. */
+export const OUTSIDE = 'example.com'
 export const ROWS = 120
 
-/** A saved chat whose reply made an artifact. */
-export function chatWith({ id, title }) {
-  const chat = { id: 'chat-1', title: 'Make me a packing list', updated_at: 1_798_000_000 }
+/** Saved chats whose replies made artifacts. */
+export function chats() {
+  const all = [chatWith('chat-1', 'Make me a packing list', ARTIFACTS.slice(0, 1)), chatWith('chat-2', 'Plan the team trip', ARTIFACTS.slice(0, 2))]
+  return { '/api/v1/chats/': all.map(({ chat, ...rest }) => rest), ...Object.fromEntries(all.map((chat) => [`/api/v1/chats/${chat.id}`, chat])) }
+}
+
+function chatWith(id, asked, artifacts) {
+  const chat = { id, title: asked, updated_at: 1_798_000_000 }
   const message = (id, parentId, role, more) => ({ id, parentId, childrenIds: [], role, model: 'test', done: true, timestamp: 1_798_000_000, ...more })
   const output = [
-    { type: 'function_call', call_id: 'c1', name: 'manage_artifact', status: 'completed', arguments: JSON.stringify({ method: 'create', title }) },
-    { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title, files: [], tools: [] }) }] },
+    ...artifacts.flatMap(({ id, title }) => [
+      { type: 'function_call', call_id: id, name: 'manage_artifact', status: 'completed', arguments: JSON.stringify({ method: 'create', title }) },
+      { type: 'function_call_output', call_id: id, output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title, files: [], tools: [] }) }] }
+    ]),
     { type: 'message', content: [{ type: 'output_text', text: 'Here is your list. Tick things off as you pack them.' }] }
   ]
   const messages = { q: { ...message('q', null, 'user', { content: chat.title }), childrenIds: ['a'] }, a: message('a', 'q', 'assistant', { content: '', output }) }
-  return { '/api/v1/chats/': [chat], '/api/v1/chats/chat-1': { ...chat, chat: { history: { currentId: 'a', messages } } } }
+  return { ...chat, chat: { history: { currentId: 'a', messages } } }
 }
 
 /**
@@ -60,7 +71,7 @@ const SCRIPT = process.env.ARTIFACT_PAGE_SCRIPT ? readFileSync(process.env.ARTIF
   app.postMessage({ type: 'artifact:connect', path: location.pathname }, '*')
 }`
 
-const HTML = ({ title, tools }) => `<!doctype html><html><head><script>${SCRIPT}</script><style>
+const HTML = ({ title, tools }, more) => `<!doctype html><html><head><script>${SCRIPT}</script><style>
   body { margin: 24px; font: 15px system-ui; background: #fff; color: #1a2120 }
   [data-theme=dark] body { background: #171717; color: #e5e5e5 }
   .bar { display: flex; gap: 12px; align-items: center }
@@ -70,13 +81,16 @@ const HTML = ({ title, tools }) => `<!doctype html><html><head><script>${SCRIPT}
 <div class="bar"><button id="print" onclick="print()">Print</button> <button id="save" onclick="openwebui.set('ticked', 1)">Tick</button>
 <a id="link" href="https://example.com/here?a=1">A link</a> <a id="blank" target="_blank" href="https://example.com/there">Another one</a></div>
 ${Array.from({ length: tools.length ? 3 : ROWS }, (_, i) => `<p>Item ${i + 1} on the list</p>`).join('\n')}
-</body></html>`
+${more}</body></html>`
 
-/** Policies as in utils/artifacts.py: a page with tools reaches only its own files. */
-export function page(artifact, base) {
+/**
+ * Policies as in utils/artifacts.py: a page with tools reaches only its own files. `trap` is an address on this
+ * computer that nothing may ever arrive at.
+ */
+export function page(artifact, base, trap) {
   const sandbox = 'sandbox allow-scripts allow-forms allow-modals'
   return {
-    html: HTML(artifact),
+    html: HTML(artifact, artifact === ARTIFACTS[2] ? `<script>${hostile(OUTSIDE, trap)}</script>` : ''),
     policy: artifact.tools.length
       ? `${sandbox}; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; connect-src data: blob: ${base}; base-uri 'none'; form-action 'none'`
       : `${sandbox} allow-downloads allow-popups`

@@ -20,6 +20,16 @@ export interface Artifact {
   data?: unknown
 }
 
+/**
+ * Why an artifact can never connect to a site: it is on the person's own network, the connection wouldn't be
+ * encrypted, it is their Open WebUI server, the artifact has tools, a proxy keeps us from finding out where the name
+ * leads, or the name makes no sense.
+ */
+export type Never = 'network' | 'plain' | 'server' | 'tools' | 'proxy' | 'odd'
+
+/** A site that an artifact wanted to connect to, and what the person said about it, if anything. */
+export interface Site { name: string; choice: 'allowed' | 'blocked' | null; never?: Never }
+
 /** One that a reply made, changed or opened. */
 export interface MadeArtifact {
   id: string
@@ -36,10 +46,18 @@ const parse = (json: unknown): Record<string, unknown> => {
 }
 
 /** The artifacts in a reply, from the saved results of its tools. Ones it deleted again are left out. */
-export function artifactsIn(output: unknown): MadeArtifact[] {
+export const artifactsIn = (output: unknown): MadeArtifact[] => artifactsAfter([output])
+
+/** The artifacts in several replies, the latest last. `before` are those of earlier ones. */
+export function artifactsAfter(outputs: unknown[], before: MadeArtifact[] = []): MadeArtifact[] {
+  const made = new Map(before.map((artifact) => [artifact.id, artifact]))
+  for (const output of outputs) collect(output, made)
+  return [...made.values()]
+}
+
+function collect(output: unknown, made: Map<string, MadeArtifact>): void {
   const items = (Array.isArray(output) ? output : []).filter((item): item is Item => !!item && typeof item === 'object')
   const results = new Map(items.filter((item) => item.type === 'function_call_output').map((item) => [item.call_id, item]))
-  const made = new Map<string, MadeArtifact>()
   for (const item of items) {
     if (item.type !== 'function_call' || item.name !== 'manage_artifact') continue
     const { method, open } = parse(item.arguments)
@@ -49,13 +67,13 @@ export function artifactsIn(output: unknown): MadeArtifact[] {
     // Reading one is nothing to show, unless it was meant to be.
     else if (method !== 'view' || open === true) {
       const before = made.get(id)
+      made.delete(id) // So that it goes to the end.
       made.set(id, {
         id, title: typeof title === 'string' && title.trim() ? title : before?.title ?? 'Artifact',
         opens: open !== false || !!before?.opens
       })
     }
   }
-  return [...made.values()]
 }
 
 /** What the server asks to have opened beside the chat: an artifact, or something that only the web page can show. */
@@ -112,3 +130,9 @@ export const allowedTools = (settings: any, id: string): string[] => {
 /** The change that remembers them. The server replaces each part of `ui` as a whole, so the others go along. */
 export const settingsWithTools = (settings: any, id: string, tools: ArtifactTool[]): object =>
   ({ ui: { artifactTools: { ...settings?.ui?.artifactTools, [id]: tools.map((tool) => tool.name) } } })
+
+/** The change that forgets them, so that the artifact has to ask again. */
+export function settingsWithoutTools(settings: any, id: string): object {
+  const { [id]: _, ...others } = settings?.ui?.artifactTools ?? {}
+  return { ui: { artifactTools: others } }
+}

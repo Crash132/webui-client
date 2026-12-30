@@ -18,11 +18,16 @@ export type Auth =
 
 interface Bounds { x?: number; y?: number; width: number; height: number; maximized?: boolean }
 
+/** The sites that someone lets one version of an artifact connect to, and those they don't. */
+export interface SiteChoices { version: string; allowed: string[]; blocked: string[] }
+
 interface File {
   serverUrl: string
   auth: string // encrypted
   settings: Partial<Settings>
   trustedCertificates: Record<string, string>
+  /** By server, account and artifact. */
+  artifactSites?: Record<string, SiteChoices>
   bounds?: Bounds
   /** The Mac build that encrypted `auth`. */
   signedAs?: string
@@ -99,6 +104,17 @@ export class Store {
   trustedCertificate(host: string): string | undefined { return this.data.trustedCertificates[host] }
   trustCertificate(host: string, fingerprint: string): void {
     this.data.trustedCertificates[host] = fingerprint
+    this.save()
+  }
+
+  /** What was chosen for this version. For any other there is nothing, so the artifact asks again once it changes. */
+  siteChoices(artifact: string, version: string): SiteChoices {
+    const saved = this.data.artifactSites?.[artifact]
+    return saved?.version === version ? saved : { version, allowed: [], blocked: [] }
+  }
+  saveSiteChoices(artifact: string, choices: SiteChoices): void {
+    const { [artifact]: _, ...others } = this.data.artifactSites ?? {}
+    this.data.artifactSites = choices.allowed.length || choices.blocked.length ? { ...others, [artifact]: choices } : others
     this.save()
   }
 

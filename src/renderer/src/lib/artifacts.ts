@@ -1,5 +1,5 @@
 import {
-  allowedTools, artifactProblem, settingsWithTools, whyNoArtifacts, type Artifact, type ArtifactTool
+  allowedTools, artifactProblem, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type Artifact, type ArtifactTool, type Site
 } from '../../../shared/artifacts'
 import type { LiveEvent } from '../../../shared/native'
 import type { ArtifactNews, Look, ServerConfig, User } from '../../../shared/types'
@@ -12,6 +12,9 @@ export interface OpenArtifact {
   /** Why it can't be shown. */
   problem: string | null
   question: ArtifactQuestion | null
+  /** Sites it wanted to connect to, or that were decided about. */
+  sites: Site[]
+  tools: ArtifactTool[]
 }
 
 /** Something an artifact wants to do that is up to the person. */
@@ -57,6 +60,8 @@ class Page {
   number = 0
   ready: Promise<void> = Promise.resolve()
   approving: Promise<boolean> | null = null
+  /** Its tools were allowed since it was opened. */
+  approved = false
   asking: Promise<unknown> = Promise.resolve()
   answer: ((yes: boolean) => void) | null = null
   saving: Promise<unknown> = Promise.resolve()
@@ -92,7 +97,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     if (!now) return
     page?.close()
     const mine = page = new Page()
-    set({ ...now, loading: true, problem: null, question: null })
+    set({ ...now, loading: true, problem: null, question: null, sites: [], tools: [] })
     const { config, user } = where()
     const why = whyNoArtifacts(config, user)
     if (why) return fail(why)
@@ -106,7 +111,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
       if (!reply.ok) throw Object.assign(new Error(reply.message), { status: reply.status })
       mine.tools = reply.data.tools
       mine.state = reply.data.state
-      patch({ title: artifact.title, loading: false })
+      patch({ title: artifact.title, loading: false, sites: reply.data.sites, tools: mine.tools })
     })()
     await mine.ready.catch((e) => { if (!mine.closed) fail(artifactProblem(status(e), message(e))) })
   }
@@ -154,6 +159,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
       const { id } = get()!
       const yes = await ask(mine, { kind: 'tools', tools: mine.tools, owner: mine.owner })
       // Read right before, so that nothing the web page has changed gets lost.
+      mine.approved = yes
       if (yes) await settings().then((now) => api('POST', '/api/v1/users/user/settings/update', settingsWithTools(now, id, mine.tools))).catch(() => {})
       return yes
     })()
@@ -211,7 +217,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
   return {
     async open(id: string, title = 'Artifact'): Promise<void> {
       if (get()?.id === id) return check()
-      set({ id, title, loading: true, problem: null, question: null })
+      set({ id, title, loading: true, problem: null, question: null, sites: [], tools: [] })
       await load()
     },
 
@@ -226,6 +232,33 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     },
 
     answer: (yes: boolean): void => page?.answer?.(yes),
+
+    /** Decides about sites it wants to connect to, or, with null, lets it ask again. */
+    async chooseSites(names: string[], choice: Site['choice']): Promise<void> {
+      const mine = page
+      if (!mine) return
+      await window.app.chooseSites(mine.key, names, choice)
+      if (mine.closed) return
+      // What was blocked while it loaded is missing, and what it has loaded stays until it starts over.
+      if (choice !== 'blocked') return load()
+      patch({ sites: get()!.sites.map((site) => (names.includes(site.name) ? { ...site, choice } : site)) })
+    },
+
+    /** Which of its tools it may use without asking about all of them first. */
+    async toolsAllowed(): Promise<string[]> {
+      const mine = page
+      const saved = allowedTools(await settings(), get()?.id ?? '')
+      return mine?.tools.map((tool) => tool.name).filter((name) => mine.approved || saved.includes(name)) ?? []
+    },
+
+    async forgetTools(): Promise<void> {
+      const mine = page
+      const { id } = get() ?? {}
+      if (!mine || !id) return
+      await api('POST', '/api/v1/users/user/settings/update', settingsWithoutTools(await settings(), id))
+      mine.approving = null
+      mine.approved = false
+    },
 
     /** The app looks different now, such as dark. */
     restyle: (): void => page?.tell('context', { context: look() }),
@@ -252,6 +285,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
       await mine.ready.catch(() => {})
       if (mine.closed) return
       if (news.type === 'failed') return fail(news.message)
+      if (news.type === 'sites') return patch({ sites: news.sites })
       if (news.type === 'connect') {
         mine.number = news.page
         return mine.tell('connected', { state: mine.state })

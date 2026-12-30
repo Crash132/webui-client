@@ -63,7 +63,7 @@ function Workspace() {
   const [settings, setSettings] = useState(false)
   const chat = useStore(currentChat)
   const toast = useStore((s) => s.toast)
-  const artifact = useStore((s) => !!s.artifact)
+  const artifact = useStore((s) => !!s.artifact || s.artifactList)
   const windowWidth = useWidth()
   const room = windowWidth - (sidebar && windowWidth >= NARROW ? SIDEBAR : 0)
   const over = artifact && room < CHAT + ARTIFACT
