@@ -115,7 +115,7 @@ window the panel covers the chat, and **Back to chat** closes it. The reply keep
 **Artifacts** in the sidebar lists all of them.
 
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
-does the same.
+does the same. A dark artifact turns light while it prints.
 
 Anyone who can edit an artifact decides what it does, so it runs shut off from the app. It can't get to your sign-in, your
 chats or your files. Its links open in your browser, and only when you click them. An artifact can use tools only

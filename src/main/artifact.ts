@@ -11,6 +11,17 @@ const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups'
 /** How long after a click or a key press a page may open a link or save a file. */
 const HANDS_ON = 5000
 
+/**
+ * Paper is white, so a dark artifact turns light while it prints, also when a button of its own started that.
+ * Runs in the artifact's page, where Open WebUI keeps the theme in this attribute.
+ */
+const PRINT_LIGHT = `{
+  const { dataset } = document.documentElement
+  let theme
+  addEventListener('beforeprint', () => { theme = dataset.theme; if (theme === 'dark') dataset.theme = 'light' })
+  addEventListener('afterprint', () => { if (theme === 'dark') dataset.theme = theme })
+}`
+
 const attribute = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
 interface Shown {
@@ -216,6 +227,10 @@ export class ArtifactView {
     })
     contents.on('did-frame-navigate', (_event, url, status, _text, isMainFrame) => {
       if (!isMainFrame && url.startsWith(base) && status >= 400) failed(status === 401 ? 'This page has expired. Choose Refresh to open it again.' : `The server returned an error (${status}).`)
+    })
+    contents.on('did-frame-finish-load', (_event, isMainFrame, processId, routingId) => {
+      const frame = contents.mainFrame.frames[0]
+      if (!isMainFrame && frame?.routingId === routingId && frame.processId === processId) frame.executeJavaScript(PRINT_LIGHT).catch(() => {})
     })
     contents.on('render-process-gone', () => failed('This artifact stopped working. Choose Refresh to start it again.'))
   }
