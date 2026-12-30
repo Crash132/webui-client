@@ -42,6 +42,19 @@ const settings = {
   theme: 'dark', textSize: 'large', instructions: 'Keep it short.', temperature: 0.3, sendWithEnter: false,
   openAtLogin: true, closeToTray: how !== 'quit'
 }
+if (isMac && how !== 'quit') { // There, the Dock only shows the app because it's open.
+  const url = `file://${encodeURI(oldBundle)}/`
+  const icon = '<dict><key>tile-data</key><dict><key>bundle-identifier</key><string>com.webuiclient.app</string>'
+    + `<key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict>`
+    + `<key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`
+  // The first time that a new Dock starts again, it goes back to the icons that a Mac comes with.
+  await until('the old app to stay in the Dock', 60, async () => {
+    run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', icon)
+    run('killall', 'Dock')
+    await new Promise((resolve) => setTimeout(resolve, 5000))
+    return run('defaults', 'read', 'com.apple.dock', 'persistent-apps').includes(url)
+  })
+}
 await offerUpdate(oldExe, folder)
 let app = await launch(oldExe, { profile: null })
 const server = await startServer()
@@ -56,18 +69,6 @@ assert.ok(signInBefore)
 console.log('Before:', JSON.stringify(before))
 if (isMac) {
   shareKeychainKey(oldBundle, join(folder, 'mac-arm64', `${NEW}.app`))
-  const url = `file://${encodeURI(oldBundle)}/`
-  const icon = '<dict><key>tile-data</key><dict><key>bundle-identifier</key><string>com.webuiclient.app</string>'
-    + `<key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict>`
-    + `<key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`
-  // The first time that a new Dock starts again, it goes back to the icons that a Mac comes with.
-  // With `quit`, the app isn't kept in the Dock, which then only shows it as a recent one.
-  if (how !== 'quit') await until('the old app to stay in the Dock', 60, async () => {
-    run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', icon)
-    run('killall', 'Dock')
-    await new Promise((resolve) => setTimeout(resolve, 5000))
-    return run('defaults', 'read', 'com.apple.dock', 'persistent-apps').includes(url)
-  })
   assert.match(loginItems(), /WebUI%20Client\.app/)
 } else {
   console.log('Opens at login:', runAtLogin())
