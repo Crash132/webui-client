@@ -27,13 +27,14 @@ const [owner, repo] = renamed.split('/')
 console.log('Using', renamed)
 writeFileSync(join(dirname(exe), isMac ? '../Resources' : 'resources', 'app-update.yml'),
   `provider: github\nowner: ${owner}\nrepo: ${repo}\nupdaterCacheDirName: redirect-check\n`)
-const app = await launch(exe)
+const app = await launch(exe, { stdio: 'inherit' })
 let last = ''
 let version = ''
 await until('the download', 400, async () => {
   const status = await app.evaluate('window.app.state().then((s) => s.updates)')
   if (status.state !== last) console.log(JSON.stringify(status))
   last = status.state
+  if (last === 'error' && !version) throw new Error('No update was found')
   version ||= status.version ?? ''
   // Killed before it can install. A Mac refuses the download at the end, because it isn't signed by the same people.
   return status.state === 'ready' || (status.state === 'error' && version)

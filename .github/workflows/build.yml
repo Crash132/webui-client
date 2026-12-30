@@ -289,7 +289,7 @@ jobs:
             ditto 'dist-old/mac-arm64/WebUI Client.app' "$old"
             node scripts/rename-test.mjs "$old/Contents/MacOS/WebUI Client" dist-next 99.0.0 "$how"
             codesign --verify --deep --strict "$APP"
-            defaults delete com.apple.dock persistent-apps
+            defaults delete com.apple.dock
             rm -rf "$APP"
             echo '::endgroup::'
           done

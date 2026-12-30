@@ -57,14 +57,17 @@ console.log('Before:', JSON.stringify(before))
 if (isMac) {
   shareKeychainKey(oldBundle, join(folder, 'mac-arm64', `${NEW}.app`))
   const url = `file://${encodeURI(oldBundle)}/`
-  run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', '<dict><key>tile-data</key><dict><key>bundle-identifier</key>'
-    + `<string>com.webuiclient.app</string><key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key>`
-    + `<integer>15</integer></dict><key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`)
-  run('killall', 'Dock')
-  await until('the old app to be in the Dock', 20, () => dock().includes('WebUI%20Client.app'))
+  const icon = '<dict><key>tile-data</key><dict><key>bundle-identifier</key><string>com.webuiclient.app</string>'
+    + `<key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict>`
+    + `<key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`
+  // The first time that the Dock of a new user starts again, it goes back to the icons that a Mac comes with.
+  await until('the old app to stay in the Dock', 60, async () => {
+    run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', icon)
+    run('killall', 'Dock')
+    await new Promise((resolve) => setTimeout(resolve, 5000))
+    return dock().includes(url)
+  })
   assert.match(loginItems(), /WebUI%20Client\.app/)
-  await new Promise((resolve) => setTimeout(resolve, 5000))
-  console.log('Dock before:', dock())
 } else {
   console.log('Opens at login:', runAtLogin())
   assert.match(runAtLogin(), /WebUI Client\.exe/)
@@ -111,8 +114,6 @@ if (isMac || how !== 'quit') {
 if (isMac) {
   check('there is one copy of the app', readdirSync(dirname(oldBundle)).filter((name) => [`${OLD}.app`, `${NEW}.app`].includes(name)), [`${NEW}.app`])
   const icons = dock()
-  console.log('Dock after:', icons)
-  console.log('Login items after:', loginItems().split('\n').filter((line) => /webuiclient|WebUI|Yavlo/i.test(line)).join('\n'))
   check('the Dock icon opens the new app', [icons.includes('/Applications/Yavlo.app/'), icons.includes('WebUI%20Client.app'), /"file-label" = Yavlo;/.test(icons)], [true, false, true])
   const items = loginItems()
   check('macOS opens the new app at login', [items.includes('/Applications/Yavlo.app/'), items.includes('WebUI%20Client.app')], [true, false])

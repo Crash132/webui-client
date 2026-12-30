@@ -20,10 +20,10 @@ export const newProfile = () => mkdtempSync(join(tmpdir(), 'yavlo-'))
  * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
  * unless it is given one from an earlier start, or null for the one that people use.
  */
-export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address' } = {}) {
+export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address', stdio = 'ignore' } = {}) {
   const port = 9222
   const env = { ...process.env, ...(profile && { WEBUI_CLIENT_PROFILE: profile }) }
-  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio: 'ignore', detached: true })
+  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio, detached: true })
   app.on('error', (error) => { console.error(error); process.exit(1) })
 
   // The portable version unpacks itself first, which can take a while.
