@@ -290,6 +290,8 @@ jobs:
             node scripts/rename-test.mjs "$old/Contents/MacOS/WebUI Client" dist-next 99.0.0 "$how"
             codesign --verify --deep --strict "$APP"
             defaults delete com.apple.dock
+            killall Dock
+            sleep 5
             rm -rf "$APP"
             echo '::endgroup::'
           done

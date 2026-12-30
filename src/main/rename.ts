@@ -25,8 +25,8 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
     if (current === newPath) {
       if (!isThisApp(oldPath)) return false
       forgetLoginItem()
+      updateDock(oldPath, newPath) // First, because the Dock would follow the old app into the Trash.
       await shell.trashItem(oldPath)
-      updateDock(oldPath, newPath)
       return false
     }
     if (basename(current) !== basename(oldPath)) return false // It keeps a name that the user gave it.

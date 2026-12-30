@@ -60,7 +60,7 @@ if (isMac) {
   const icon = '<dict><key>tile-data</key><dict><key>bundle-identifier</key><string>com.webuiclient.app</string>'
     + `<key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict>`
     + `<key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`
-  // The first time that the Dock of a new user starts again, it goes back to the icons that a Mac comes with.
+  // The first time that a new Dock starts again, it goes back to the icons that a Mac comes with.
   await until('the old app to stay in the Dock', 60, async () => {
     run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', icon)
     run('killall', 'Dock')
@@ -114,7 +114,8 @@ if (isMac || how !== 'quit') {
 if (isMac) {
   check('there is one copy of the app', readdirSync(dirname(oldBundle)).filter((name) => [`${OLD}.app`, `${NEW}.app`].includes(name)), [`${NEW}.app`])
   const icons = dock()
-  check('the Dock icon opens the new app', [icons.includes('/Applications/Yavlo.app/'), icons.includes('WebUI%20Client.app'), /"file-label" = Yavlo;/.test(icons)], [true, false, true])
+  check('the Dock icon opens the new app', icons.match(/file:.*(WebUI|Yavlo).*(?=")/g), ['file:///Applications/Yavlo.app/'])
+  check('and has the new name', icons.match(/"file-label" = .*(WebUI|Yavlo).*(?=;)/g), ['"file-label" = Yavlo'])
   const items = loginItems()
   check('macOS opens the new app at login', [items.includes('/Applications/Yavlo.app/'), items.includes('WebUI%20Client.app')], [true, false])
 } else {

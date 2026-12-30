@@ -9,7 +9,7 @@ import { isMac, stop } from './lib/updates.mjs'
 const exe = process.argv[2]
 const get = (url) => fetch(url, { redirect: 'manual', headers: { accept: 'application/json' } })
 let renamed
-for (const name of ['th-ch/youtube-music', 'zeit/hyper', 'getinsomnia/insomnia', 'gschier/insomnia', 'zulip/zulip-electron']) {
+for (const name of ['th-ch/youtube-music', 'zeit/hyper', 'jeffvli/sonixd', 'beekeeper-studio/ultimate-releases', 'getinsomnia/insomnia', 'gschier/insomnia', 'zulip/zulip-electron']) {
   let works = true
   for (const path of ['releases.atom', 'releases/latest', `releases/latest/download/latest${isMac ? '-mac' : ''}.yml`]) {
     let url = `https://github.com/${name}/${path}`
@@ -18,6 +18,8 @@ for (const name of ['th-ch/youtube-music', 'zeit/hyper', 'getinsomnia/insomnia',
       console.log(response.status, url.replace(/\?.*/, '?…'))
       if (hops === 0 && response.status !== 301 || response.status >= 400) works = false
       url = response.headers.get('location')
+      // The Mac app updates from a zip, which not everyone has.
+      if (isMac && !url && path.endsWith('.yml') && !(await response.text()).includes('.zip')) works = false
     }
   }
   if (works) { renamed = name; break }
