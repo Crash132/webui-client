@@ -10,6 +10,7 @@ import { serverCandidates } from '../shared/url'
 import { APP_NAME, type CertificateProblem, type ConnectResult, type Credentials, type Server, type ServerConfig, type SignInResult, type User } from '../shared/types'
 import { LiveConnection } from './live'
 import { isMac } from './build'
+import { confineToWeb, denyPermissions } from './confine'
 import type { Auth, Store } from './store'
 
 export class HttpError extends Error {
@@ -524,12 +525,14 @@ export class Client {
   private async windowSignIn(): Promise<SignInResult> {
     const base = this.server!.url
     const ses = this.prepare(session.fromPartition(`sign-in-${randomUUID()}`))
+    denyPermissions(ses)
     // Identity providers refuse sign-ins from browsers that announce themselves as embedded.
     ses.setUserAgent(ses.getUserAgent().replace(/ (Electron|webui-client|WebUIClient)\/\S+/gi, ''))
     const window = new BrowserWindow({
       width: 520, height: 740, title: `Sign in to ${this.server!.config.name}`, autoHideMenuBar: true,
       webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
+    confineToWeb(window.webContents)
     try {
       const token = await new Promise<string>((resolve, reject) => {
         const timer = setInterval(async () => {

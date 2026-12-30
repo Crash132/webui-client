@@ -123,3 +123,53 @@ test('a server that was saved with HTTP stays as it is', async () => {
   assert.equal(store.auth?.token, 'sk')
   assert.ok(sent.every((s) => s.url.startsWith('http://192.168.1.20:3000/')))
 })
+
+// ------------------------------------------------------------- sign-in window
+
+/** Whether a page may go to an address. */
+function allows(contents: Electron.FakeContents, url: string, event = 'will-frame-navigate', isMainFrame = true): boolean {
+  let stopped = false
+  const details = { url, isMainFrame, preventDefault: () => { stopped = true } }
+  contents.emit(event, details, url)
+  return !stopped
+}
+
+test('the sign-in window and its pop-ups only show web pages and get no permissions', async () => {
+  const { client, store } = signedIn(null)
+  instant['/api/v1/auths/'] = { id: 'me', name: 'Me', email: '', role: 'user' }
+  const signIn = client.browserSignIn()
+  await until('the window', () => fake.windows.length)
+  const { options, webContents } = fake.windows[0]!
+
+  const ses = options.webPreferences.session as Electron.FakeSession
+  for (const permission of ['media', 'geolocation', 'notifications', 'openExternal']) {
+    let allowed: boolean | undefined
+    ses.permissionRequest?.(webContents, permission, (value) => { allowed = value })
+    assert.equal(allowed, false, permission)
+  }
+  assert.equal(ses.permissionCheck?.(), false)
+
+  const popup = (from: Electron.FakeContents) => {
+    const child = new (fake.windows[0]!.constructor as typeof Electron.BrowserWindow)()
+    from.emit('did-create-window', child, {})
+    return child.webContents
+  }
+  const first = popup(webContents)
+  for (const contents of [webContents, first, popup(first)]) {
+    for (const event of ['will-frame-navigate', 'will-redirect']) {
+      assert.ok(allows(contents, 'https://accounts.google.com/o/oauth2', event))
+      assert.ok(allows(contents, 'http://a.example/auth', event))
+      for (const url of ['file:///etc/passwd', 'ms-settings:', 'data:text/html,x', 'javascript:1', 'nonsense']) assert.ok(!allows(contents, url, event), `${event} ${url}`)
+    }
+    assert.ok(allows(contents, 'about:srcdoc', 'will-frame-navigate', false), 'pages use empty frames of their own')
+    // Google opens its page straight away; others open an empty window first and send it on.
+    for (const url of ['https://accounts.google.com/gsi/select', 'about:blank']) assert.equal(contents.openHandler?.({ url }).action, 'allow', url)
+    for (const url of ['file:///etc/passwd', 'ms-settings:', 'data:text/html,x']) assert.equal(contents.openHandler?.({ url }).action, 'deny', url)
+    const preferences = contents.openHandler!({ url: 'about:blank' }).overrideBrowserWindowOptions.webPreferences
+    assert.deepEqual([preferences.sandbox, preferences.contextIsolation, preferences.nodeIntegration], [true, true, false])
+  }
+
+  fake.cookie = 'token-from-page'
+  assert.equal((await signIn).status, 'ok')
+  assert.equal(store.auth?.token, 'token-from-page')
+})
