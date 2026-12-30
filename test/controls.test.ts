@@ -94,7 +94,12 @@ test('a pick that cannot be saved is taken back, and settings that cannot be rea
 test('an option that is gone: the models are loaded again and the message stays', async () => {
   const { server, app } = await thinker()
   app.pickOption('thinker', 'effort', 'high')
-  server.models = [model('thinker', { effort: { ...effort, options: { low: { label: 'Quick' }, medium: { label: 'Normal' } } } })]
+  // Right after the app has looked, so that it sends the option all the same.
+  const { request } = window.app
+  window.app.request = (method, path, body) => {
+    if (path === '/api/chat/completions') server.models = [model('thinker', { effort: { ...effort, options: { low: { label: 'Quick' }, medium: { label: 'Normal' } } } })]
+    return request(method, path, body)
+  }
   const { current } = app.getState()
   const chat = () => app.currentChat(app.getState())
   await app.send(current, 'My long question', [])
@@ -115,5 +120,6 @@ test('servers without model controls are never sent any', async () => {
   const server = new FakeServer()
   const app = await signIn(server, { version: '0.13.5' })
   assert.deepEqual(app.getState().models[0]!.controls, {})
-  assert.equal(server.log.includes('GET /api/v1/users/user/settings'), false)
+  await app.send(app.getState().current, 'Hi', [])
+  assert.equal('model_controls' in server.asked[0].params, false)
 })

@@ -6,9 +6,12 @@ import { blocksOf, toolInput, type Attachment, type Draft, type Message, type So
  */
 
 /** Whether the server has the API for that (parent_id, runs, runs/cancel). */
-export function runsReplies(version: string | undefined): boolean {
-  const [major = 0, minor = 0] = (version ?? '').split('.').map((part) => parseInt(part, 10) || 0)
-  return major > 0 || minor >= 14
+export const runsReplies = (version: string | undefined): boolean => since(version, 14)
+
+/** Whether a server is at least version 0.`minor`. */
+export function since(version: string | undefined, minor: number): boolean {
+  const [major = 0, its = 0] = (version ?? '').split('.').map((part) => parseInt(part, 10) || 0)
+  return major > 0 || its >= minor
 }
 
 /** One step of a reply: some text, some reasoning, a tool call or its result. */
@@ -175,7 +178,16 @@ export const draftMessage = (message: Message, draft: Draft): Message => ({
 
 /** What a server says about how a model is set up. */
 export interface ModelInfo {
-  meta?: { capabilities?: Record<string, boolean> | null } | null
+  meta?: {
+    capabilities?: Record<string, boolean> | null
+    /** Those of `Feature` that are on from the start. */
+    defaultFeatureIds?: string[] | null
+    toolIds?: string[] | null
+    skillIds?: string[] | null
+    defaultFilterIds?: string[] | null
+    imageModelId?: string
+    videoModelId?: string
+  } | null
   params?: { function_calling?: string } | null
 }
 

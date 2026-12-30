@@ -5,19 +5,21 @@ import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as options from '../../../shared/controls'
 import type { Controls, Picks } from '../../../shared/controls'
 import { errorMessage } from '../../../shared/errors'
+import * as extras from '../../../shared/extras'
+import type { Offer } from '../../../shared/extras'
 import * as folders from '../../../shared/folders'
 import type { Folder } from '../../../shared/folders'
 import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
-import type { AppState, ChatEvent, Live, Settings } from '../../../shared/types'
+import type { AppState, ChatEvent, Live, ServerConfig, Settings, User } from '../../../shared/types'
 import { artifactPanel, type OpenArtifact } from './artifacts'
 
 export interface Model {
   id: string
   name: string
   description: string
-  /** Tools an administrator attached to this model. */
-  tools: string[]
+  /** The filters that work with this model. */
+  filters: string[]
   controls: Controls
   info?: native.ModelInfo
 }
@@ -43,6 +45,8 @@ export interface OpenChat {
   saveError: string | null
   /** The section to start a new chat in. Once the chat is saved, the server knows where it is. */
   folderId?: string
+  /** Whether its messages may make images, once someone has said so. Until then the model's settings do. */
+  images?: boolean
   /** The chat's settings from the web page. */
   params?: Record<string, unknown>
   /** The reply being written, if any. */
@@ -126,6 +130,8 @@ class RequestError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
   /** The connection or a proxy gave up, so the server may have done what was asked all the same. */
   get unsure(): boolean { return [0, 408, 502, 503, 504].includes(this.status) || this.status >= 520 }
+  /** The server doesn't have it, or not for this person. Asking again won't change that. */
+  get refused(): boolean { return this.status >= 400 && this.status < 500 && ![408, 429].includes(this.status) }
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -163,10 +169,11 @@ export async function signedIn(): Promise<void> {
 }
 
 async function enter(): Promise<void> {
-  await Promise.all([loadModels(), loadPicks(), refreshChats()])
+  await Promise.all([checkServer(), refreshChats()])
 }
 
 function leave(notice: string | null): void {
+  signedInAt = ++asked
   for (const id of runs.keys()) forgetRun(id)
   unsavedPicks = []
   savedPicks = {}
@@ -205,28 +212,126 @@ export const withoutTools = (chat: OpenChat, s: State): boolean => chat.temporar
 
 export const setWebSearch = (on: boolean): void => set({ webSearch: on })
 
+/** Whether a chat's messages may make images, or null where there is no choice. */
+export function imagesFor(chat: OpenChat, s: State): boolean | null {
+  const info = s.models.find((m) => m.id === chat.model)?.info
+  if (withoutTools(chat, s) || !extras.allows('image_generation', s.app?.server?.config, s.app?.user, info)) return null
+  return chat.images ?? extras.onByDefault('image_generation', info)
+}
+export const setImages = (on: boolean): void => setChat(state.current, { images: on })
+
+// ----------------------------------------------------- what the server offers
+
+let asked = 0
+/** By path, which request the answer in use came from. */
+const shown = new Map<string, number>()
+let signedInAt = 0
+
+/** Answers can overtake each other, so one that is older than what is shown is left out. */
+async function fresh<T>(path: string, show?: (data: T) => void): Promise<T> {
+  const mine = ++asked
+  const data = await api<T>('GET', path)
+  if (mine < signedInAt) throw new Error('That was for an earlier sign-in.')
+  if (mine > (shown.get(path) ?? 0)) {
+    shown.set(path, mine)
+    show?.(data)
+  }
+  return data
+}
+
+/** Whatever hasn't changed stays the same object, so that nothing on screen is made anew for it. */
+const keep = <T extends object>(old: T, now: T): T => Object.fromEntries(Object.entries(now).map(([key, value]) => {
+  const before = (old as Record<string, unknown>)[key]
+  return [key, JSON.stringify(before) === JSON.stringify(value) ? before : value]
+})) as T
+
+function showConfig(config: ServerConfig): void {
+  const { app } = state
+  if (!config?.features) throw new Error("The server didn't send its settings.")
+  if (!app?.server) return
+  const { version } = app.server.config
+  // Who runs the replies is settled at sign-in, along with the live connection for them.
+  const same = native.runsReplies(version) === native.runsReplies(config.version)
+  set({ app: { ...app, server: { ...app.server, config: keep(app.server.config, same ? config : { ...config, version }) } } })
+}
+
+function showUser(user: Partial<User>): void {
+  const { app } = state
+  if (app?.user) set({ app: { ...app, user: keep(app.user, { ...app.user, ...user }) } })
+}
+
+/** Tools have to ask if nobody can tell whether they may do without. */
+const ASK_FIRST = { ui: { params: { tool_approval_mode: 'ask' } } }
+
+/**
+ * Asks for everything an administrator can change that decides what goes with a message. Each answer is used as
+ * soon as it is here; what comes back is only for a message, and null if any of it couldn't be found out.
+ */
+async function checkServer(): Promise<Offer | null> {
+  const orNone = <T>(none: T) => (e: unknown): T => {
+    if (e instanceof RequestError && e.refused) return none
+    throw e
+  }
+  const saves = pickSaves
+  // The server doesn't show the profile to API keys, only what they may do.
+  const user = state.app?.user?.id
+    ? fresh<User>('/api/v1/auths/', showUser)
+    : fresh<User['permissions']>('/api/v1/users/permissions', (permissions) => showUser({ permissions })).catch(orNone(undefined))
+  try {
+    const [tools, skills, settings] = await Promise.all([
+      fresh<Offer['tools']>('/api/v1/tools/').catch(orNone([])),
+      fresh<Offer['skills']>('/api/v1/skills/').catch(orNone([])),
+      fresh<unknown>('/api/v1/users/user/settings', (settings) => showPicksFrom(settings, saves)).catch(orNone(ASK_FIRST)),
+      user, fresh('/api/config', showConfig), loadModels(true)
+    ])
+    return { tools: tools ?? [], skills: skills ?? [], settings }
+  } catch {
+    return null
+  }
+}
+
+/** Keeps up with the server between messages, so that its changes show in the window. */
+function refresh(): void {
+  if (state.phase === 'ready') void checkServer()
+}
+
+/** How long a message waits for that. */
+const PATIENCE = 3000
+
+/** The same for a message that is about to be sent. A late answer is as good as none: what we have may be old. */
+function checkForMessage(): Promise<Offer | null> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PATIENCE) })
+  return Promise.race([checkServer(), late]).finally(() => clearTimeout(timer))
+}
+
 // ------------------------------------------------------------------- models
 
-export async function loadModels(): Promise<void> {
+export async function loadModels(must = false): Promise<void> {
+  const since = signedInAt
   try {
-    const { data } = await api<{ data: any[] }>('GET', '/api/models')
-    const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
-    const models: Model[] = (data ?? [])
-      .filter((m) => !m.info?.meta?.hidden)
-      .map((m) => ({
-        id: m.id,
-        name: m.name || m.id,
-        description: m.info?.meta?.description ?? '',
-        tools: m.info?.meta?.toolIds ?? [],
-        controls: controls[m.id]!,
-        info: m.info
-      }))
-    set({ models, controls, modelsError: null })
-    const chat = currentChat(state)
-    if (!models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
+    await fresh<{ data: any[] }>('/api/models', showModels)
   } catch (e) {
-    set({ modelsError: message(e) })
+    if (since === signedInAt) set({ modelsError: message(e) })
+    if (must) throw e
   }
+}
+
+function showModels({ data }: { data: any[] }): void {
+  const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
+  const models: Model[] = (data ?? [])
+    .filter((m) => !m.info?.meta?.hidden)
+    .map((m) => ({
+      id: m.id,
+      name: m.name || m.id,
+      description: m.info?.meta?.description ?? '',
+      filters: (m.filters ?? []).map((filter: { id: string }) => filter.id),
+      controls: controls[m.id]!,
+      info: m.info
+    }))
+  set({ models, controls, modelsError: null })
+  const chat = currentChat(state)
+  if (!models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
 }
 
 /** Newer servers save only the model's ID with a reply. */
@@ -282,16 +387,14 @@ function saveModels(): void {
 let savedPicks: Picks = {}
 let unsavedPicks: [model: string, control: string, option: string | null][] = []
 let savingPicks = false
+/** How many times they were saved. Settings that were asked for before that are too old to show. */
+let pickSaves = 0
 const showPicks = (): void => set({ picks: unsavedPicks.reduce((picks, pick) => options.withPick(picks, ...pick), savedPicks) })
 
-async function loadPicks(): Promise<void> {
-  if (!runsReplies() || savingPicks) return
-  try {
-    const settings = await api('GET', '/api/v1/users/user/settings')
-    if (savingPicks) return
-    savedPicks = options.picksIn(settings)
-    showPicks()
-  } catch { /* Keep what we have. */ }
+function showPicksFrom(settings: unknown, saves: number): void {
+  if (savingPicks || saves !== pickSaves) return
+  savedPicks = options.picksIn(settings)
+  showPicks()
 }
 
 /** Picks an option for a model, or its default (null). Saved where the web page keeps it. */
@@ -303,6 +406,7 @@ export function pickOption(model: string, control: string, option: string | null
 
 async function savePicks(): Promise<void> {
   savingPicks = true
+  pickSaves++
   while (unsavedPicks.length) {
     // A slider passes through several options on its way.
     await new Promise((resolve) => setTimeout(resolve, 250))
@@ -680,6 +784,12 @@ function showPage({ chat_id: chatId, message_id: messageId = '', data }: LiveEve
   }
 }
 
+/** Where to watch a video that a reply made: in its chat on the web page, or by itself if the chat isn't saved. */
+export function watchVideo(key: string, file: Attachment): void {
+  const chatId = state.open[key]?.id
+  window.app.openExternal(state.app!.server!.url + (chatId ? `/c/${encodeURIComponent(chatId)}` : tree.imageLocation(file)))
+}
+
 /** The same for a finished reply, where the server had no way to say so, as with an API key. */
 function showArtifact(key: string, reply: Message): void {
   const made = artifactsIn(reply.output).findLast((artifact) => artifact.opens)
@@ -698,6 +808,7 @@ export function startNewChat(temporary = false, folderId?: string): void {
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || c.unsavedModel || saving.has(c.key)))
   if (chat.key !== state.current) closeArtifact() // It belongs to the other chat.
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
+  refresh()
 }
 
 const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params'> => {
@@ -725,7 +836,7 @@ export function catchUp(): void {
   if (state.phase !== 'ready') return
   for (const chat of Object.values(state.open)) if (chat.saveError && !chat.streaming) void save(chat.key)
   void refreshChats()
-  void loadPicks()
+  refresh()
   saveModels()
   void reloadChat(state.current)
   if (!state.app?.liveId) artifacts.catchUp()
@@ -864,7 +975,7 @@ export async function answer(key: string, userId: string, isFirst = false): Prom
 
   if (runsReplies() && !withoutTools(state.open[key]!, state)) return startRun(key, reply, history, isFirst)
   const body = await request(key, reply, history, false)
-  // Stopped while the images were loading.
+  // Stopped before it was ready.
   if (state.open[key]?.streaming?.messageId === reply.id) window.app.startChat(reply.id, body)
 }
 
@@ -875,15 +986,25 @@ async function request(key: string, reply: Message, history: History, live: bool
   const settings = state.app!.settings
   const now = new Date()
   const files = tree.documents(messages)
+  const searches = state.webSearch
+  const [offer, earlier] = await Promise.all([
+    checkForMessage(),
+    // The server knows a saved chat's earlier messages, and has more of them than we do: what each tool returned.
+    tree.buildMessages(live && !chat.temporary ? [] : messages, settings.instructions, imageData)
+  ])
+  // From here on everything about the server is as it just said, or left out.
   const search = webSearchFor(chat, state)
-  const tools = withoutTools(chat, state) ? [] : state.models.find((m) => m.id === chat.model)?.tools ?? []
+  const { features, ...tools } = offer ? extras.extrasFor({
+    config: state.app!.server!.config, user: state.app!.user, model: state.models.find((m) => m.id === chat.model), offer,
+    tools: !withoutTools(chat, state), webSearch: search === 'auto' || (search === 'ask' && searches), images: !!imagesFor(chat, state)
+  }) : extras.NO_EXTRAS
+  if (!offer) toast("Couldn't check what the server allows right now, so this message goes without tools, web search or images.")
   const picks = options.picksToSend(state.picks, state.controls)
-  const approval = live ? native.approvalMode(chat.params, await userSettings()) : undefined
+  const approval = live ? native.approvalMode(chat.params, offer ? offer.settings : ASK_FIRST) : undefined
   return {
     model: chat.model,
     stream: true,
-    // The server knows a saved chat's earlier messages, and has more of them than we do: what each tool returned.
-    messages: await tree.buildMessages(live && !chat.temporary ? [] : messages, settings.instructions, imageData),
+    messages: earlier,
     params: {
       ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
       // Older servers only run tools for other apps before the model answers, never when it asks for them.
@@ -891,8 +1012,8 @@ async function request(key: string, reply: Message, history: History, live: bool
       ...(approval ? { tool_approval_mode: approval } : {}),
       ...(Object.keys(picks).length ? { model_controls: picks } : {})
     },
-    features: { web_search: search === 'auto' || (search === 'ask' && state.webSearch) },
-    ...(tools.length ? { tool_ids: tools } : {}),
+    features,
+    ...tools,
     ...(files.length ? { files } : {}),
     // Fills in the placeholders admins can use in a model's system prompt.
     variables: {
@@ -906,10 +1027,6 @@ async function request(key: string, reply: Message, history: History, live: bool
     }
   }
 }
-
-/** The user's settings from the web page. If they can't be read, tools have to ask. */
-const userSettings = (): Promise<unknown> => api('GET', '/api/v1/users/user/settings')
-  .catch(() => ({ ui: { params: { tool_approval_mode: 'ask' } } }))
 
 const images = new Map<string, Promise<string | null>>()
 export function imageData(file: Attachment): Promise<string | null> {
