@@ -39,26 +39,42 @@ on saveAs(folder_, name_)
 	tell application "System Events" to click button_
 end saveAs
 
+-- Everything in the app's windows. It has to be a list before a loop goes through it: a loop over "entire contents"
+-- itself finds nothing.
+on parts()
+	set found_ to {}
+	tell application "System Events"
+		set app_ to first process whose bundle identifier is "com.webuiclient.app"
+		set windows_ to windows of app_
+		repeat with w in windows_
+			try
+				set all_ to entire contents of w
+				set found_ to found_ & all_
+			on error problem
+				set seen to seen & "(" & problem & ") "
+			end try
+		end repeat
+	end tell
+	return found_
+end parts
+
 -- The button with this name, in whichever window or sheet has it.
 on findButton(name_)
 	repeat 40 times
 		set seen to ""
+		set parts_ to parts()
 		tell application "System Events"
-			repeat with w in windows of (first process whose bundle identifier is "com.webuiclient.app")
+			repeat with e in parts_
 				try
-					repeat with e in (entire contents of w)
+					set role_ to role of e
+					if role_ is in {"AXButton", "AXMenuButton", "AXPopUpButton", "AXSheet", "AXTextField"} then
+						set called to ""
 						try
-							set role_ to role of e
-							if role_ is in {"AXButton", "AXMenuButton", "AXPopUpButton", "AXSheet", "AXTextField"} then
-								set called to ""
-								try
-									set called to name of e as text
-								end try
-								if role_ is "AXButton" and called is name_ then return contents of e
-								set seen to seen & role_ & " " & called & "; "
-							end if
+							set called to (name of e) as text
 						end try
-					end repeat
+						if role_ is "AXButton" and called is name_ then return contents of e
+						set seen to seen & role_ & " " & called & "; "
+					end if
 				end try
 			end repeat
 		end tell
@@ -68,29 +84,32 @@ on findButton(name_)
 end findButton
 
 on openSaveAsPdf()
+	set seen to ""
+	set parts_ to parts()
 	tell application "System Events"
-		repeat with w in windows of (first process whose bundle identifier is "com.webuiclient.app")
-			repeat with e in (entire contents of w)
-				set isMenu to false
-				try
-					set isMenu to (role of e is "AXMenuButton")
-				end try
-				if isMenu then
-					click e
-					delay 1
-					-- On some versions a click saves right away, and only the arrow next to it has the menu.
-					if not (exists menu 1 of e) then return
-					set names_ to name of menu items of menu 1 of e
-					repeat with m in menu items of menu 1 of e
-						if (name of m as text) starts with "Save as PDF" then
-							click m
-							return
-						end if
-					end repeat
-					key code 53
-					set seen to names_ as text
-				end if
-			end repeat
+		repeat with e in parts_
+			set role_ to ""
+			try
+				set role_ to role of e
+			end try
+			if role_ is "AXMenuButton" then
+				click e
+				delay 1
+				-- On some versions a click saves right away, and only the arrow next to it has the menu.
+				if not (exists menu 1 of e) then return
+				set items_ to menu items of menu 1 of e
+				repeat with m in items_
+					set called to (name of m) as text
+					set seen to seen & called & "; "
+					if called starts with "Save as PDF" then
+						click m
+						return
+					end if
+				end repeat
+				key code 53
+			else if role_ is not "" then
+				set seen to seen & role_ & "; "
+			end if
 		end repeat
 	end tell
 	error "No Save as PDF. There are: " & seen
