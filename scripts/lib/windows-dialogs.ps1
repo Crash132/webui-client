@@ -16,6 +16,7 @@ Add-Type -Namespace Native -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, string l);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
 '@
 
 $auto = [System.Windows.Automation.AutomationElement]
@@ -56,26 +57,39 @@ function Wait-Part($dialog, [string]$what, [scriptblock]$is, [switch]$Optional) 
   Write-Output "No $what in: $(Describe $dialog)" | Out-Host
   if (!$Optional) { throw "The dialog has no $what" }
 }
-# The ids are the same in every language: 1 is OK, Print or Save.
+function Focus($dialog) {
+  [void][Native.User32]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
+  Start-Sleep -Milliseconds 500
+}
+# Presses OK, Print or Save, which have the id 1 in every language, until the dialog is gone. Which way works depends
+# on the dialog, and on whether it is the active window.
 function Press($dialog) {
+  $window = [IntPtr]$dialog.Current.NativeWindowHandle
   $button = Wait-Part $dialog 'button to press' { $_.Current.AutomationId -eq '1' -and $_.Current.ClassName -eq 'Button' }
-  # Doesn't wait for whatever the button opens.
-  if (![Native.User32]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The button could not be pressed' } # BM_CLICK
+  $handle = [IntPtr]$button.Current.NativeWindowHandle
+  $ways = [ordered]@{
+    'command' = { [void][Native.User32]::PostMessage($window, 0x111, [IntPtr]1, $handle) } # WM_COMMAND, IDOK
+    'click' = { Focus $dialog; [void][Native.User32]::PostMessage($handle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) } # BM_CLICK
+    'Enter' = { Focus $dialog; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+  }
+  foreach ($way in $ways.Keys) {
+    & $ways[$way]
+    for ($i = 0; $i -lt 8; $i++) {
+      Start-Sleep -Milliseconds 500
+      if (![Native.User32]::IsWindowVisible($window)) { Write-Output "Pressed the button by $way" | Out-Host; return }
+    }
+  }
+  throw "The dialog stays open: $(Describe $dialog)"
 }
 function Save-As([string]$file) {
   $dialog = Wait-Dialog '^Save'
-  $edit = Wait-Part $dialog 'place for a name' { $_.Current.ClassName -eq 'Edit' -and ($_.Current.AutomationId -eq '1001' -or $_.Current.Name -match '^File name') } -Optional
-  if ($edit) {
-    [void][Native.User32]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0C, [IntPtr]::Zero, $file) # WM_SETTEXT
-    Start-Sleep -Milliseconds 500
-    Press $dialog
-  } else {
-    # The dialog opens with the cursor there.
-    [void][Native.User32]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
-    Start-Sleep -Milliseconds 500
-    [System.Windows.Forms.SendKeys]::SendWait('^a')
-    [System.Windows.Forms.SendKeys]::SendWait(($file -replace '([+^%~(){}\[\]])', '{$1}') + '{ENTER}')
-  }
+  Write-Output "Saving in: $($dialog.Current.Name)" | Out-Host
+  $edit = Wait-Part $dialog 'place for a name' { $_.Current.ClassName -eq 'Edit' -and ($_.Current.AutomationId -eq '1001' -or $_.Current.Name -match '^File name') }
+  # The dialog fills in its own suggestion a little later than it opens.
+  Start-Sleep 1
+  [void][Native.User32]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0C, [IntPtr]::Zero, $file) # WM_SETTEXT
+  Start-Sleep -Milliseconds 500
+  Press $dialog
 }
 
 switch ($What) {
