@@ -1,6 +1,6 @@
 import { app, shell } from 'electron'
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, renameSync } from 'node:fs'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { accessSync, constants, existsSync, renameSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { moveInDock } from '../shared/dock'
 import { APP_NAME } from '../shared/types'
@@ -25,21 +25,32 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
     if (current === newPath) {
       if (!isThisApp(oldPath)) return false
       forgetLoginItem()
-      await updateDock(oldPath, newPath) // First, because the Dock would follow the old app into the Trash.
+      // First, because the Dock would follow the old app into the Trash.
+      if (await updateDock(oldPath, newPath)) run('/usr/bin/killall', ['-KILL', 'Dock'])
       await shell.trashItem(oldPath)
       return false
     }
     if (basename(current) !== basename(oldPath)) return false // It keeps a name that the user gave it.
-    const { wasOpenedAtLogin } = app.getLoginItemSettings()
+    const args = app.getLoginItemSettings().wasOpenedAtLogin ? ['-g', newPath, '--args', hiddenFlag] : [newPath]
     if (existsSync(newPath)) {
       if (!isThisApp(newPath)) return false
-      // Both are here. The other one clears this one away.
-    } else {
-      forgetLoginItem()
-      renameSync(oldPath, newPath)
-      await updateDock(oldPath, newPath)
+      openAfterwards(args) // Both are here. The other one clears this one away.
+      app.exit()
+      return true
     }
-    reopen(newPath, wasOpenedAtLogin ? hiddenFlag : undefined)
+    accessSync(dirname(current), constants.W_OK) // Before anything points to the new name.
+    forgetLoginItem()
+    const dockChanged = await updateDock(oldPath, newPath)
+    const opening = openAfterwards(args, dockChanged)
+    try {
+      renameSync(oldPath, newPath)
+    } catch (e) {
+      opening.kill()
+      throw e
+    }
+    // Without its files where they were, the app crashes within moments, and closing normally takes longer than that.
+    // Nothing is open yet that would have to be saved.
+    process.kill(process.pid, 'SIGKILL')
     return true
   } catch (e) {
     console.error('Could not rename the app:', e)
@@ -61,20 +72,23 @@ function forgetLoginItem(): void {
   if (app.getLoginItemSettings().status === 'enabled') app.setLoginItemSettings({ openAtLogin: false })
 }
 
-async function updateDock(from: string, to: string): Promise<void> {
+/**
+ * Returns whether the Dock's settings changed. It then has to be stopped with SIGKILL, and starts again by itself.
+ * When it closes in any other way, it saves what it knows over any change made here. So it gets to save first.
+ */
+async function updateDock(from: string, to: string): Promise<boolean> {
   const settings = (): string => run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
   try {
     const before = settings()
-    if (moveInDock(before, from, to) === before) return
-    // When the Dock closes, it saves what it knows over any change made here. So it gets to save first, and is then
-    // stopped in a way that doesn't let it save again. It starts again by itself.
+    if (moveInDock(before, from, to) === before) return false
     const dock = Number(run('/usr/bin/pgrep', ['-x', '-U', String(process.getuid!()), 'Dock']).trim().split('\n')[0])
     process.kill(dock)
     for (let i = 0; i < 50 && isAlive(dock); i++) await new Promise((resolve) => setTimeout(resolve, 100))
     run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moveInDock(settings(), from, to))
-    run('/usr/bin/killall', ['-KILL', 'Dock'])
+    return true
   } catch (e) {
     console.error('Could not update the Dock:', e)
+    return false
   }
 }
 
@@ -86,10 +100,11 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** The running app still has its old path everywhere, so it has to close first. */
-function reopen(path: string, hiddenFlag?: string): void {
-  const args = hiddenFlag ? ['-g', path, '--args', hiddenFlag] : [path]
-  spawn('/bin/sh', ['-c', 'while kill -0 "$0" 2> /dev/null; do sleep 0.1; done; exec /usr/bin/open "$@"', String(process.pid), ...args],
-    { detached: true, stdio: 'ignore' }).unref()
-  app.exit()
+/** Opens the app again once this one has closed. */
+function openAfterwards(args: string[], restartDock = false): ChildProcess {
+  const wait = 'while kill -0 "$0" 2> /dev/null; do sleep 0.1; done; '
+  const child = spawn('/bin/sh', ['-c', `${wait}${restartDock ? '/usr/bin/killall -KILL Dock; ' : ''}exec /usr/bin/open "$@"`, String(process.pid), ...args],
+    { detached: true, stdio: 'ignore' })
+  child.unref()
+  return child
 }

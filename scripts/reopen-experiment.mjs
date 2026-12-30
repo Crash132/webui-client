@@ -15,35 +15,19 @@ if (process.argv[2] === 'patch') {
     if (after === before) throw new Error(`Nothing to change in ${path}`)
     writeFileSync(path, after)
   }
-  edit('src/main/rename.ts', /\['-c', '[^']*', /, "['/tmp/reopen.sh', ")
+  edit('src/main/rename.ts', 'exec /usr/bin/open "$@"', 'echo "$(date -u +%H:%M:%S) opening" >> /tmp/reopen.log; /usr/bin/open "$@" >> /tmp/reopen.log 2>&1; echo "open: $?" >> /tmp/reopen.log')
   edit('src/main/index.ts', 'if (!app.requestSingleInstanceLock()) {', `const locked = app.requestSingleInstanceLock()
 require('node:fs').appendFileSync('/tmp/reopen.log', new Date().toISOString() + ' start ' + process.pid + ' ' + process.execPath + ' lock ' + locked + '\\n')
-app.on('quit', (_, code) => require('node:fs').appendFileSync('/tmp/reopen.log', new Date().toISOString() + ' quit ' + process.pid + ' ' + code + '\\n'))
 if (!locked) {`)
   process.exit()
 }
 
-const START = `pid=$1; shift
-say() { echo "$(date -u +%H:%M:%S) $*" >> /tmp/reopen.log; }
-while kill -0 "$pid" 2> /dev/null; do sleep 0.1; done
-say "old one is gone"
-`
-const ways = {
-  current: START + 'out=$(/usr/bin/open "$@" 2>&1); say "open: $? $out"\n',
-  retry: START + `for i in 1 2 3 4 5 6 7 8 9 10; do
-  out=$(/usr/bin/open "$@" 2>&1); say "open: $? $out"
-  sleep 1
-  pgrep -qf '^${NEW}/Contents/MacOS/' && exit
-done
-`
-}
 const icon = `<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://${encodeURI(OLD)}/</string><key>_CFURLStringType</key><integer>15</integer></dict><key>file-label</key><string>WebUI Client</string></dict><key>tile-type</key><string>file-tile</string></dict>`
 
-async function once(way, inDock) {
+async function once(inDock) {
   quiet('pkill', '-f', '^/Applications/(Yavlo|WebUI Client).app/')
   await wait(1)
   for (const path of [OLD, NEW, '/tmp/reopen.log']) rmSync(path, { recursive: true, force: true })
-  writeFileSync('/tmp/reopen.sh', ways[way])
   run('ditto', process.argv[3], OLD)
   if (inDock) {
     run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array', icon)
@@ -56,14 +40,17 @@ async function once(way, inDock) {
   while (Date.now() - started < 15_000 && !running()) await wait(0.2)
   const seconds = ((Date.now() - started) / 1000).toFixed(1)
   await wait(1.5)
+  const dock = () => (run('defaults', 'export', 'com.apple.dock', '-').match(/<key>(persistent|recent)-apps<\/key>|file:[^<]*(WebUI|Yavlo)[^<]*/g) ?? []).join(' ')
+  const crashes = quiet('sh', '-c', 'ls ~/Library/Logs/DiagnosticReports | grep -c "WebUI\\|Yavlo"')
+  if (inDock || !running()) console.log(`${seconds} ${dock()} | crash reports: ${crashes}`)
   if (running()) return seconds
   console.log(`-- not open after ${seconds} s; there: ${existsSync(OLD)} ${existsSync(NEW)}\n${read('/tmp/reopen.log')}`)
   console.log(quiet('log', 'show', '--last', '20s', '--style', 'compact', '--predicate',
-    '(process == "open" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "runningboardd" OR process == "lsd") AND (eventMessage CONTAINS[c] "webuiclient" OR eventMessage CONTAINS[c] "Yavlo" OR process == "open")').split('\n').slice(-60).map((line) => line.slice(0, 300)).join('\n'))
+    '(process == "open" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "lsd") AND (eventMessage CONTAINS[c] "webuiclient" OR eventMessage CONTAINS[c] "Yavlo" OR process == "open")').split('\n').slice(-25).map((line) => line.slice(0, 300)).join('\n'))
 }
 
-for (const [way, inDock, times] of [['current', true, 25], ['current', false, 10], ['retry', true, 15]]) {
+for (const [inDock, times] of [[true, 25], [false, 15]]) {
   const results = []
-  for (let i = 0; i < times; i++) results.push(await once(way, inDock) ?? 'FAILED')
-  console.log(`== ${way}, ${inDock ? 'in the Dock' : 'not in the Dock'}: ${results.join(' ')}\nlast log:\n${read('/tmp/reopen.log')}`)
+  for (let i = 0; i < times; i++) results.push(await once(inDock) ?? 'FAILED')
+  console.log(`== ${inDock ? 'in the Dock' : 'not in the Dock'}: ${results.join(' ')}\nlast log:\n${read('/tmp/reopen.log')}`)
 }
