@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Reply, type Settings } from '../shared/types'
 import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
-import { finishRename } from './rename'
+import { finishRename, repairTaskbar } from './rename'
 import { Store } from './store'
 import { Updates } from './updates'
 
@@ -367,5 +367,6 @@ if (!app.requestSingleInstanceLock()) {
     createMenu()
     registerIpc(client.resume())
     createWindow(process.argv.includes(HIDDEN_FLAG) || (isMac && app.getLoginItemSettings().wasOpenedAtLogin))
+    if (!profile) repairTaskbar()
   })
 }

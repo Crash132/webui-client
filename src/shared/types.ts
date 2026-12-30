@@ -34,7 +34,7 @@ export type Command = 'new-chat' | 'focus-composer' | 'settings' | 'search' | 't
 /** What people see. The app's own `app.getName()` is still the old name; see electron-builder.yml. */
 export const APP_NAME = 'Yavlo'
 
-export const DOWNLOAD_PAGE = 'https://github.com/Crash132/webui-client/releases/latest'
+export const DOWNLOAD_PAGE = 'https://github.com/Crash132/yavlo/releases/latest'
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',

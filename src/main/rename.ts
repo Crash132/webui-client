@@ -1,6 +1,6 @@
 import { app, shell } from 'electron'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { accessSync, constants, existsSync, renameSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, renameSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { moveInDock } from '../shared/dock'
 import { APP_NAME } from '../shared/types'
@@ -57,6 +57,27 @@ export async function finishRename(hiddenFlag: string): Promise<boolean> {
   } catch (e) {
     console.error('Could not rename the app:', e)
     return false
+  }
+}
+
+/**
+ * Points what is pinned to the Windows taskbar to the new .exe. The installer does it for the shortcut with the usual
+ * file name, but one that was pinned another way can have a different name.
+ */
+export function repairTaskbar(): void {
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return
+  const folder = join(app.getPath('appData'), 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')
+  const exe = process.execPath
+  const oldExe = join(dirname(exe), 'WebUI Client.exe').toLowerCase()
+  for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+    if (!name.toLowerCase().endsWith('.lnk')) continue
+    try {
+      const link = join(folder, name)
+      if (shell.readShortcutLink(link).target.toLowerCase() !== oldExe) continue
+      shell.writeShortcutLink(link, 'update', { target: exe, icon: exe, iconIndex: 0, description: APP_NAME })
+    } catch (e) {
+      console.error(`Could not repair ${name} in the taskbar:`, e)
+    }
   }
 }
 

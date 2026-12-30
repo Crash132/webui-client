@@ -74,6 +74,7 @@ if (isMac) {
   console.log('Opens at login:', runAtLogin())
   assert.match(runAtLogin(), /WebUI Client\.exe/)
   cpSync(join(startMenu, `${OLD}.lnk`), join(taskbar, `${OLD}.lnk`), { recursive: true })
+  cpSync(join(startMenu, `${OLD}.lnk`), join(taskbar, 'Chat.lnk')) // Someone may have given it another name.
   if (how === 'quit') rmSync(join(desktop, `${OLD}.lnk`)) // One that the user deleted has to stay away.
 }
 
@@ -139,6 +140,7 @@ if (isMac) {
 
 check('the saved sign-in is untouched', savedSignIn(), signInBefore)
 app = await launch(newExe, { profile: null, shows: SIGNED_IN })
+if (!isMac) await until('the other taskbar icon to open the new app', 10, () => target(join(taskbar, 'Chat.lnk')) === newExe)
 check('the app is still signed in', await app.evaluate('window.app.state().then((s) => s.version)'), version)
 check('and has the same settings', await remembered(), before)
 await app.screenshot(join('shots', `renamed-${how}.png`))

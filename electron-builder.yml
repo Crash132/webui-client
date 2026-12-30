@@ -35,4 +35,6 @@ mac:
 # The app updates from the zip, so the dmg isn't listed in latest-mac.yml. That also lets it be stapled last.
 dmg: { writeUpdateInfo: false }
 # Where the installed app looks for updates.
-publish: { provider: github, owner: Crash132, repo: webui-client }
+# Versions up to 1.6.0 look for updates in Crash132/webui-client, the repository's old name. GitHub sends them on to
+# this one, for as long as there is no new repository with that name.
+publish: { provider: github, owner: Crash132, repo: yavlo }
