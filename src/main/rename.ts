@@ -79,14 +79,15 @@ function forgetLoginItem(): void {
  * When it closes in any other way, it saves what it knows over any change made here. So it gets to save first.
  */
 async function updateDock(from: string, to: string): Promise<boolean> {
-  const settings = (): string => run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
   try {
-    const before = settings()
-    if (moveInDock(before, from, to) === before) return false
+    // It also shows apps that are only open, and may not have saved those yet.
     const dock = Number(run('/usr/bin/pgrep', ['-x', '-U', String(process.getuid!()), 'Dock']).trim().split('\n')[0])
     process.kill(dock)
     for (let i = 0; i < 50 && isAlive(dock); i++) await new Promise((resolve) => setTimeout(resolve, 100))
-    run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moveInDock(settings(), from, to))
+    const settings = run('/usr/bin/defaults', ['export', 'com.apple.dock', '-'])
+    const moved = moveInDock(settings, from, to)
+    if (moved === settings) return false
+    run('/usr/bin/defaults', ['import', 'com.apple.dock', '-'], moved)
     return true
   } catch (e) {
     console.error('Could not update the Dock:', e)

@@ -34,7 +34,7 @@ const startMenu = isMac ? '' : powershell("[Environment]::GetFolderPath('Program
 const taskbar = join(appData, 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')
 const target = (link) => existsSync(link) ? powershell(`(New-Object -ComObject WScript.Shell).CreateShortcut('${link}').TargetPath`) : 'missing'
 const runAtLogin = () => powershell(`(Get-ItemProperty HKCU:/Software/Microsoft/Windows/CurrentVersion/Run).'com.webuiclient.app'`)
-const dock = () => run('defaults', 'read', 'com.apple.dock', 'persistent-apps')
+const dock = () => run('defaults', 'read', 'com.apple.dock')
 const loginItems = () => run('sudo', 'sfltool', 'dumpbtm')
 
 // Everything someone may have set up in the old version.
@@ -61,11 +61,12 @@ if (isMac) {
     + `<key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict>`
     + `<key>file-label</key><string>${OLD}</string></dict><key>tile-type</key><string>file-tile</string></dict>`
   // The first time that a new Dock starts again, it goes back to the icons that a Mac comes with.
-  await until('the old app to stay in the Dock', 60, async () => {
+  // With `quit`, the app isn't kept in the Dock, which then only shows it as a recent one.
+  if (how !== 'quit') await until('the old app to stay in the Dock', 60, async () => {
     run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', icon)
     run('killall', 'Dock')
     await new Promise((resolve) => setTimeout(resolve, 5000))
-    return dock().includes(url)
+    return run('defaults', 'read', 'com.apple.dock', 'persistent-apps').includes(url)
   })
   assert.match(loginItems(), /WebUI%20Client\.app/)
 } else {
@@ -113,9 +114,9 @@ if (isMac || how !== 'quit') {
 
 if (isMac) {
   check('there is one copy of the app', readdirSync(dirname(oldBundle)).filter((name) => [`${OLD}.app`, `${NEW}.app`].includes(name)), [`${NEW}.app`])
-  const icons = dock()
-  check('the Dock icon opens the new app', icons.match(/file:.*(WebUI|Yavlo).*(?=")/g), ['file:///Applications/Yavlo.app/'])
-  check('and has the new name', icons.match(/"file-label" = .*(WebUI|Yavlo).*(?=;)/g), ['"file-label" = Yavlo'])
+  const found = (pattern) => [...new Set(dock().match(pattern))]
+  check('the Dock icon opens the new app', found(/file:.*(WebUI|Yavlo).*(?=")/g), ['file:///Applications/Yavlo.app/'])
+  check('and has the new name', found(/"file-label" = .*(WebUI|Yavlo).*(?=;)/g), ['"file-label" = Yavlo'])
   const names = run('osascript', '-e', 'tell application "System Events" to get name of UI elements of list 1 of application process "Dock"')
   check('and is there once', names.match(/WebUI Client|Yavlo/g), [NEW])
   const reports = join(homedir(), 'Library/Logs/DiagnosticReports')

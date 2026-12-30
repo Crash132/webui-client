@@ -32,12 +32,12 @@ async function once(inDock) {
   run('ditto', process.argv[3], OLD)
   quiet('defaults', 'delete', 'com.apple.dock')
   quiet('killall', '-KILL', 'Dock')
-  await wait(3)
+  await wait(5)
   if (inDock) {
-    for (let i = 0; i < 4 && !run('defaults', 'export', 'com.apple.dock', '-').includes('WebUI'); i++) {
+    for (let i = 0; i < 5 && !run('defaults', 'export', 'com.apple.dock', '-').includes('WebUI'); i++) {
       run('defaults', 'write', 'com.apple.dock', inDock, '-array', icon)
-      quiet('killall', '-KILL', 'Dock')
-      await wait(3)
+      quiet('killall', 'Dock')
+      await wait(5)
     }
   }
   const started = Date.now()
@@ -55,8 +55,8 @@ async function once(inDock) {
     '(process == "open" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "lsd") AND (eventMessage CONTAINS[c] "webuiclient" OR eventMessage CONTAINS[c] "Yavlo" OR process == "open")').split('\n').slice(-25).map((line) => line.slice(0, 300)).join('\n'))
 }
 
-for (const inDock of ['persistent-apps', 'recent-apps', '']) {
-  for (let i = 0; i < 3; i++) {
+for (const inDock of ['', 'persistent-apps', 'recent-apps']) {
+  for (let i = 0; i < (inDock ? 3 : 6); i++) {
     console.log(`== ${inDock || 'nowhere'}: ${await once(inDock) ?? 'FAILED'}`)
     const dock = () => (run('defaults', 'export', 'com.apple.dock', '-').match(/<key>(persistent|recent)-apps<\/key>|file:[^<]*(WebUI|Yavlo)[^<]*/g) ?? []).join(' ')
     console.log(`   shown while open: ${shown()}`)
