@@ -100,11 +100,15 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** Opens the app again once this one has closed. */
+/**
+ * Opens the app again once this one has closed. For a moment, macOS can still think that this one is running and refuse
+ * to open another, so it tries more than once.
+ */
 function openAfterwards(args: string[], restartDock = false): ChildProcess {
-  const wait = 'while kill -0 "$0" 2> /dev/null; do sleep 0.1; done; '
-  const child = spawn('/bin/sh', ['-c', `${wait}${restartDock ? '/usr/bin/killall -KILL Dock; ' : ''}exec /usr/bin/open "$@"`, String(process.pid), ...args],
-    { detached: true, stdio: 'ignore' })
+  const script = `while kill -0 "$0" 2> /dev/null; do sleep 0.1; done
+    ${restartDock ? '/usr/bin/killall -KILL Dock' : ''}
+    for try in 1 2 3 4 5 6 7 8 9 10; do /usr/bin/open "$@" && exit; sleep 1; done`
+  const child = spawn('/bin/sh', ['-c', script, String(process.pid), ...args], { detached: true, stdio: 'ignore' })
   child.unref()
   return child
 }

@@ -15,7 +15,7 @@ if (process.argv[2] === 'patch') {
     if (after === before) throw new Error(`Nothing to change in ${path}`)
     writeFileSync(path, after)
   }
-  edit('src/main/rename.ts', 'exec /usr/bin/open "$@"', 'echo "$(date -u +%H:%M:%S) opening" >> /tmp/reopen.log; /usr/bin/open "$@" >> /tmp/reopen.log 2>&1; echo "open: $?" >> /tmp/reopen.log')
+  edit('src/main/rename.ts', "stdio: 'ignore' })", "stdio: ['ignore', 'ignore', require('node:fs').openSync('/tmp/reopen.log', 'a')] })")
   edit('src/main/index.ts', 'if (!app.requestSingleInstanceLock()) {', `const locked = app.requestSingleInstanceLock()
 require('node:fs').appendFileSync('/tmp/reopen.log', new Date().toISOString() + ' start ' + process.pid + ' ' + process.execPath + ' lock ' + locked + '\\n')
 if (!locked) {`)
@@ -49,8 +49,10 @@ async function once(inDock) {
     '(process == "open" OR process == "launchservicesd" OR process == "CoreServicesUIAgent" OR process == "lsd") AND (eventMessage CONTAINS[c] "webuiclient" OR eventMessage CONTAINS[c] "Yavlo" OR process == "open")').split('\n').slice(-25).map((line) => line.slice(0, 300)).join('\n'))
 }
 
-for (const [inDock, times] of [[true, 25], [false, 15]]) {
+for (const [inDock, times] of [[false, 40], [true, 10]]) {
   const results = []
   for (let i = 0; i < times; i++) results.push(await once(inDock) ?? 'FAILED')
   console.log(`== ${inDock ? 'in the Dock' : 'not in the Dock'}: ${results.join(' ')}\nlast log:\n${read('/tmp/reopen.log')}`)
 }
+console.log(quiet('sh', '-c', `cd ~/Library/Logs/DiagnosticReports; ls | grep "WebUI\\|Yavlo" | cut -d- -f1 | sort | uniq -c
+for f in $(ls | grep "WebUI\\|Yavlo" | tr ' ' '?' | tail -4); do echo "== $f"; tail -n +2 $f | jq -c '{procName, procPath, procLaunch, captureTime, parentProc, exception, termination, asi, thread: (.threads[] | select(.triggered) | {name, queue, frames: [.frames[:14][] | .symbol]})}'; done`))
