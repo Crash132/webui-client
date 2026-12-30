@@ -12,6 +12,12 @@ if ($What -eq 'screen') {
   exit
 }
 
+Add-Type -Namespace Native -Name User32 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, string l);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+'@
+
 $auto = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
 function Condition($property, $value) { New-Object System.Windows.Automation.PropertyCondition $property, $value }
@@ -35,21 +41,41 @@ function Wait-Dialog([string]$title) {
   $names = $auto::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ClassName): $($_.Current.Name)" }
   throw "No dialog $title. There are: $($names -join '; ')"
 }
-# The ids of the buttons are the same in every language: 1 is OK, Print or Save.
+# What is in a window, for when something in it can't be found.
+function Describe($element) {
+  $all = $element.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  ($all | Select-Object -First 80 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.') '$($_.Current.Name)' #$($_.Current.AutomationId) $($_.Current.ClassName)" }) -join '; '
+}
+# The parts of a dialog can take a moment to be there.
+function Wait-Part($dialog, [string]$what, [scriptblock]$is, [switch]$Optional) {
+  for ($i = 0; $i -lt 20; $i++) {
+    $part = $dialog.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object $is | Select-Object -First 1
+    if ($part) { return $part }
+    Start-Sleep -Milliseconds 500
+  }
+  Write-Output "No $what in: $(Describe $dialog)" | Out-Host
+  if (!$Optional) { throw "The dialog has no $what" }
+}
+# The ids are the same in every language: 1 is OK, Print or Save.
 function Press($dialog) {
-  $button = $dialog.FindFirst($scope::Descendants, (New-Object System.Windows.Automation.AndCondition (Condition $auto::AutomationIdProperty '1'), (Condition $auto::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button))))
-  if (!$button) { throw 'The dialog has no button to press' }
-  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $button = Wait-Part $dialog 'button to press' { $_.Current.AutomationId -eq '1' -and $_.Current.ClassName -eq 'Button' }
+  # Doesn't wait for whatever the button opens.
+  if (![Native.User32]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The button could not be pressed' } # BM_CLICK
 }
 function Save-As([string]$file) {
   $dialog = Wait-Dialog '^Save'
-  Start-Sleep 1
-  $edit = $dialog.FindAll($scope::Descendants, (Condition $auto::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit))) |
-    Where-Object { $_.Current.Name -match '^File name' } | Select-Object -First 1
-  if (!$edit) { throw 'The dialog has no place for a name' }
-  $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($file)
-  Start-Sleep -Milliseconds 500
-  Press $dialog
+  $edit = Wait-Part $dialog 'place for a name' { $_.Current.ClassName -eq 'Edit' -and ($_.Current.AutomationId -eq '1001' -or $_.Current.Name -match '^File name') } -Optional
+  if ($edit) {
+    [void][Native.User32]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0C, [IntPtr]::Zero, $file) # WM_SETTEXT
+    Start-Sleep -Milliseconds 500
+    Press $dialog
+  } else {
+    # The dialog opens with the cursor there.
+    [void][Native.User32]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait('^a')
+    [System.Windows.Forms.SendKeys]::SendWait(($file -replace '([+^%~(){}\[\]])', '{$1}') + '{ENTER}')
+  }
 }
 
 switch ($What) {
@@ -57,10 +83,9 @@ switch ($What) {
   'save' { Save-As $Value }
   'print' {
     $dialog = Wait-Dialog '^Print'
-    $printer = $dialog.FindAll($scope::Descendants, (Condition $auto::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem))) |
-      Where-Object { $_.Current.Name -match 'Microsoft Print to PDF' } | Select-Object -First 1
-    if ($printer) { $printer.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1 }
-    else { Write-Output 'Microsoft Print to PDF is not in the list, so this uses the printer that is chosen.' }
+    $printer = Wait-Part $dialog 'Microsoft Print to PDF' { $_.Current.Name -match 'Microsoft Print to PDF' } -Optional
+    $pattern = $null
+    if ($printer -and $printer.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select(); Start-Sleep 1 }
     Press $dialog
     Save-As $Value
   }
