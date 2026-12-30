@@ -73,7 +73,7 @@ This is what lets GitHub send the app to Apple to be notarized.
 
 ## 3. Save them on GitHub
 
-1. Open [the repository's environments](https://github.com/Crash132/webui-client/settings/environments), which is
+1. Open [the repository's environments](https://github.com/Crash132/yavlo/settings/environments), which is
    under **Settings** → **Environments**. Open `apple-signing`, or make it with **New environment** if it isn't
    there. The name has to be exactly that.
 2. Before adding any secrets, set who can use them. Under **Deployment branches and tags**, choose
@@ -96,7 +96,7 @@ This is what lets GitHub send the app to Apple to be notarized.
 
 ## 4. Try it
 
-1. Open [the Build workflow](https://github.com/Crash132/webui-client/actions/workflows/build.yml), choose
+1. Open [the Build workflow](https://github.com/Crash132/yavlo/actions/workflows/build.yml), choose
    **Run workflow**, and leave the branch on `main`. This publishes nothing.
 2. When it is done, the **mac** job should have run the step **Build, sign, notarize and staple**, and
    `Yavlo-Mac` should be under **Artifacts**. Try it on a Mac: it should open without a warning.

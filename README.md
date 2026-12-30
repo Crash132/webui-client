@@ -11,7 +11,7 @@ It was called WebUI Client up to version 1.5.0. See [Updating from WebUI Client]
 
 ### Windows
 
-Download one of these from the [latest release](https://github.com/Crash132/webui-client/releases/latest):
+Download one of these from the [latest release](https://github.com/Crash132/yavlo/releases/latest):
 
 - `Yavlo-Setup-….exe` installs the app for your Windows account, with a Start menu entry
   and an uninstaller.
@@ -24,14 +24,14 @@ The files are not code-signed, so Windows SmartScreen may warn you the first tim
 ### Mac
 
 The Mac app needs Apple Silicon (M1 or newer) and macOS 13 or newer. Download
-`Yavlo-Mac-….dmg` from the [latest release](https://github.com/Crash132/webui-client/releases/latest),
+`Yavlo-Mac-….dmg` from the [latest release](https://github.com/Crash132/yavlo/releases/latest),
 open it, and drag Yavlo to Applications.
 
 If the release has no Mac file, signing isn't set up yet (see
 [docs/mac-signing.md](docs/mac-signing.md)). Until then you can use a test build:
 
 1. Open the newest successful run of the
-   [Build workflow](https://github.com/Crash132/webui-client/actions/workflows/build.yml), and download
+   [Build workflow](https://github.com/Crash132/yavlo/actions/workflows/build.yml), and download
    `Yavlo-Mac-test-build` under **Artifacts**. You have to be signed in to GitHub.
 2. Unzip it, open the `.dmg`, and drag Yavlo to Applications.
 3. macOS blocks it the first time you open it. Go to **System Settings** → **Privacy & Security**, scroll
