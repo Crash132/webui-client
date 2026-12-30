@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { ARTIFACTS, ROWS } from './lib/artifacts.mjs'
 import { dialogs } from './lib/dialogs.mjs'
@@ -90,10 +91,37 @@ async function read(file) {
   const pdf = await getDocument({ data: new Uint8Array(readFileSync(file)), verbosity: 0 }).promise
   let text = ''
   for (let i = 1; i <= pdf.numPages; i++) text += (await (await pdf.getPage(i)).getTextContent()).items.map((item) => item.str).join(' ')
-  return { text: text.replace(/\s+/g, ' '), pages: pdf.numPages }
+  return { text: text.replace(/\s+/g, ' ').trim(), pages: pdf.numPages, pdf }
+}
+/** The lines printed in a PDF, by looking at its pages, and how much of the paper's width they take up. */
+async function look(pdf) {
+  let lines = 0
+  let widest = 0
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i)
+    const viewport = page.getViewport({ scale: 2 })
+    const [width, height] = [Math.ceil(viewport.width), Math.ceil(viewport.height)]
+    const canvas = createCanvas(width, height)
+    await page.render({ canvas, viewport }).promise
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+    let above = false
+    for (let y = 0; y < height; y++) {
+      let right = 0
+      for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 1] < 128) right = x
+      if (right && !above) lines++
+      above = right > 0
+      widest = Math.max(widest, right / width)
+    }
+  }
+  return { lines, widest }
 }
 const onlyArtifact = async (what, file) => {
-  const { text, pages } = await read(file)
+  const { text, pages, pdf } = await read(file)
+  // Its title and rows, each on a line of its own. The app around it would add lines, and wider ones.
+  const { lines, widest } = await look(pdf)
+  check(`${what}: looks like the artifact alone (${lines} lines on ${pages} pages)`, pages > 1 && lines === ROWS + 1 && widest < 0.6, JSON.stringify({ lines, widest, pages }))
+  // What Windows' own PDF printer makes has no text to read, only shapes.
+  if (!text && process.platform === 'win32') return
   const rows = Array.from({ length: ROWS }, (_, i) => i + 1).filter((i) => !text.includes(`Item ${i} on the list`))
   check(`${what}: all of it, on ${pages} pages`, pages > 1 && !rows.length && text.includes(list.title), JSON.stringify({ pages, rows, text: text.slice(0, 300) }))
   check(`${what}: nothing of the app around it`, !/Test User|New chat|Tick things off/.test(text), text)
@@ -109,6 +137,7 @@ await onlyArtifact('Save as PDF', pdf('artifact-saved'))
 void page.evaluate(`document.getElementById('print').click()`)
 await dialogs.print(pdf('artifact-page-button'), () => dialogs.screen(join(shots, 'artifact-print.png')))
 await onlyArtifact("The page's own print button", pdf('artifact-page-button'))
+await until('the page to be dark again', 10, async () => await page.evaluate('document.documentElement.dataset.theme') === 'dark')
 
 await click('.print > button')
 await click('.print .panel button', 'Print…')

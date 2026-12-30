@@ -50,14 +50,13 @@ function Describe($element) {
   ($all | Select-Object -First 80 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.') '$($_.Current.Name)' #$($_.Current.AutomationId) $($_.Current.ClassName)" }) -join '; '
 }
 # The parts of a dialog can take a moment to be there.
-function Wait-Part($dialog, [string]$what, [scriptblock]$is, [switch]$Optional) {
+function Wait-Part($dialog, [string]$what, [scriptblock]$is) {
   for ($i = 0; $i -lt 20; $i++) {
     $part = $dialog.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object $is | Select-Object -First 1
     if ($part) { return $part }
     Start-Sleep -Milliseconds 500
   }
-  Write-Output "No $what in: $(Describe $dialog)" | Out-Host
-  if (!$Optional) { throw "The dialog has no $what" }
+  throw "The dialog has no $what, only: $(Describe $dialog)"
 }
 function Focus($dialog) {
   [void][Native.User32]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
@@ -107,9 +106,7 @@ switch ($What) {
   'save' { Save-As $Value }
   'print' {
     $dialog = Wait-Dialog '^Print'
-    $printer = Wait-Part $dialog 'Microsoft Print to PDF' { $_.Current.Name -match 'Microsoft Print to PDF' } -Optional
-    $pattern = $null
-    if ($printer -and $printer.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select(); Start-Sleep 1 }
+    # The test machine has Microsoft Print to PDF as its usual printer, so that one is chosen already.
     Press $dialog
     Save-As $Value
   }
