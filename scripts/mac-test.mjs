@@ -50,7 +50,14 @@ const buttonsEnd = () => {
   const [windowLeft, left, width] = ui('get {item 1 of (get position of window 1), item 1 of (get position of button 2 of window 1), item 1 of (get size of button 2 of window 1)}').split(', ').map(Number)
   return left - windowLeft + width
 }
+const windows = () => Number(ui('get count of windows'))
 run('screencapture', '-x', join(shots, 'screen.png'))
+// macOS can leave the window out of its list for a moment.
+if (windows() !== 1) {
+  const all = run('osascript', '-e', 'tell application "System Events" to get {name, unix id, visible, frontmost, count of windows} of (every process whose bundle identifier is "com.webuiclient.app")')
+  console.log(`macOS lists ${windows()} windows. Apps: ${all}`)
+  await until('macOS to list the window', 10, () => windows() === 1)
+}
 check(`the sidebar is clear of the window buttons (${buttonsEnd()} < ${await firstButton()})`, buttonsEnd() < await firstButton())
 ui('keystroke "b" using command down')
 await until('Cmd+B to hide the sidebar', 10, () => app.evaluate(`!document.querySelector('.sidebar')`))
@@ -58,7 +65,6 @@ check(`so is the chat without it (${buttonsEnd()} < ${await firstButton()})`, bu
 run('screencapture', '-x', join(shots, 'screen-no-sidebar.png'))
 ui('keystroke "b" using command down')
 
-const windows = () => Number(ui('get count of windows'))
 ui('keystroke "w" using command down')
 await until('Cmd+W to close the window', 10, () => windows() === 0)
 check('the app keeps running without its window', await app.evaluate('1 + 1') === 2)

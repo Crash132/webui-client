@@ -90,6 +90,8 @@ jobs:
           Get-Content "$($app.DirectoryName)/resources/app-update.yml"
           node scripts/smoke-test.mjs $app.FullName shots/installed.png
           if ($LASTEXITCODE) { throw 'The installed app did not start' }
+          node scripts/artifact-test.mjs $app.FullName shots
+          if ($LASTEXITCODE) { throw 'Artifacts do not work' }
           node scripts/update-test.mjs $app.FullName dist-next 99.0.0
           if ($LASTEXITCODE) { throw 'The app did not update itself' }
           node scripts/smoke-test.mjs $app.FullName shots/updated.png
@@ -239,6 +241,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           lipo -archs "$EXE"
           node scripts/smoke-test.mjs "$EXE" shots/test-build.png
+          node scripts/artifact-test.mjs "$EXE" shots
           node scripts/mac-test.mjs "$APP" shots 'dist/mac-arm64/Yavlo.app'
 
       - name: Install, start and update the signed app

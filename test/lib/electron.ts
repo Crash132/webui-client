@@ -9,13 +9,22 @@ export const fake = {
   fetch: (async () => { throw new Error('net::ERR_CONNECTION_REFUSED') }) as Fetch,
   /** The value of the sign-in window's token cookie, once it has one. */
   cookie: '',
-  windows: [] as BrowserWindow[]
+  windows: [] as BrowserWindow[],
+  views: [] as WebContentsView[]
 }
 
-export class FakeSession {
+export class FakeSession extends EventEmitter {
   permissionRequest: ((contents: unknown, permission: string, callback: (allowed: boolean) => void) => void) | null = null
   permissionCheck: (() => boolean) | null = null
-  webRequest = { onBeforeSendHeaders: () => {} }
+  beforeRequest: ((details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
+  headersReceived: ((details: object, callback: (answer: { responseHeaders?: Record<string, string[]> }) => void) => void) | null = null
+  pages = new Map<string, () => Response>()
+  webRequest = {
+    onBeforeSendHeaders: () => {},
+    onBeforeRequest: (handler: FakeSession['beforeRequest']) => { this.beforeRequest = handler },
+    onHeadersReceived: (handler: FakeSession['headersReceived']) => { this.headersReceived = handler }
+  }
+  protocol = { handle: (scheme: string, handler: () => Response) => { this.pages.set(scheme, handler) } }
   cookies = { get: async () => (fake.cookie ? [{ value: fake.cookie }] : []) }
   fetch: Fetch = (url, init) => fake.fetch(url, init)
   setCertificateVerifyProc(): void {}
@@ -31,11 +40,35 @@ export class FakeContents extends EventEmitter {
   openHandler: ((details: { url: string }) => { action: string; overrideBrowserWindowOptions?: any }) | null = null
   setWindowOpenHandler(handler: FakeContents['openHandler']): void { this.openHandler = handler }
   getURL(): string { return 'about:blank' }
+  /** The page itself, and an artifact's frame in it. */
+  mainFrame = { frames: [] as object[], parent: null }
+  sent: unknown[][] = []
+  closed = false
+  send(...message: unknown[]): void { this.sent.push(message) }
+  setWebRTCIPHandlingPolicy(): void {}
+  isFocused(): boolean { return false }
+  focus(): void {}
+  getZoomFactor(): number { return 1 }
+  setZoomFactor(): void {}
+  async loadURL(): Promise<void> {}
+  close(): void { this.closed = true }
+}
+
+export class WebContentsView {
+  options: any
+  webContents = new FakeContents()
+  bounds: object | null = null
+  visible = true
+  constructor(options: any = {}) { this.options = options; fake.views.push(this) }
+  setBounds(bounds: object): void { this.bounds = bounds }
+  setVisible(on: boolean): void { this.visible = on }
+  setBackgroundColor(): void {}
 }
 
 export class BrowserWindow extends EventEmitter {
   options: any
   webContents = new FakeContents()
+  contentView = { children: [] as object[], addChildView(view: object) { this.children.push(view) }, removeChildView(view: object) { this.children = this.children.filter((v) => v !== view) } }
   private gone = false
   constructor(options: any = {}) { super(); this.options = options; fake.windows.push(this) }
   isDestroyed(): boolean { return this.gone }

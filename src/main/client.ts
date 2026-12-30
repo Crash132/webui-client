@@ -87,6 +87,13 @@ export class Client {
     return ses
   }
 
+  /** For pages that aren't ours: it has none of our sign-in, but trusts the same certificates. */
+  guestSession(name: string): Session {
+    const ses = this.prepare(session.fromPartition(`${name}-${randomUUID()}`))
+    denyPermissions(ses)
+    return ses
+  }
+
   private prepare(ses: Session): Session {
     ses.setCertificateVerifyProc((request, callback) => {
       const { hostname: host, certificate, verificationResult, errorCode } = request
@@ -569,8 +576,7 @@ export class Client {
   private async windowSignIn(era: number): Promise<SignInResult> {
     const base = this.server!.url
     let cancel: (() => void) | null = null
-    const ses = this.prepare(session.fromPartition(`sign-in-${randomUUID()}`))
-    denyPermissions(ses)
+    const ses = this.guestSession('sign-in')
     // Identity providers refuse sign-ins from browsers that announce themselves as embedded.
     ses.setUserAgent(ses.getUserAgent().replace(/ (Electron|webui-client|WebUIClient)\/\S+/gi, ''))
     const window = new BrowserWindow({

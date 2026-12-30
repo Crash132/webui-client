@@ -1,11 +1,13 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { cover } from '../lib/covers'
 
 export function Dialog({ title, onClose, children, className = '' }: {
   title: string; onClose: () => void; children: ReactNode; className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => cover(), [])
   return (
     <dialog ref={ref} className={`dialog ${className}`} aria-label={title} onClose={onClose}
       onMouseDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
@@ -51,10 +53,14 @@ export function Popup({ label, button, className = '', panelClass = '', children
     const below = at.bottom + 6
     box.style.top = `${below + box.offsetHeight < innerHeight - 8 ? below : Math.max(8, at.top - box.offsetHeight - 6)}px`
     box.style.visibility = 'visible'
+    const uncover = cover(box)
     box.querySelector<HTMLElement>('input, button')?.focus()
     const outside = (e: MouseEvent): void => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     addEventListener('mousedown', outside)
-    return () => removeEventListener('mousedown', outside)
+    // Clicks in an artifact don't get here, but they do take the focus away from this window's page.
+    const left = (): void => setOpen(false)
+    addEventListener('blur', left)
+    return () => { uncover(); removeEventListener('mousedown', outside); removeEventListener('blur', left) }
   }, [open])
   const close = (): void => { setOpen(false); trigger.current?.focus() }
   return (

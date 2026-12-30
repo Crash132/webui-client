@@ -1,11 +1,12 @@
 import {
-  app, autoUpdater as squirrel, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, Tray,
-  type MenuItemConstructorOptions
+  app, autoUpdater as squirrel, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, Tray,
+  type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents
 } from 'electron'
 import { accessSync, constants } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Reply, type Settings } from '../shared/types'
+import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Look, type Place, type Reply, type Settings } from '../shared/types'
+import { ArtifactView } from './artifact'
 import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
 import { finishRename, repairTaskbar } from './rename'
@@ -26,6 +27,7 @@ let tray: Tray | null = null
 let quitting = false
 let store: Store
 let client: Client
+let artifact: ArtifactView
 let updates: Updates
 
 function titleBarColors(): { color: string; symbolColor: string } {
@@ -93,7 +95,12 @@ function createWindow(hidden = false): void {
       hide()
     }
   })
-  window.on('closed', () => { window = null })
+  window.on('closed', () => {
+    window = null
+    artifact.close()
+  })
+  // A window that starts over doesn't know about the artifact that is still on top of it.
+  window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => { if (isMainFrame && !isSameDocument) artifact.close() })
 
   // The window only ever shows this app; every link opens in the real browser.
   window.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' } })
@@ -103,14 +110,21 @@ function createWindow(hidden = false): void {
   window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(permission === 'clipboard-sanitized-write')
   })
-  window.webContents.on('context-menu', (_event, params) => {
+  addContextMenu(window.webContents)
+
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+}
+
+function addContextMenu(contents: WebContents, open = openExternal): void {
+  contents.on('context-menu', (_event, params) => {
     const items: MenuItemConstructorOptions[] = []
     for (const word of params.dictionarySuggestions) {
-      items.push({ label: word, click: () => window?.webContents.replaceMisspelling(word) })
+      items.push({ label: word, click: () => contents.replaceMisspelling(word) })
     }
     if (params.misspelledWord) {
       items.push(
-        { label: 'Add to dictionary', click: () => window?.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) },
+        { label: 'Add to dictionary', click: () => contents.session.addWordToSpellCheckerDictionary(params.misspelledWord) },
         { type: 'separator' }
       )
     }
@@ -118,15 +132,12 @@ function createWindow(hidden = false): void {
     else if (params.selectionText.trim()) items.push({ role: 'copy' })
     if (/^https?:/.test(params.linkURL)) {
       items.push(
-        { label: 'Open link', click: () => openExternal(params.linkURL) },
-        { label: 'Copy link', click: () => window?.webContents.executeJavaScript(`navigator.clipboard.writeText(${JSON.stringify(params.linkURL)})`) }
+        { label: 'Open link', click: () => open(params.linkURL) },
+        { label: 'Copy link', click: () => clipboard.writeText(params.linkURL) }
       )
     }
     if (items.length) Menu.buildFromTemplate(items).popup()
   })
-
-  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
 function createMacMenu(): void {
@@ -271,8 +282,29 @@ async function reply<T>(run: () => Promise<T>): Promise<Reply<T>> {
   }
 }
 
+/** Only the app's own page may ask for things here. An artifact runs in the same window, but in a page apart. */
+const ipc = {
+  handle: (channel: string, run: (event: IpcMainInvokeEvent, ...args: any[]) => unknown): void =>
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isOurs(event)) throw new Error('Refused.')
+      return run(event, ...args)
+    }),
+  on: (channel: string, run: (event: IpcMainEvent, ...args: any[]) => void): void =>
+    void ipcMain.on(channel, (event, ...args) => { if (isOurs(event)) run(event, ...args) })
+}
+const isOurs = (event: IpcMainEvent | IpcMainInvokeEvent): boolean =>
+  !!window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
+
+async function saveFile(name: string, kind: { name: string; extensions: string[] }, content: string | Buffer): Promise<boolean> {
+  if (!window) return false
+  const result = await dialog.showSaveDialog(window, { defaultPath: name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim(), filters: [kind] })
+  if (result.canceled || !result.filePath) return false
+  await writeFile(result.filePath, content)
+  return true
+}
+
 function registerIpc(resumed: Promise<void>): void {
-  ipcMain.handle('state', async (): Promise<AppState> => {
+  ipc.handle('state', async (): Promise<AppState> => {
     await resumed
     return {
       version: app.getVersion(), platform: process.platform, settings: store.settings, serverUrl: store.serverUrl,
@@ -280,48 +312,53 @@ function registerIpc(resumed: Promise<void>): void {
       liveId: client.live.id
     }
   })
-  ipcMain.handle('connect', (_e, url: string) => client.connect(url))
-  ipcMain.handle('trust-certificate', (_e, host: string, fingerprint: string) => client.trustCertificate(host, fingerprint))
-  ipcMain.handle('sign-in', (_e, credentials: Credentials) => client.signIn(credentials))
-  ipcMain.handle('verify-code', (_e, code: string, recovery: boolean) => client.verifyCode(code, recovery))
-  ipcMain.handle('browser-sign-in', async () => {
+  ipc.handle('connect', (_e, url: string) => client.connect(url))
+  ipc.handle('trust-certificate', (_e, host: string, fingerprint: string) => client.trustCertificate(host, fingerprint))
+  ipc.handle('sign-in', (_e, credentials: Credentials) => client.signIn(credentials))
+  ipc.handle('verify-code', (_e, code: string, recovery: boolean) => client.verifyCode(code, recovery))
+  ipc.handle('browser-sign-in', async () => {
     const result = await client.browserSignIn()
     show()
     return result
   })
-  ipcMain.handle('cancel-browser-sign-in', () => client.cancelBrowserSignIn())
-  ipcMain.handle('sign-out', () => client.signOut())
-  ipcMain.handle('request', (_e, method: string, path: string, body?: unknown) => reply(() => client.request(method, path, body)))
-  ipcMain.handle('upload', (_e, name: string, type: string, bytes: ArrayBuffer) => reply(() => client.upload(name, type, bytes)))
-  ipcMain.handle('data-url', (_e, path: string) => reply(() => client.dataUrl(path)))
-  ipcMain.on('chat-start', (event, id: string, body: unknown) => {
+  ipc.handle('cancel-browser-sign-in', () => client.cancelBrowserSignIn())
+  ipc.handle('sign-out', () => {
+    artifact.close()
+    return client.signOut()
+  })
+  ipc.handle('request', (_e, method: string, path: string, body?: unknown) => reply(() => client.request(method, path, body)))
+  ipc.handle('upload', (_e, name: string, type: string, bytes: ArrayBuffer) => reply(() => client.upload(name, type, bytes)))
+  ipc.handle('data-url', (_e, path: string) => reply(() => client.dataUrl(path)))
+  ipc.on('chat-start', (event, id: string, body: unknown) => {
     const emit = (message: object): void => { if (!event.sender.isDestroyed()) event.sender.send('chat', { id, ...message }) }
     client.chat(id, body, (events) => emit({ type: 'data', events }))
       .then(() => emit({ type: 'done' }), (e) => emit({ type: 'error', message: describe(e) }))
   })
-  ipcMain.on('chat-stop', (_e, id: string) => client.stopChat(id))
-  ipcMain.on('live-answer', (_e, ack: number, value: unknown) => client.live.answer(ack, value))
-  ipcMain.handle('set-settings', (_e, patch: Partial<Settings>) => {
+  ipc.on('chat-stop', (_e, id: string) => client.stopChat(id))
+  ipc.on('live-answer', (_e, ack: number, value: unknown) => client.live.answer(ack, value))
+  ipc.handle('set-settings', (_e, patch: Partial<Settings>) => {
     const settings = store.patchSettings(patch)
     const loginError = setMacLoginItem(settings.openAtLogin, patch.openAtLogin)
     const error = applySettings(settings)
     if (error) return { settings: store.patchSettings({ hotkey: '' }), error }
     return { settings, error: loginError }
   })
-  ipcMain.handle('save-text', async (_e, name: string, text: string) => {
-    if (!window) return false
-    const result = await dialog.showSaveDialog(window, {
-      defaultPath: name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim(),
-      filters: [{ name: 'Markdown', extensions: ['md'] }]
-    })
-    if (result.canceled || !result.filePath) return false
-    await writeFile(result.filePath, text, 'utf8')
-    return true
-  })
-  ipcMain.handle('check-for-updates', () => updates.check())
-  ipcMain.on('install-update', () => updates.install())
-  ipcMain.on('open-external', (_e, url: string) => openExternal(url))
-  ipcMain.on('notify', (_e, title: string, body: string) => {
+  ipc.handle('save-text', (_e, name: string, text: string) => saveFile(name, { name: 'Markdown', extensions: ['md'] }, text))
+  ipc.handle('artifact-open', (_e, key: string, id: string, look: Look) => reply(() => artifact.open(key, id, look)))
+  ipc.on('artifact-place', (_e, place: Place | null) => artifact.place(place))
+  ipc.handle('artifact-picture', () => artifact.picture().catch(() => null))
+  ipc.on('artifact-tell', (_e, key: string, page: number, message: { type: string }) => artifact.tell(key, page, message))
+  ipc.handle('artifact-print', (_e, key: string) => reply(() => artifact.print(key)))
+  ipc.handle('artifact-save', (_e, key: string, title: string) => reply(async () =>
+    saveFile(`${title.slice(0, 100)}.pdf`, { name: 'PDF', extensions: ['pdf'] }, await artifact.pdf(key))))
+  ipc.on('artifact-close', () => artifact.close())
+  // These two come from the page around an artifact, and `hear` makes sure of that.
+  ipcMain.on('artifact-connect', (event, page: number, path: string) => artifact.hear(event.senderFrame, { type: 'connect', page, path }))
+  ipcMain.on('artifact-message', (event, page: number, data: unknown) => artifact.hear(event.senderFrame, { type: 'message', page, data }))
+  ipc.handle('check-for-updates', () => updates.check())
+  ipc.on('install-update', () => updates.install())
+  ipc.on('open-external', (_e, url: string) => openExternal(url))
+  ipc.on('notify', (_e, title: string, body: string) => {
     if (window?.isFocused() || !Notification.isSupported()) return
     // A Mac already shows the app's own icon, and would put this one next to it.
     const notification = new Notification({ title, body, ...(isMac ? {} : { icon: join(resources, 'icon.png') }) })
@@ -358,7 +395,14 @@ if (!app.requestSingleInstanceLock()) {
     if (profile && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true)
     store = new Store()
     client = new Client(store)
-    client.onSignedOut = (message) => window?.webContents.send('signed-out', message)
+    client.onSignedOut = (message) => {
+      artifact.close()
+      window?.webContents.send('signed-out', message)
+    }
+    artifact = new ArtifactView(client, () => window)
+    artifact.openExternal = openExternal
+    artifact.onContents = addContextMenu
+    artifact.news = (news) => window?.webContents.send('artifact', news)
     client.live.emit = (news) => window?.webContents.send('live', news)
     updates = new Updates()
     updates.onChange = (status) => window?.webContents.send('updates', status)

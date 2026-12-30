@@ -1,0 +1,84 @@
+import { readFileSync } from 'node:fs'
+
+/** Artifacts for the test server: one that anyone could have made, and one with tools. */
+
+const tools = [{ name: 'calendar.search_events', read_only: true }, { name: 'gmail.send_email', read_only: false }]
+const artifact = (id, title, tools = []) => ({
+  id, title, tools, user_id: '1', user: { id: '1', name: 'Test User' }, version_id: 'v1', write_access: true, updated_at: 1_798_000_000,
+  data: { files: [{ path: 'index.html', size: 1 }], tools: tools.map((tool) => tool.name) }
+})
+export const ARTIFACTS = [
+  artifact('11111111-1111-4111-8111-111111111111', 'Packing list'),
+  artifact('22222222-2222-4222-8222-222222222222', 'Team calendar', tools)
+]
+export const ROWS = 120
+
+/** A saved chat whose reply made an artifact. */
+export function chatWith({ id, title }) {
+  const chat = { id: 'chat-1', title: 'Make me a packing list', updated_at: 1_798_000_000 }
+  const message = (id, parentId, role, more) => ({ id, parentId, childrenIds: [], role, model: 'test', done: true, timestamp: 1_798_000_000, ...more })
+  const output = [
+    { type: 'function_call', call_id: 'c1', name: 'manage_artifact', status: 'completed', arguments: JSON.stringify({ method: 'create', title }) },
+    { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title, files: [], tools: [] }) }] },
+    { type: 'message', content: [{ type: 'output_text', text: 'Here is your list. Tick things off as you pack them.' }] }
+  ]
+  const messages = { q: { ...message('q', null, 'user', { content: chat.title }), childrenIds: ['a'] }, a: message('a', 'q', 'assistant', { content: '', output }) }
+  return { '/api/v1/chats/': [chat], '/api/v1/chats/chat-1': { ...chat, chat: { history: { currentId: 'a', messages } } } }
+}
+
+/**
+ * What Open WebUI puts at the top of every artifact's page, as far as these tests need it. Point ARTIFACT_PAGE_SCRIPT
+ * at backend/open_webui/utils/artifact_page.js in its source code to test with the real one.
+ */
+const SCRIPT = process.env.ARTIFACT_PAGE_SCRIPT ? readFileSync(process.env.ARTIFACT_PAGE_SCRIPT, 'utf8') : `{
+  const app = parent.parent, waiting = new Map(), watchers = []
+  let state = {}, port, count = 0, begin
+  const connected = new Promise((resolve) => (begin = resolve))
+  const request = async (type, data) => {
+    await connected
+    return new Promise((resolve, reject) => { waiting.set(++count, { resolve, reject }); port.postMessage({ type, id: count, ...data }) })
+  }
+  const show = (theme) => (document.documentElement.dataset.theme = theme)
+  show(new URLSearchParams(location.search).get('theme'))
+  window.openwebui = {
+    get: async (key) => (await connected, state[key] ?? null),
+    set: (key, value) => { state[key] = value; return request('set', { key, value }) },
+    watch: (key, callback) => { watchers.push([key, callback]); connected.then(() => callback(state[key] ?? null)) },
+    call: (name, args = {}) => request('call', { name, arguments: args })
+  }
+  addEventListener('message', ({ source, data, ports }) => {
+    if (source !== app || data?.type !== 'artifact:connected') return
+    port = ports[0]
+    state = data.state
+    port.onmessage = ({ data }) => {
+      if (data.type === 'result') 'error' in data ? waiting.get(data.id).reject(new Error(data.error)) : waiting.get(data.id).resolve(data.value)
+      if (data.type === 'context') show(data.context.theme)
+      if (data.type === 'change') { Object.assign(state, data.changes); for (const [key, callback] of watchers) callback(state[key] ?? null) }
+    }
+    begin()
+  })
+  app.postMessage({ type: 'artifact:connect', path: location.pathname }, '*')
+}`
+
+const HTML = ({ title, tools }) => `<!doctype html><html><head><script>${SCRIPT}</script><style>
+  body { margin: 24px; font: 15px system-ui; background: #fff; color: #1a2120 }
+  [data-theme=dark] body { background: #171717; color: #e5e5e5 }
+  .bar { display: flex; gap: 12px; align-items: center }
+  @media print { .bar { display: none } }
+</style></head><body>
+<h1>${title}</h1>
+<div class="bar"><button id="print" onclick="print()">Print</button> <button id="save" onclick="openwebui.set('ticked', 1)">Tick</button>
+<a id="link" href="https://example.com/here?a=1">A link</a> <a id="blank" target="_blank" href="https://example.com/there">Another one</a></div>
+${Array.from({ length: tools.length ? 3 : ROWS }, (_, i) => `<p>Item ${i + 1} on the list</p>`).join('\n')}
+</body></html>`
+
+/** Policies as in utils/artifacts.py: a page with tools reaches only its own files. */
+export function page(artifact, base) {
+  const sandbox = 'sandbox allow-scripts allow-forms allow-modals'
+  return {
+    html: HTML(artifact),
+    policy: artifact.tools.length
+      ? `${sandbox}; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; connect-src data: blob: ${base}; base-uri 'none'; form-action 'none'`
+      : `${sandbox} allow-downloads allow-popups`
+  }
+}

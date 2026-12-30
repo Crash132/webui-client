@@ -129,7 +129,7 @@ const unescape = (text: string): string =>
   text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&')
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const textOf = (parts: unknown): string => Array.isArray(parts)
+export const textOf = (parts: unknown): string => Array.isArray(parts)
   ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
   : typeof parts === 'string' ? parts : ''
 

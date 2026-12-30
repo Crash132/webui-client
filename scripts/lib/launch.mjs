@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { connect as dial } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -14,24 +15,24 @@ export async function until(what, seconds, check) {
   throw new Error(`Gave up after ${seconds} seconds waiting for ${what}`)
 }
 
+const port = 9222
+
+/** Whether anything still holds the port. */
+const portInUse = () => new Promise((resolve) => {
+  const socket = dial(port, '127.0.0.1', () => { socket.destroy(); resolve(true) })
+  socket.on('error', () => resolve(false))
+})
+
+/** What started lately, and what holds the port, for when an app that was closed isn't quite gone. */
+const leftovers = () => process.platform !== 'win32' ? '' : spawnSync('powershell', ['-NoProfile', '-Command', `
+  Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.State) held by $($_.OwningProcess)" }
+  Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-5) } | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId): $($_.Name) $($_.CommandLine)" }`], { encoding: 'utf8' }).stdout
+
 export const newProfile = () => mkdtempSync(join(tmpdir(), 'yavlo-'))
 
-/**
- * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
- * unless it is given one from an earlier start, or null for the one that people use.
- */
-export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address', stdio = 'ignore' } = {}) {
-  const port = 9222
-  const env = { ...process.env, ...(profile && { WEBUI_CLIENT_PROFILE: profile }) }
-  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio, detached: true })
-  app.on('error', (error) => { console.error(error); process.exit(1) })
-
-  // The portable version unpacks itself first, which can take a while.
-  const page = await until('the window', 90, async () => {
-    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => [])
-    return pages.find((p) => p.type === 'page')
-  })
-  const socket = new WebSocket(page.webSocketDebuggerUrl)
+/** Talks to one of the app's pages. */
+async function connect(target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
   let nextId = 0
   const send = (method, params = {}) => new Promise((resolve) => {
@@ -46,10 +47,33 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
   })
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value
+  return { send, evaluate }
+}
+
+/**
+ * Starts a built app, and waits until `shows` is on its first screen. It gets an empty profile of its own,
+ * unless it is given one from an earlier start, or null for the one that people use.
+ */
+export async function launch(exe, { extraArgs = [], profile = newProfile(), shows = 'Server address', stdio = 'ignore' } = {}) {
+  const env = { ...process.env, ...(profile && { WEBUI_CLIENT_PROFILE: profile }) }
+  const app = spawn(exe, [...extraArgs, `--remote-debugging-port=${port}`], { env, stdio, detached: true })
+  app.on('error', (error) => { console.error(error); process.exit(1) })
+
+  // The portable version unpacks itself first, which can take a while.
+  const page = await until('the window', 90, async () => {
+    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => [])
+    return pages.find((p) => p.type === 'page')
+  })
+  const { send, evaluate } = await connect(page)
 
   await until(`the screen with "${shows}"`, 30, async () => (await evaluate('document.body.innerText'))?.includes(shows))
   return {
     evaluate,
+    /** Another page of the app, once it is there: the first one whose address has `part` in it. */
+    async page(part) {
+      return connect(await until(`the page ${part}`, 20, async () =>
+        (await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json())).find((p) => p.url.includes(part))))
+    },
     async screenshot(file) {
       await wait(500)
       writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
@@ -60,6 +84,10 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
       else app.kill()
       await until('the app to close', 20, () => app.exitCode !== null || app.signalCode !== null)
+      // Something of it that stays behind would be in the way of the next start, and of updates.
+      await until('all of the app to be gone', 20, async () => !(await portInUse())).catch((error) => {
+        throw new Error(`${error.message}. There are:\n${leftovers()}`)
+      })
     }
   }
 }

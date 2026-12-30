@@ -1,3 +1,4 @@
+import type { ArtifactTool } from './artifacts'
 import type { LiveEvent } from './native'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -122,6 +123,25 @@ export type ChatEvent =
   | { id: string; type: 'done' }
   | { id: string; type: 'error'; message: string }
 
+/** How the app looks right now, which an artifact is told so that it can match. */
+export interface Look { theme: 'light' | 'dark'; language: string; font: string; fontSize: string }
+
+/** What an artifact's page starts with. */
+export interface ArtifactPage { tools: ArtifactTool[]; state: Record<string, unknown> }
+
+/** News from the view that shows an artifact. `key` is the one it was opened with. Whatever is in `data` came from its page. */
+export type ArtifactNews = { key: string } & (
+  /** The page is there and wants its saved data. It gets a new number each time it loads. */
+  | { type: 'connect'; page: number }
+  | { type: 'message'; page: number; data: Record<string, unknown> }
+  /** A link was clicked in an artifact with tools, whose pages can't reach other sites by themselves. */
+  | { type: 'link'; url: string }
+  | { type: 'failed'; message: string }
+)
+
+/** A place in the window, in CSS pixels. */
+export interface Place { x: number; y: number; width: number; height: number }
+
 export interface AppBridge {
   state(): Promise<AppState>
   connect(url: string): Promise<ConnectResult>
@@ -142,6 +162,18 @@ export interface AppBridge {
   setSettings(patch: Partial<Settings>): Promise<{ settings: Settings; error?: string }>
   saveText(name: string, text: string): Promise<boolean>
   openExternal(url: string): void
+  /** Loads an artifact in a view of its own, apart from this window's page. It stays hidden until it is given a place. */
+  openArtifact(key: string, id: string, look: Look): Promise<Reply<ArtifactPage>>
+  /** Puts it over a part of the window, or out of sight (null). */
+  placeArtifact(place: Place | null): void
+  /** A picture of it, for when something of ours has to be on top. */
+  pictureArtifact(): Promise<string | null>
+  tellArtifact(key: string, page: number, message: object): void
+  printArtifact(key: string): Promise<Reply<void>>
+  /** Resolves to whether a file was saved. */
+  saveArtifact(key: string, title: string): Promise<Reply<boolean>>
+  closeArtifact(): void
+  onArtifact(handler: (news: ArtifactNews) => void): () => void
   notify(title: string, body: string): void
   checkForUpdates(): Promise<void>
   installUpdate(): void

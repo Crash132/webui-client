@@ -52,6 +52,7 @@ export class LiveConnection {
   private flushing?: ReturnType<typeof setTimeout>
   private waiting = new Map<number, (value: unknown) => void>()
   private asked = 0
+  private artifact: string | null = null
 
   constructor(private request: Request, private token: () => Promise<string>) {}
 
@@ -107,6 +108,19 @@ export class LiveConnection {
     this.waiting.delete(ack)
   }
 
+  /** Asks for news about one artifact, or about none. */
+  watch(artifact: string | null): void {
+    if (this.artifact === artifact) return
+    if (this.artifact) this.socket?.emit('artifact:leave', { artifact_id: this.artifact })
+    this.artifact = artifact
+    this.join()
+  }
+
+  /** The server forgets this whenever the connection breaks. */
+  private join(): void {
+    if (this.artifact && this.id) this.socket?.emit('artifact:join', { artifact_id: this.artifact })
+  }
+
   stop(): void {
     clearInterval(this.timer)
     const { socket } = this
@@ -129,6 +143,7 @@ export class LiveConnection {
     if (this.id === id) return
     this.flush()
     this.id = id
+    this.join()
     this.emit({ id })
   }
 }

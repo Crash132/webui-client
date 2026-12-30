@@ -1,15 +1,21 @@
 import { Ghost, LoaderCircle, PanelLeft, SquarePen } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { ArtifactPanel } from './components/ArtifactPanel'
 import { Boundary } from './components/Boundary'
 import { ChatView } from './components/ChatView'
 import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
 import { SignIn } from './components/SignIn'
+import { cover } from './lib/covers'
 import { hasShortcutKey, shortcut } from './lib/platform'
 import { catchUp, currentChat, startNewChat, useStore } from './lib/store'
 
 const NARROW = 760
+const SIDEBAR = 268
+/** The least that a chat and an artifact can do with, next to each other. */
+const CHAT = 360
+const ARTIFACT = 400
 
 export function App() {
   const phase = useStore((s) => s.phase)
@@ -31,14 +37,44 @@ function Broken({ className }: { className: string }) {
   )
 }
 
+const useWidth = (): number => useSyncExternalStore((listener) => {
+  addEventListener('resize', listener)
+  return () => removeEventListener('resize', listener)
+}, () => innerWidth)
+
+/** The line between the chat and an artifact, to drag or to move with the arrow keys. */
+function Divider({ width, most, onChange }: { width: number; most: number; onChange: (width: number) => void }) {
+  const from = useRef<{ x: number; width: number } | null>(null)
+  return (
+    <div className="divider" role="separator" aria-orientation="vertical" aria-label="Width of the artifact" tabIndex={0}
+      aria-valuenow={Math.round(width)} aria-valuemin={ARTIFACT} aria-valuemax={most}
+      onPointerDown={(e) => { from.current = { x: e.clientX, width }; e.currentTarget.setPointerCapture(e.pointerId) }}
+      onPointerMove={(e) => { if (from.current) onChange(from.current.width + from.current.x - e.clientX) }}
+      onLostPointerCapture={() => { from.current = null }}
+      onKeyDown={(e) => {
+        const step = { ArrowLeft: 40, ArrowRight: -40 }[e.key]
+        if (step) { e.preventDefault(); onChange(width + step) }
+      }} />
+  )
+}
+
 function Workspace() {
   const [sidebar, setSidebar] = useState(() => innerWidth >= NARROW && localStorage.getItem('sidebar') !== 'hidden')
   const [settings, setSettings] = useState(false)
   const chat = useStore(currentChat)
   const toast = useStore((s) => s.toast)
+  const artifact = useStore((s) => !!s.artifact)
+  const windowWidth = useWidth()
+  const room = windowWidth - (sidebar && windowWidth >= NARROW ? SIDEBAR : 0)
+  const over = artifact && room < CHAT + ARTIFACT
+  const [wanted, setWanted] = useState(() => Number(localStorage.getItem('artifact-width')) || 0)
+  const width = Math.max(ARTIFACT, Math.min(wanted || room / 2, room - CHAT))
   const started = Object.keys(chat.history.messages).length > 0 || !!chat.id
 
   useEffect(() => localStorage.setItem('sidebar', sidebar ? 'shown' : 'hidden'), [sidebar])
+  useEffect(() => { if (wanted) localStorage.setItem('artifact-width', String(Math.round(wanted))) }, [wanted])
+  // There the list of chats is in front of everything.
+  useEffect(() => { if (artifact && sidebar && windowWidth < NARROW) return cover() }, [artifact, sidebar, windowWidth < NARROW])
   useEffect(() => window.app.onCommand((command) => {
     if (command === 'new-chat') startNewChat()
     if (command === 'settings') setSettings(true)
@@ -64,13 +100,14 @@ function Workspace() {
     return () => narrow.removeEventListener('change', change)
   }, [])
   // On a narrow window the list covers the chat, so get it out of the way once something is picked.
-  useEffect(() => { if (innerWidth < NARROW) setSidebar(false) }, [chat.key])
+  const opened = useStore((s) => s.artifact?.id)
+  useEffect(() => { if (innerWidth < NARROW) setSidebar(false) }, [chat.key, opened])
 
   return (
-    <div className={`workspace ${sidebar ? '' : 'no-sidebar'}`}>
+    <div className={`workspace ${sidebar ? '' : 'no-sidebar'} ${over ? 'covered' : artifact ? 'split' : ''}`} style={{ '--artifact': `${width}px` } as CSSProperties}>
       {sidebar && <Sidebar onHide={() => setSidebar(false)} onSettings={() => setSettings(true)} />}
       {sidebar && <div className="scrim" onClick={() => setSidebar(false)} />}
-      <main>
+      <main inert={over}>
         <header className="top drag">
           {!sidebar && <>
             <button className="icon" aria-label="Show sidebar" title={`Show sidebar (${shortcut('B')})`} onClick={() => setSidebar(true)}><PanelLeft size={18} /></button>
@@ -83,6 +120,10 @@ function Workspace() {
         </header>
         <Boundary resetOn={[chat.key]} fallback={<Broken className="center" />}><ChatView /></Boundary>
       </main>
+      {artifact && <Boundary fallback={<Broken className="artifact center" />}>
+        {!over && <Divider width={width} most={room - CHAT} onChange={(to) => setWanted(Math.max(ARTIFACT, Math.min(to, room - CHAT)))} />}
+        <ArtifactPanel over={over} />
+      </Boundary>}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       <div className="toast-area" role="status">{toast && <div className="toast">{toast}</div>}</div>
     </div>
