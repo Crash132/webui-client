@@ -24,20 +24,25 @@ let sent: Sent[] = []
 /** What the server says at once. Anything else waits until the test answers it. */
 let instant: Record<string, unknown> = {}
 
-const respond = (url: string, body: unknown, status = 200): Response =>
-  Object.defineProperty(new Response(JSON.stringify(body), { status }), 'url', { value: url })
+/** Where the server sends requests on to, if anywhere. */
+let redirect: ((url: URL) => string | undefined) | null = null
+
+const respond = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
 
 beforeEach(() => {
   sent = []
   instant = { '/api/config': CONFIG }
+  redirect = null
   fake.windows.length = 0
   fake.cookie = ''
   fake.fetch = (url, init) => new Promise((resolve, reject) => {
     const token = new Headers(init.headers).get('authorization')?.replace('Bearer ', '')
-    sent.push({ url, token, answer: (body, status) => resolve(respond(url, body, status)), fail: (message) => reject(new Error(message)) })
+    sent.push({ url, token, answer: (body, status) => resolve(respond(body, status)), fail: (message) => reject(new Error(message)) })
     init.signal?.addEventListener('abort', () => reject(init.signal!.reason))
     const { pathname } = new URL(url)
-    if (pathname in instant) resolve(respond(url, instant[pathname]))
+    const location = redirect?.(new URL(url))
+    if (location !== undefined) resolve(new Response(null, { status: 308, headers: { location } }))
+    else if (pathname in instant) resolve(respond(instant[pathname]))
   })
 })
 
@@ -159,7 +164,7 @@ test('a sign-in that is answered after changing servers is dropped', async () =>
 
 test('a saved sign-in that has expired says so', async () => {
   const { client, store, happened } = signedIn({ kind: 'token', token: 'old' })
-  fake.fetch = async (url) => (url.endsWith('/api/config') ? respond(url, CONFIG) : respond(url, { detail: '401' }, 401))
+  fake.fetch = async (url) => (url.endsWith('/api/config') ? respond(CONFIG) : respond({ detail: '401' }, 401))
   await client.resume()
   assert.match(client.problem ?? '', /has expired/)
   assert.equal(store.auth, null)
@@ -223,6 +228,76 @@ test('a server that was saved with HTTP stays as it is', async () => {
   assert.equal(client.user?.name, 'Me')
   assert.equal(store.auth?.token, 'sk')
   assert.ok(sent.every((s) => s.url.startsWith('http://192.168.1.20:3000/')))
+})
+
+// ------------------------------------------------------------------ redirects
+
+test('nothing is sent along when the server redirects elsewhere', async () => {
+  // Another host, another port, and the same host without encryption.
+  for (const elsewhere of [B, `${A}:8443`, 'http://a.example', '//b.example']) {
+    redirect = ({ origin, pathname }) => (origin === A ? elsewhere + pathname : undefined)
+    const { client, store, happened } = signedIn(session('secret'))
+    const refused = /The server redirects to https?:\/\//
+    await assert.rejects(client.request('GET', '/api/v1/chats/'), refused)
+    await assert.rejects(client.request('POST', '/api/v1/chats/new', { private: true }), refused)
+    await assert.rejects(client.upload('a.txt', 'text/plain', new ArrayBuffer(1)), refused)
+    await assert.rejects(client.chat('1', { private: true }, () => {}), refused)
+    await assert.rejects(client.artifactFile('/x', {}))
+    assert.equal(store.auth?.token, 'secret', 'that says nothing about the sign-in')
+    assert.deepEqual(happened, [])
+    const signIn = await client.signIn({ method: 'password', email: 'me', password: 'x' })
+    assert.match(signIn.status === 'error' ? signIn.message : '', refused)
+  }
+  assert.ok(sent.length > 0 && sent.every((s) => new URL(s.url).origin === A))
+})
+
+test('the live connection is not sent elsewhere either', async () => {
+  redirect = ({ origin, pathname }) => (origin === A ? B + pathname : undefined)
+  const { client } = signedIn(session('secret'))
+  client.live.start(A)
+  await until('a request', () => sent.length > 0)
+  await new Promise((resolve) => { setTimeout(resolve, 50) })
+  client.live.stop()
+  assert.ok(sent.every((s) => new URL(s.url).origin === A))
+})
+
+test('redirects within the server are followed', async () => {
+  redirect = ({ pathname }) => (pathname === '/api/old' ? '/api/new' : undefined)
+  instant['/api/new'] = { fine: true }
+  assert.deepEqual(await signedIn(session('secret')).client.request('GET', '/api/old'), { fine: true })
+  assert.deepEqual(sent.map((s) => [s.url, s.token]), [[`${A}/api/old`, 'secret'], [`${A}/api/new`, 'secret']])
+})
+
+test('a server that moves HTTP to HTTPS is used and saved with HTTPS', async () => {
+  for (const [typed, lands, url] of [
+    ['http://a.example', `${A}/api/config`, A],
+    ['http://a.example:3000', `${A}:3443/api/config/?x=1`, `${A}:3443`],
+    ['http://a.example', `${A}/sub/api/config`, `${A}/sub`]
+  ] as const) {
+    redirect = ({ protocol }) => (protocol === 'http:' ? lands : undefined)
+    instant = { '/api/config': CONFIG, '/api/config/': CONFIG, '/sub/api/config': CONFIG }
+    const { client, store } = signedIn(null, '')
+    const result = await client.connect(typed)
+    assert.equal(result.status === 'ok' && result.server.url, url)
+    assert.equal(store.serverUrl, url)
+  }
+})
+
+test('any other move is left to the person to decide', async () => {
+  for (const [typed, lands, message] of [
+    [A, `${B}/api/config`, /redirects to https:\/\/b\.example\./],
+    ['http://a.example', `${B}/api/config`, /redirects to https:\/\/b\.example\./],
+    ['http://a.example', `${A}/login`, /redirects to https:\/\/a\.example\./],
+    [A, 'http://a.example/api/config', /redirects to an unencrypted one/]
+  ] as const) {
+    sent = []
+    redirect = ({ origin }) => (origin === typed ? lands : undefined)
+    const { client, store } = signedIn(null, '')
+    const result = await client.connect(typed)
+    assert.match(result.status === 'error' ? result.message : '', message)
+    assert.equal(store.serverUrl, '')
+    assert.deepEqual(sent.map((s) => s.url), [`${typed}/api/config`])
+  }
 })
 
 // ------------------------------------------------------------- sign-in window

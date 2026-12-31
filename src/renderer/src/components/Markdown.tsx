@@ -2,8 +2,8 @@ import type { Token } from 'marked'
 import { memo, useMemo } from 'react'
 import { lex, renderToken } from '../lib/markdown'
 
-const Block = memo(({ token }: { token: Token; sources: number }) => {
-  const html = useMemo(() => renderToken(token), [token.raw])
+const Block = memo(({ token, sources }: { token: Token; sources: number }) => {
+  const html = useMemo(() => renderToken(token), [token.raw, token.type, sources])
   return <div className="block" dangerouslySetInnerHTML={{ __html: html }} />
 }, (a, b) => a.token.raw === b.token.raw && a.token.type === b.token.type && a.sources === b.sources)
 
