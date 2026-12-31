@@ -37,24 +37,68 @@ on saveAs(folder_, name_)
 		key code 36
 		delay 1.5
 	end tell
-	-- On a slow Mac the question about the folder can still be in the way, and then Save does nothing.
+	-- The question about the folder can still be in the way, and then a click on Save does nothing, however often.
+	-- Return answers that question, and presses Save if there is none.
 	repeat with try_ from 1 to 3
 		set button_ to findButton("Save")
 		set steps to steps & "In the dialog: " & seen
 		tell application "System Events" to click button_
-		repeat 10 times
-			delay 0.5
-			set seen to ""
-			set left_ to parts()
-			if (count of left_) is 0 then
-				set steps to steps & " Closed after Save " & try_ & "."
-				return
-			end if
-		end repeat
-		set steps to steps & " Still open after Save " & try_ & ". "
+		if closes(5) then
+			set steps to steps & " Closed after Save " & try_ & "."
+			return
+		end if
+		set steps to steps & " Still open after Save " & try_ & ". All of it: " & everything()
+		tell application "System Events"
+			set frontmost of (first process whose bundle identifier is "com.webuiclient.app") to true
+			key code 36
+		end tell
+		if closes(3) then
+			set steps to steps & " Closed after Return " & try_ & "."
+			return
+		end if
+		set steps to steps & " Still open after Return " & try_ & ". "
 	end repeat
 	error "The dialog doesn't close. " & steps
 end saveAs
+
+-- Whether all dialogs close within this many seconds.
+on closes(seconds_)
+	repeat seconds_ * 2 times
+		delay 0.5
+		if (count of parts()) is 0 then return true
+	end repeat
+	return false
+end closes
+
+-- What the dialogs hold, also behind and after the button that was looked for, to tell what is in the way.
+on everything()
+	set all_ to ""
+	set parts_ to parts()
+	tell application "System Events"
+		repeat with e in parts_
+			try
+				set role_ to role of e
+				if role_ is in {"AXButton", "AXMenuButton", "AXPopUpButton", "AXSheet", "AXTextField", "AXComboBox", "AXStaticText"} then
+					set all_ to all_ & role_
+					try
+						set all_ to all_ & " " & ((name of e) as text)
+					end try
+					try
+						set all_ to all_ & " = " & ((value of e) as text)
+					end try
+					try
+						if not (enabled of e) then set all_ to all_ & " (disabled)"
+					end try
+					try
+						if focused of e then set all_ to all_ & " (focused)"
+					end try
+					set all_ to all_ & "; "
+				end if
+			end try
+		end repeat
+	end tell
+	return all_
+end everything
 
 -- Everything in the app's dialogs, which are sheets on its window or windows of their own. Not what is in its window,
 -- because an artifact can have a button called Print too. It has to be a list before a loop goes through it: a loop
