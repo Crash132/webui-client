@@ -1154,6 +1154,8 @@ interface Run {
   idle: number
 }
 const runs = new Map<string, Run>()
+/** Replies whose chat is being compacted, for when that chat is opened meanwhile. The saved chat doesn't say so. */
+const compacting = new Map<string, native.Item[]>()
 
 function forgetRun(messageId: string): void {
   clearTimeout(runs.get(messageId)?.timer)
@@ -1370,9 +1372,10 @@ function resumeRun(key: string, saved: any): void {
   if (!runsReplies() || chat.streaming || last?.role !== 'assistant' || last.done !== false) return
   if (saved.run_ids && !saved.run_ids.length && !native.pendingQuestion(last.output)) return
   runs.set(last.id, { key, temporary: null, started: true, checking: false, idle: 0 })
+  const output = last.output as native.Item[] | undefined
   setChat(key, { streaming: {
     messageId: last.id, startedAt: last.timestamp * 1000,
-    draft: { ...tree.emptyDraft(), output: last.output as native.Item[] | undefined, sequence: saved.stream_sequences?.[last.id], sources: last.sources ?? [] }
+    draft: { ...tree.emptyDraft(), output: output?.length ? output : compacting.get(last.id) ?? output, sequence: saved.stream_sequences?.[last.id], sources: last.sources ?? [] }
   } })
   void check(last.id)
 }
@@ -1418,6 +1421,7 @@ let listTimer: ReturnType<typeof setTimeout> | undefined
 function receiveLive({ id, events }: Live): void {
   if (id !== undefined) {
     if (state.app) set({ app: { ...state.app, liveId: id } })
+    compacting.clear()
     // Catch up on whatever was missed.
     for (const messageId of runs.keys()) void check(messageId)
     if (id) { artifacts.catchUp(); saveModels() }
@@ -1433,6 +1437,9 @@ function receiveLive({ id, events }: Live): void {
     if (run && !run.temporary && event.chat_id && !state.open[run.key]?.id) setChat(run.key, { id: event.chat_id })
     if (event.ack !== undefined) ask(messageId, event)
     else if (streaming) drafts.set(messageId, native.applyLive(drafts.get(messageId) ?? streaming.draft, event.data))
+    const { output } = event.data.data ?? {}
+    if (native.isCompacting(output)) compacting.set(messageId, output)
+    else if (Array.isArray(output)) compacting.delete(messageId)
     if (streaming && event.data.type === 'request:interaction:done') setStreaming(messageId, { question: undefined })
     aside(event)
   }
