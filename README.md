@@ -97,6 +97,9 @@ The app says **Compacting context…** while that goes on.
 What the model did on the way to its answer, such as thinking and using tools, is folded into one line. Click it
 to see each step.
 
+While a model works through a list of tasks, the list is above the message box, with what is done and what it is doing
+now. Click it to fold it into one line. It goes away when the tasks or the reply are done.
+
 The pages and files it read are behind one button under the reply, with the ones it cites first. A page that was
 read more than once is listed once, with all its numbers.
 
@@ -138,7 +141,9 @@ A model can save pages and small apps on the server, which Open WebUI calls arti
 or opens one, it opens in a panel next to the chat. Drag the line between them to change its width. In a narrow
 window the panel covers the chat, and **Back to chat** closes it. The reply keeps a card that opens it again. A chat
 with artifacts also has a button for them at the top right, which shows how many there are and opens the only one, or
-a list. **Artifacts** in the sidebar lists those of all chats.
+a list. **Artifacts** in the sidebar lists those of all chats. Choosing one there also opens the chat it is from. The
+server doesn't save which chat that is, so the app looks through your chats from that time. It can't find one that was
+archived or deleted, or that is someone else's.
 
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
 does the same. A dark artifact turns light while it prints.

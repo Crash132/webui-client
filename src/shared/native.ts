@@ -178,6 +178,20 @@ export const draftMessage = (message: Message, draft: Draft): Message => ({
   ...(draft.usage ? { usage: draft.usage } : {})
 })
 
+// -------------------------------------------------------------------- tasks
+
+/** One step on the list a model keeps while it works on something bigger. Open WebUI calls them to-dos. */
+export interface Task { text: string; status: 'pending' | 'in_progress' | 'completed' | 'cancelled' }
+
+/** Reads the list from a saved chat or a live event, which both have it under the same name. */
+export function tasksIn(from: any): Task[] {
+  return (Array.isArray(from?.todos) ? from.todos as any[] : []).filter((task) => typeof task?.content === 'string' && task.content.trim()).map(({ content, status }) =>
+    ({ text: content, status: ['in_progress', 'completed', 'cancelled'].includes(status) ? status : 'pending' }))
+}
+
+/** Whether there is still something to do. */
+export const unfinished = (tasks: Task[]): boolean => tasks.some(({ status }) => status === 'pending' || status === 'in_progress')
+
 // ---------------------------------------------------------------- questions
 
 /** What a server says about how a model is set up. */

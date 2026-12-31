@@ -257,6 +257,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .to-bottom { position: absolute; top: -46px; left: 50%; translate: -50%; width: 36px; height: 36px; border-radius: 50%; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; place-items: center; }
 .banner { background: var(--danger-soft); color: var(--danger); border-radius: 10px; padding: 8px 14px; margin-bottom: 8px; font-size: .92em; }
 .banner .link { color: inherit; text-decoration: underline; }
+.tasks { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; font-size: .93em; }
+.tasks > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 14px; color: var(--soft); text-align: left; }
+.tasks > button svg { flex: none; }
+.tasks > button b { flex: none; font-weight: 500; }
+.tasks > button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tasks .turned { rotate: 90deg; }
+.tasks ol { list-style: none; margin: 0; padding: 0 14px 10px; display: grid; gap: 5px; max-height: 25vh; overflow-y: auto; user-select: text; }
+.tasks li { display: flex; gap: 8px; color: var(--soft); }
+.tasks li svg { flex: none; margin-top: .25em; }
+.tasks li span { min-width: 0; overflow-wrap: anywhere; }
+.tasks li.in_progress { color: var(--ink); }
+.tasks li.in_progress svg { color: var(--accent); }
+.tasks li:is(.completed, .cancelled) span { text-decoration: line-through; }
 
 .composer { background: var(--raised); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }

@@ -24,9 +24,11 @@ export interface SavedChat {
   id: string
   title: string
   pinned: boolean
+  created_at: number
   updated_at: number
   folder_id: string | null
   chat: any
+  todos?: object[]
 }
 
 export interface SavedFolder {
@@ -48,6 +50,9 @@ export interface SavedArtifact {
   state: Record<string, unknown>
   write_access: boolean
   user: { id: string; name: string }
+  /** In nanoseconds, unlike those of chats. */
+  created_at: number
+  updated_at: number
 }
 
 class Refusal extends Error {
@@ -97,7 +102,7 @@ export class FakeServer {
 
   addChat(title: string, extra: Partial<SavedChat> = {}): string {
     const id = randomUUID()
-    this.chats.set(id, { id, title, pinned: false, folder_id: null, updated_at: ++this.clock, chat: { history: { currentId: null, messages: {} } }, ...extra })
+    this.chats.set(id, { id, title, pinned: false, folder_id: null, created_at: ++this.clock, updated_at: this.clock, chat: { history: { currentId: null, messages: {} } }, ...extra })
     return id
   }
 
@@ -110,8 +115,9 @@ export class FakeServer {
   addArtifact(title: string, extra: Partial<SavedArtifact> = {}): SavedArtifact {
     const tools = extra.tools ?? []
     const user = extra.user ?? { id: 'me', name: 'Me' }
+    const now = ++this.clock * 1e9
     const artifact = {
-      user_id: user.id, id: randomUUID(), title, state: {}, write_access: true, user, tools,
+      created_at: now, updated_at: now, user_id: user.id, id: randomUUID(), title, state: {}, write_access: true, user, tools,
       data: { files: [{ path: 'index.html', size: 1 }], tools: tools.map((tool) => tool.name) }, ...extra
     }
     this.artifacts.set(artifact.id, artifact)
@@ -163,7 +169,7 @@ export class FakeServer {
       case 'GET /api/v1/chats/pinned': return this.list((chat) => chat.pinned)
       case 'GET /api/v1/chats/':
         // models/chats.py: leaves out pinned chats, and ones in folders unless told otherwise.
-        return this.page(this.list((chat) => !chat.pinned && (query.get('include_folders') === 'true' || !chat.folder_id)), query, 60)
+        return this.page(this.list((chat) => (!chat.pinned || query.get('include_pinned') === 'true') && (query.get('include_folders') === 'true' || !chat.folder_id)), query, 60)
       case 'GET /api/v1/chats/search':
         return this.search(query.get('text')!)
     }
@@ -292,7 +298,7 @@ export class FakeServer {
 
   private list(which: (chat: SavedChat) => boolean): object[] {
     return [...this.chats.values()].filter(which).sort((a, b) => b.updated_at - a.updated_at)
-      .map(({ id, title, updated_at }) => ({ id, title, updated_at }))
+      .map(({ id, title, created_at, updated_at }) => ({ id, title, created_at, updated_at }))
   }
 
   private page(items: object[], query: URLSearchParams, size: number): object[] {

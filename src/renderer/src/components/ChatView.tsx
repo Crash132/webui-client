@@ -6,6 +6,7 @@ import { Boundary } from './Boundary'
 import { CodeGreeting, CodeNotice } from './Code'
 import { Composer } from './Composer'
 import { MessageView } from './MessageView'
+import { Tasks } from './Tasks'
 
 export function ChatView() {
   const chat = useStore(currentChat)
@@ -26,9 +27,10 @@ export function ChatView() {
   useLayoutEffect(() => { if (chat.streaming) toBottom() }, [chat.streaming?.messageId])
   useLayoutEffect(() => {
     if (!column.current) return
-    // Catches everything that makes the page longer: new words, but also pictures that finish loading.
+    // Catches everything that makes the page longer, such as new words or pictures that finish loading, or the room for it smaller.
     const observer = new ResizeObserver(() => { if (following.current) toBottom() })
     observer.observe(column.current)
+    if (scroller.current) observer.observe(scroller.current)
     return () => observer.disconnect()
   }, [empty])
 
@@ -60,6 +62,7 @@ export function ChatView() {
         {chat.saveError && <div className="banner" role="alert">This chat isn't saved on the server. {chat.saveError} <button className="link" onClick={() => retrySave(chat.key)}>Try again</button></div>}
         {gone && <div className="banner" role="alert">This chat uses {chat.model}, which isn't available any more. <button className="link" onClick={(e) => { e.stopPropagation(); dispatchEvent(new Event('models:open')) }}>Pick another model</button></div>}
         {chat.code && <CodeNotice chat={chat} />}
+        <Tasks chat={chat} />
         <Composer key={chat.key} chatKey={chat.key} />
         {empty ? !chat.code && <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>}
       </div>

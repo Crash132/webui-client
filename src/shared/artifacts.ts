@@ -15,6 +15,8 @@ export interface Artifact {
   title: string
   user_id?: string
   user?: { name?: string } | null
+  /** Both in nanoseconds. */
+  created_at?: number
   updated_at?: number
   version_id?: string
   data?: unknown
@@ -74,6 +76,30 @@ function collect(output: unknown, made: Map<string, MadeArtifact>): void {
       })
     }
   }
+}
+
+/** Whether a reply in a chat, as the server saved it, made or changed an artifact. */
+export const cameFrom = (chat: any, id: string): boolean =>
+  Object.values<any>(chat?.history?.messages ?? {}).some((message) => artifactsIn(message?.output).some((artifact) => artifact.id === id))
+
+/** A chat reaches from its start to its last message, both in seconds. */
+interface Span { id: string; created_at?: number; updated_at: number }
+
+/** While a reply is written, a chat's last message is the question before it. */
+const LONGEST_REPLY = 3600
+
+/** Whether something in a chat may have happened at a time or later. */
+export const goesOnAfter = (chat: Span, nanoseconds: number): boolean => chat.updated_at + LONGEST_REPLY >= nanoseconds / 1e9
+
+/**
+ * The server doesn't save which chat an artifact is from, but its reply is in that chat. These are the chats it can
+ * be in, going by the time: first where the artifact may have been made, then where it was last changed. Of
+ * several, the one that had only just begun is the likeliest.
+ */
+export function chatsAround(chats: Span[], { created_at: made, updated_at: changed }: Artifact): string[] {
+  const at = (time = NaN): string[] => chats.filter((chat) => (chat.created_at ?? 0) <= time / 1e9 && goesOnAfter(chat, time))
+    .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)).map((chat) => chat.id)
+  return [...new Set([...at(made), ...at(changed)])]
 }
 
 /** What the server asks to have opened beside the chat: an artifact, or something that only the web page can show. */
