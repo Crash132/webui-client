@@ -17,6 +17,16 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
+/** Takes the place of the address in a redirect that isn't followed. */
+const REFUSED = 'x-refused-redirect'
+
+/** The server passed a request on to another address, where it was not sent. */
+class Redirected extends HttpError {
+  constructor(readonly to: string) {
+    super(0, `The server redirects to ${new URL(to).origin}. If that is your server's address, connect to it instead.`)
+  }
+}
+
 interface TokenReply {
   token?: string
   expires_at?: number | null
@@ -53,7 +63,7 @@ export class Client {
   user: User | null = null
   problem: string | null = null
   onSignedOut: (message: string) => void = () => {}
-  readonly live = new LiveConnection((url, init) => this.ses.fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }), () => this.freshToken())
+  readonly live = new LiveConnection((url, init) => this.ask(this.ses, url, init), () => this.freshToken())
 
   private ses: Session
   /** For requests that must not be repeated; see `once`. */
@@ -83,6 +93,16 @@ export class Client {
       const headers = details.requestHeaders
       for (const key of Object.keys(headers)) if (/^(sec-fetch-.*|origin|referer)$/i.test(key)) delete headers[key]
       callback({ requestHeaders: headers })
+    })
+    // Chromium would send the sign-in, and often what was being sent, along to wherever a redirect leads.
+    // Without an address it takes the redirect for an ordinary answer, and `ask` turns that into an error.
+    ses.webRequest.onHeadersReceived(({ url, statusCode, responseHeaders = {} }, callback) => {
+      const location = Object.entries(responseHeaders).find(([key]) => key.toLowerCase() === 'location')?.[1][0]
+      if (location === undefined || statusCode < 300 || statusCode > 399) return callback({})
+      const to = URL.parse(location, url)
+      if (to?.origin === new URL(url).origin) return callback({})
+      const others = Object.entries(responseHeaders).filter(([key]) => key.toLowerCase() !== 'location')
+      callback({ responseHeaders: { ...Object.fromEntries(others), ...(to ? { [REFUSED]: [to.href] } : {}) } })
     })
     return ses
   }
@@ -121,13 +141,21 @@ export class Client {
 
   // ---------------------------------------------------------------- requests
 
+  /** Every request to the server goes through here. Redirects are only followed within the same server. */
+  private async ask(ses: Session, url: string, init: RequestInit): Promise<Response> {
+    const response = await ses.fetch(url, { ...init, credentials: 'omit', cache: 'no-store' })
+    const to = response.headers.get(REFUSED)
+    if (to === null) return response
+    void response.body?.cancel()
+    throw new Redirected(to)
+  }
+
   private send(path: string, init: RequestInit = {}, base = this.server?.url): Promise<Response> {
     if (!base) throw new HttpError(0, 'Not connected to a server.')
     const target = new URL(base + path)
     if (target.origin !== new URL(base).origin) throw new HttpError(0, 'Refused a request outside the server.')
-    init = { ...init, credentials: 'omit', cache: 'no-store' }
     const once = init.method === 'POST' && (path === '/api/chat/completions' || path === '/api/v1/chats/new')
-    return once ? this.once(target.href, init) : this.ses.fetch(target.href, init)
+    return once ? this.once(target.href, init) : this.ask(this.ses, target.href, init)
   }
 
   /** One of an artifact's own files. Its address is the sign-in to it, so nothing of ours goes along. */
@@ -148,7 +176,7 @@ export class Client {
     const { single } = this
     if (!this.singles++) await single.closeAllConnections()
     try {
-      return await single.fetch(url, init)
+      return await this.ask(single, url, init)
     } finally {
       this.singles--
     }
@@ -385,17 +413,28 @@ export class Client {
   }
 
   private async probe(url: string, stop: AbortSignal): Promise<Server> {
-    const response = await this.send('/api/config', { signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]) }, url)
+    let response: Response
+    try {
+      response = await this.send('/api/config', { signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]) }, url)
+    } catch (e) {
+      if (!(e instanceof Redirected)) throw e
+      const from = new URL(url)
+      const to = new URL(e.to)
+      if (from.protocol === 'https:' && to.protocol === 'http:') {
+        throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
+      }
+      // http → https on the same host, so sign-in goes there encrypted. Any other address could be anyone's.
+      const base = /^(.*)\/api\/config\/?$/.exec(to.pathname)?.[1]
+      if (from.protocol === 'http:' && to.protocol === 'https:' && to.hostname === from.hostname && base !== undefined) {
+        return this.probe(to.origin + base, stop)
+      }
+      throw e
+    }
     const config = await this.json<ServerConfig>(response).catch(() => null)
     if (!config || typeof config !== 'object' || !config.features) {
       throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
     }
-    // Follow http → https and similar redirects, so sign-in goes to the final address.
-    const landed = response.url ? response.url.replace(/\/api\/config$/, '') : url
-    if (url.startsWith('https:') && !landed.startsWith('https:')) {
-      throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
-    }
-    return { url: landed, config }
+    return { url, config }
   }
 
   /** Picks up where the last run left off. */

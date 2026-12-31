@@ -380,3 +380,18 @@ test('a reply says so while the server compacts the chat', async () => {
   server.finish(later.chat, later.reply)
   await until('the reply to end', () => waiting() === undefined)
 })
+
+test('numbers become citations once their sources arrive', async () => {
+  const { Markdown } = await load<typeof import('../src/renderer/src/components/Markdown.tsx')>('src/renderer/src/components/Markdown.tsx')
+  const place = document.createElement('div')
+  const root = createRoot(place)
+  const cited = (): string[] => texts('.cite', place)
+  root.render(createElement(Markdown, { text: 'A fact [1].', sources: 0 }))
+  await until('the text', () => place.textContent!.includes('A fact [1].'))
+  assert.deepEqual(cited(), [])
+  root.render(createElement(Markdown, { text: 'A fact [1].', sources: 1 }))
+  await until('the citation', () => cited().length === 1)
+  root.render(createElement(Markdown, { text: 'A fact [1].', sources: 0 }))
+  await until('plain text again', () => !cited().length)
+  root.unmount()
+})

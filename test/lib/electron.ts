@@ -30,7 +30,17 @@ export class FakeSession extends EventEmitter {
   }
   protocol = { handle: (scheme: string, handler: (request: Request) => Promise<Response>) => { this.pages.set(scheme, handler) } }
   cookies = { get: async () => (fake.cookie ? [{ value: fake.cookie }] : []) }
-  fetch: Fetch = (url, init) => fake.fetch(url, init)
+  /** Follows redirects as Electron does: with every header, to anywhere, and without saying where it ended up. */
+  fetch: Fetch = async (url, init) => {
+    const response = await fake.fetch(url, init)
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response
+    let headers = Object.fromEntries([...response.headers].map(([key, value]) => [key, [value]]))
+    this.headersReceived?.({ url, statusCode: response.status, responseHeaders: headers }, (answer) => { headers = answer.responseHeaders ?? headers })
+    if (!headers.location) return new Response(null, { status: response.status, headers: Object.entries(headers).map(([key, [value]]) => [key, value!]) })
+    if (init.redirect === 'error') throw new Error("Attempted to redirect, but redirect policy was 'error'")
+    const same = response.status > 303 || !init.method
+    return this.fetch(new URL(headers.location[0]!, url).href, same ? init : { ...init, method: 'GET', body: undefined })
+  }
   setCertificateVerifyProc(): void {}
   setPermissionRequestHandler(handler: FakeSession['permissionRequest']): void { this.permissionRequest = handler }
   setPermissionCheckHandler(handler: FakeSession['permissionCheck']): void { this.permissionCheck = handler }
