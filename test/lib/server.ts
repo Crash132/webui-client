@@ -36,6 +36,8 @@ export interface SavedFolder {
   parent_id: string | null
   is_expanded: boolean
   write_access: boolean
+  machine_id?: string | null
+  directory?: string | null
 }
 
 export interface SavedArtifact {
@@ -62,6 +64,14 @@ export class FakeServer {
   /** Whether folders are on, and allowed. */
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
+  /** What GET /api/v1/machines/ lists. */
+  machines: { id: string; name: string }[] = []
+  /** By machine, the agents that answer on it. A machine that is off has none. */
+  agents: Record<string, any[]> = {}
+  /** By chat, the folder on its machine that it is in. Without one it is in the machine's own. */
+  directories = new Map<string, string>()
+  /** Where each reply of an agent was written. */
+  ran: { chat: string; machine: string; directory: string }[] = []
   settings: any = { ui: {} }
   /** GET /api/config, as an administrator can change it while the app is open. */
   config: any = { name: 'Test', version: '0.14.3', features: {} }
@@ -132,7 +142,9 @@ export class FakeServer {
 
   private answer(method: string, path: string, query: URLSearchParams, body: any): unknown {
     switch (`${method} ${path}`) {
-      case 'GET /api/models': return { data: this.models }
+      // main.py: a machine that doesn't answer adds nothing, and is no error.
+      case 'GET /api/models': return { data: [...this.models, ...this.agents[query.get('machine_id') ?? ''] ?? []] }
+      case 'GET /api/v1/machines/': return this.machines
       case 'GET /api/config': return this.config
       case 'GET /api/v1/auths/': return this.user
       // routers/tools.py: leaves out tools that are switched off or that this person can't use, but not skills.
@@ -146,19 +158,29 @@ export class FakeServer {
       case 'POST /api/chat/completions': return this.complete(body)
       case 'POST /api/v1/chats/new':
         this.mustWrite(body.folder_id)
+        this.mustFit(body.folder_id, body.chat.machine_id)
         return this.chats.get(this.addChat(body.chat.title, { chat: body.chat, folder_id: body.folder_id ?? null }))
       case 'GET /api/v1/chats/pinned': return this.list((chat) => chat.pinned)
       case 'GET /api/v1/chats/':
         // models/chats.py: leaves out pinned chats, and ones in folders unless told otherwise.
         return this.page(this.list((chat) => !chat.pinned && (query.get('include_folders') === 'true' || !chat.folder_id)), query, 60)
       case 'GET /api/v1/chats/search':
-        return this.list((chat) => chat.title.toLowerCase().includes(query.get('text')!.toLowerCase()))
+        return this.search(query.get('text')!)
+    }
+    // routers/machines.py: passed on to the machine, which keeps a folder for each chat.
+    const [, machine = '', at = ''] = /^\/api\/v1\/machines\/([^/]+)\/chats\/([^/]+)\/files\/cwd$/.exec(path) ?? []
+    if (method === 'POST' && machine) {
+      if (!this.agents[decodeURIComponent(machine)]) throw new Refusal(502, 'The machine is off')
+      this.directories.set(at, body.path)
+      return { cwd: body.path }
     }
     if (path.startsWith('/api/v1/artifacts/')) return this.answerArtifacts(method, path.slice('/api/v1/artifacts/'.length), query, body)
     if (path.startsWith('/api/v1/folders/')) return this.answerFolders(method, path.slice('/api/v1/folders/'.length), query, body)
     const inFolder = /^\/api\/v1\/chats\/folder\/([^/]+)\/list$/.exec(path)?.[1]
     // Ten at a time, pinned ones included.
     if (method === 'GET' && inFolder) return this.page(this.list((chat) => chat.folder_id === inFolder), query, 10)
+    const [, chatId = '', messageId = ''] = /^\/api\/v1\/chats\/([^/]+)\/messages\/([^/]+)\/resolve$/.exec(path) ?? []
+    if (method === 'POST' && messageId) return this.resolve(chatId, messageId, body)
     const [, id = '', action = ''] = /^\/api\/v1\/chats\/([^/]+)\/?(.*)$/.exec(path) ?? []
     const chat = this.chats.get(id)
     // routers/chats.py: a chat that isn't there is a 401.
@@ -185,6 +207,34 @@ export class FakeServer {
 
   private mustWrite(folderId: string | null | undefined): void {
     if (folderId && !this.folders.get(folderId)?.write_access) throw new Refusal(404, "We could not find what you're looking for :/")
+  }
+
+  /** utils/machines: a folder that is set to a machine takes no chats on another. */
+  private mustFit(folderId: string | null | undefined, machine: string | null | undefined): void {
+    const own = this.folders.get(folderId ?? '')?.machine_id
+    if (own && machine && own !== machine) throw new Refusal(409, 'Chats in this folder run on its machine')
+  }
+
+  /** models/chats.py: "folder:" and "pinned:" narrow it down. Any folder with the name counts, wherever it is, and more than one adds up. */
+  private search(text: string): object[] {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+    const named = words.filter((word) => word.startsWith('folder:')).map((word) => word.slice('folder:'.length))
+    const inside = new Set([...this.folders.values()].filter((f) => named.includes(f.name.toLowerCase())).map((f) => f.id))
+    for (const id of inside) for (const f of this.folders.values()) if (f.parent_id === id) inside.add(f.id)
+    const wanted = words.filter((word) => !/^(folder|pinned):/.test(word)).join(' ')
+    return this.list((chat) => chat.title.toLowerCase().includes(wanted) && (!named.length || inside.has(chat.folder_id!)) &&
+      (!words.includes('pinned:true') || chat.pinned))
+  }
+
+  /** utils/tool_approval.py, for what an agent asks. The agent looks for the answer in the saved chat. */
+  private resolve(chatId: string, messageId: string, body: any): object {
+    const reply = this.chats.get(chatId)?.chat.history.messages[messageId]
+    const call = reply?.output?.find((item: any) => item.type === 'function_call' && item.call_id === body.call_id)
+    if (!call) throw new Refusal(404, 'Tool call not found.')
+    if (reply.done || call.status !== 'pending' || call.agent_resolution) throw new Refusal(409, 'Agent request is no longer pending')
+    if ((body.action === 'answer') !== (call.name === 'ask_user') && body.action !== 'reject') throw new Refusal(400, 'Invalid response for this agent request')
+    Object.assign(call, { agent_resolution: body, status: 'queued' })
+    return { status: true, chat_id: chatId, message_id: messageId, run_ids: [] }
   }
 
   /** As in routers/artifacts.py. */
@@ -214,13 +264,16 @@ export class FakeServer {
     if (!this.foldersOn) throw new Refusal(403, 'You do not have permission to access this resource.')
     if (method === 'GET' && !path) return [...this.folders.values()]
     if (method === 'POST' && !path) {
-      if ([...this.folders.values()].some((f) => !f.parent_id && f.name === body.name)) throw new Refusal(400, 'Folder already exists')
+      if ([...this.folders.values()].some((f) => !f.parent_id && f.user_id === 'me' && f.name.toLowerCase() === body.name.toLowerCase())) throw new Refusal(400, 'Folder already exists')
       return this.folders.get(this.addFolder(body.name))
     }
     const [id = '', ...action] = path.split('/')
     const folder = this.folders.get(id)
     if (!folder) throw new Refusal(404, "We could not find what you're looking for :/")
-    if (method === 'POST' && action.join('/') === 'update') return Object.assign(folder, { name: body.name })
+    if (method === 'POST' && action.join('/') === 'update') {
+      const { machine_id = folder.machine_id, working_directory = folder.directory } = body.data ?? {}
+      return Object.assign(folder, { name: body.name ?? folder.name, machine_id, directory: working_directory })
+    }
     // Someone else's folder comes back as it was, without an error.
     if (method === 'POST' && action.join('/') === 'update/expanded') return folder.user_id === 'me' ? Object.assign(folder, { is_expanded: body.is_expanded }) : folder
     if (method === 'DELETE' && !action.length) {
@@ -249,14 +302,28 @@ export class FakeServer {
 
   private complete(body: any): object {
     // main.py: a folder that isn't there is refused before the chat is made.
+    const isNew = !body.chat_id && body.parent_id === null
+    const folder = this.folders.get(body.folder_id)
+    if (!body.chat_id) this.mustFit(body.folder_id, body.machine_id)
+    const agent = String(body.model).startsWith('agent:')
+    if (agent && !this.agents[body.machine_id]?.some((m) => m.id === body.model)) throw new Refusal(400, 'Agent model is unavailable on the selected machine')
     if (!body.chat_id) this.mustWrite(body.folder_id)
     this.asked.push(body)
     const { models } = body.user_message
     const id = body.chat_id ?? this.addChat('New Chat', { folder_id: body.folder_id ?? null })
+    if (isNew && body.machine_id) {
+      // `machine_cwd` counts for a new chat only, and the folder's own comes first.
+      const directory = (folder?.machine_id === body.machine_id && folder?.directory) || body.machine_cwd
+      Object.assign(this.chats.get(id)!.chat, { machine_id: body.machine_id, working_directory: directory ?? '' })
+      if (directory) this.directories.set(id, directory)
+    }
+    if (agent) this.ran.push({ chat: id, machine: body.machine_id, directory: this.directories.get(id) ?? '/home/user' })
     const { messages } = this.chats.get(id)!.chat.history
     const question = body.user_message
     messages[question.id] = { ...question, childrenIds: [...(messages[question.id]?.childrenIds ?? []), body.id] }
-    messages[body.id] = { id: body.id, parentId: question.id, childrenIds: [], role: 'assistant', content: '', done: false, model: body.model, timestamp: 1 }
+    messages[body.id] = { id: body.id, parentId: question.id, childrenIds: [], role: 'assistant', content: '', done: false, model: body.model, timestamp: 1,
+      // Agents disappear along with their machine, so only their names are saved.
+      ...(agent ? { modelName: this.agents[body.machine_id]!.find((m) => m.id === body.model).name } : {}) }
     this.chats.get(id)!.chat.history.currentId = body.id
     this.chats.get(id)!.chat.models = models
     // utils/payload.py: found out only once the reply is under way, so the request itself succeeds.

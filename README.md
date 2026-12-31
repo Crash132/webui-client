@@ -170,6 +170,23 @@ on the web page.
 Sections need Open WebUI 0.14 or newer, because older servers can delete the chats along with the folder. They
 don't show up if folders are turned off on the server or for your account.
 
+## Code
+
+**Code** in the sidebar has its own list of chats, with a coding agent that runs on a machine of your Open WebUI server.
+Every new chat there is set up by itself: it works in `/home/user/workspace` with OpenCode and
+`omlx/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp`. You can pick another of the machine's models for a single chat. If the
+machine or the model isn't available, the app says so and doesn't use another one. If the agent has to ask before it does
+something, or has a question, that shows up in the chat.
+
+Add the machine on the web page, under **Integrations** → **Machines**. If there are several, the app asks once which one
+to use. The choice is saved on the server, so it counts on all your computers. A chat stays on the machine it was started on.
+
+These chats are kept in a folder named **Code** on the server. The app doesn't show that folder, its chats or folders
+inside it anywhere else, so if you already have a folder with this name, its chats move to the list in Code. There are no
+temporary chats in Code, because agents only work in saved ones.
+
+Code needs Open WebUI 0.14.3 or newer, with folders turned on.
+
 ## Switching models
 
 The model you pick for a chat is saved with that chat right away, so your other computers and the web page use it too,

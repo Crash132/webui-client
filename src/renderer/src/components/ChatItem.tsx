@@ -2,7 +2,7 @@ import { Archive, Check, Download, Ellipsis, FolderInput, Pencil, Pin, PinOff, T
 import { useContext, useEffect, useState } from 'react'
 import { flatten, sectionsOf } from '../../../shared/folders'
 import {
-  archiveChat, deleteChat, exportChat, folderOf, moveChat, openChat, renameChat, togglePin, useStore, type ChatItem
+  archiveChat, currentChat, deleteChat, exportChat, folderOf, moveChat, openChat, renameChat, togglePin, useStore, type ChatItem
 } from '../lib/store'
 import { Dragging } from './Sections'
 import { Confirm, Dialog, Popup } from './ui'
@@ -11,7 +11,9 @@ import { Confirm, Dialog, Popup } from './ui'
 export function Item({ item, pinned, folderId }: { item: ChatItem; pinned?: boolean; folderId?: string | null }) {
   const active = useStore((s) => s.open[s.current]?.id === item.id)
   const answering = useStore((s) => Object.values(s.open).some((c) => c.id === item.id && c.streaming))
-  const hasSections = useStore((s) => !!s.folders?.length)
+  // A list shows either the chats in Code or the others. Those in Code are neither pinned nor moved: they'd be out of sight.
+  const code = useStore((s) => !!currentChat(s).code)
+  const hasSections = useStore((s) => !!s.folders?.length) && !code
   const { start, end } = useContext(Dragging)
   const [doing, setDoing] = useState<'rename' | 'move' | 'delete' | null>(null)
   const done = (): void => setDoing(null)
@@ -33,7 +35,7 @@ export function Item({ item, pinned, folderId }: { item: ChatItem; pinned?: bool
       {answering && <span className="dot" title="Answering" />}
       <Popup label={`Options for ${item.title}`} className="item-menu" panelClass="menu" button={<Ellipsis size={16} />}>
         {(close) => <>
-          <button onClick={() => { close(); void togglePin(item.id) }}>{pinned ? <><PinOff size={15} /> Unpin</> : <><Pin size={15} /> Pin</>}</button>
+          {!code && <button onClick={() => { close(); void togglePin(item.id) }}>{pinned ? <><PinOff size={15} /> Unpin</> : <><Pin size={15} /> Pin</>}</button>}
           <button onClick={() => { close(); setDoing('rename') }}><Pencil size={15} /> Rename</button>
           {hasSections && <button onClick={() => { close(); setDoing('move') }}><FolderInput size={15} /> Move to section…</button>}
           <button onClick={() => { close(); void exportChat(item.id) }}><Download size={15} /> Export</button>

@@ -2,8 +2,8 @@ import { ArrowUp, FileText, Globe, Image, KeyRound, LoaderCircle, Paperclip, Squ
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
-import { readImage, uploadDocument } from '../lib/files'
-import { currentChat, getState, imagesFor, imagesOn, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { readImage, uploadDocument, uploadImage } from '../lib/files'
+import { currentChat, getState, imagesFor, imagesOn, modelOf, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
@@ -17,8 +17,9 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const streaming = useStore((s) => !!s.open[chatKey]?.streaming)
   const stopping = useStore((s) => !!s.open[chatKey]?.streaming?.stopping)
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
-  const usable = useStore((s) => s.models.some((m) => m.id === currentChat(s).model))
-  const modelName = useStore((s) => s.models.find((m) => m.id === currentChat(s).model)?.name)
+  const usable = useStore((s) => canAnswer(currentChat(s), s))
+  const modelName = useStore((s) => modelOf(currentChat(s), s)?.name)
+  const code = useStore((s) => !!s.open[chatKey]?.code)
   // Where the model can decide for itself when to search or make an image, there is nothing to switch on.
   const asksToSearch = useStore((s) => webSearchFor(currentChat(s), s) === 'ask')
   const webSearch = useStore((s) => s.webSearch)
@@ -62,8 +63,10 @@ export function Composer({ chatKey }: { chatKey: string }) {
     for (const file of list) {
       const image = file.type.startsWith('image/') && file.type !== 'image/svg+xml'
       const key = crypto.randomUUID()
-      setFiles((now) => [...now, { key, name: file.name, image, ready: null }])
-      ;(image ? readImage(file) : uploadDocument(file)).then(
+      // An agent gets its pictures as files on its machine, so the server needs them as files too.
+      const asFile = image && !!getState().open[chatKey]?.code
+      setFiles((now) => [...now, { key, name: file.name || 'Pasted image', image: image && !asFile, ready: null }])
+      ;(asFile ? uploadImage(file) : image ? readImage(file) : uploadDocument(file)).then(
         (ready) => setFiles((now) => now.map((f) => (f.key === key ? { ...f, ready } : f))),
         (e) => {
           setFiles((now) => now.filter((f) => f.key !== key))
@@ -97,7 +100,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
         ))}
       </div>}
       <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message"
-        placeholder={dragging ? 'Drop files to attach them' : modelName ? `Message ${modelName}` : 'Write a message'}
+        placeholder={dragging ? 'Drop files to attach them' : code ? 'Describe a task' : modelName ? `Message ${modelName}` : 'Write a message'}
         onPaste={(e) => {
           const pasted = [...e.clipboardData.files]
           if (pasted.length) { e.preventDefault(); attach(pasted) }
@@ -126,7 +129,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
 /** Tools that the model could use, if only the person signed in to them. Messages go without them until then. */
 function ToolSignIns() {
   const config = useStore((s) => s.app?.server?.config)
-  const model = useStore((s) => (withoutTools(currentChat(s), s) ? undefined : s.models.find((m) => m.id === currentChat(s).model)))
+  const model = useStore((s) => (withoutTools(currentChat(s), s) ? undefined : modelOf(currentChat(s), s)))
   const tools = useStore((s) => s.tools)
   const web = useStore((s) => s.web)
   const later = useStore((s) => s.notNow)

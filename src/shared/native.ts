@@ -237,6 +237,15 @@ const choices = (raw: any): Choice[] => (Array.isArray(raw) ? raw : []).map((q) 
 
 const parse = (json: string | undefined): any => { try { return JSON.parse(json || '{}') } catch { return {} } }
 
+/** What an agent on a machine wants to do (utils/agents/acp.py): its own description of the call, which has the tool's name and input inside. */
+function agentRequest(call: any): { title: string; detail: string } {
+  const { toolCallId: _, status: _status, title, kind, rawInput, ...rest } = call ?? {}
+  const name = String(title || kind || 'the agent to use a tool')
+  // All the rest is shown too, so that nothing is allowed unseen.
+  const more = Object.fromEntries(Object.entries(rest).filter(([, value]) => value != null && !(Array.isArray(value) && !value.length)))
+  return { title: `Allow ${name}?`, detail: [rawInput, more].map(toolInput).filter(Boolean).join('\n') }
+}
+
 /** The question a paused reply is waiting on, if any. */
 export function pendingQuestion(output: unknown): Question | null {
   const items: Item[] = Array.isArray(output) ? output : []
@@ -245,6 +254,7 @@ export function pendingQuestion(output: unknown): Question | null {
     (item.status === 'pending' || item.status === 'requires_approval') && item.approved !== true)
   if (!call) return null
   const id = call.call_id ?? call.id ?? ''
+  if (call.name === 'agent_tool') return { kind: 'allow', id, ...agentRequest(parse(call.arguments)) }
   return call.name === 'ask_user'
     ? { kind: 'choose', id, questions: choices(parse(call.arguments).questions) }
     : { kind: 'allow', id, title: `Allow ${String(call.name ?? 'a tool').replace(/_/g, ' ')}?`, detail: toolInput(call.arguments) }

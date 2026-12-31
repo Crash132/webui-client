@@ -10,6 +10,9 @@ export interface Folder {
   is_expanded: boolean
   /** Whether the user may rename it and put chats in it. Always so for their own. */
   write_access: boolean
+  /** The machine that its chats run on, and where on it, if that was set. */
+  machine?: string | null
+  directory?: string | null
 }
 
 /** A folder with the ones inside it, which only the web page can make. */
