@@ -395,3 +395,49 @@ test('numbers become citations once their sources arrive', async () => {
   await until('plain text again', () => !cited().length)
   root.unmount()
 })
+
+test('Code has a list and models of its own', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const agent = (name: string) => ({ id: `agent:pc:${name.replace(/\//g, ':')}`, name, owned_by: 'machine', info: { params: {}, meta: { capabilities: {} } } })
+  const { CODE_MODEL } = await load<typeof import('../src/shared/code.ts')>('src/shared/code.ts')
+  server.config.features.enable_folders = true
+  const folder = server.addFolder('Code', { is_expanded: true })
+  server.addChat('Fix the parser', { folder_id: folder })
+  const button = (label: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent!.trim()) === label)
+  const list = (): string[] => texts('.chat-list .chat-title')
+  store.startNewChat()
+  await until('folders to be on', () => store.getState().app!.server!.config.features.enable_folders)
+  await store.refreshChats()
+  await until('the sections', () => button('New section'))
+  assert.equal(list().includes('Fix the parser') || list().includes('Code'), false)
+  assert.ok(button('Temporary chat'))
+
+  click(button('Code'))
+  await until('the list', () => list().includes('Fix the parser'))
+  assert.deepEqual(list(), ['Fix the parser'])
+  await until('what is wrong', () => /no machine to run Code on/.test(document.querySelector('.banner')?.textContent ?? ''))
+  assert.equal(button('Temporary chat'), undefined)
+  assert.equal(document.querySelector('.suggestions'), null)
+
+  server.machines = [{ id: 'pc', name: 'My PC' }, { id: 'nas', name: 'NAS' }]
+  server.agents = { pc: [agent('opencode/omlx/Other'), agent(CODE_MODEL)] }
+  click(button('Try again'))
+  await until('the choice', () => button('My PC'))
+  click(button('My PC'))
+  await until('the greeting', () => text().includes('Works in /home/user/workspace on My PC.'))
+  await until('it to be ready', () => !document.querySelector('.banner, .dock [role=status]'))
+  click(document.querySelector('.model-picker button'))
+  await until('the models', () => document.querySelector('.model-picker .options'))
+  assert.deepEqual(texts('.model-picker .options button b'), ['opencode/omlx/Other', CODE_MODEL])
+  assert.equal(button('Use for new chats'), undefined)
+
+  // Neither pinned nor moved, as it would vanish from here.
+  click(button('Options for Fix the parser'))
+  await until('the menu', () => button('Export'))
+  assert.deepEqual([button('Pin'), button('Move to section…')], [undefined, undefined])
+
+  click(button('Back to chats'))
+  await until('the other list', () => list().includes('Damaged chat'))
+  assert.equal(list().includes('Fix the parser'), false)
+  assert.ok(button('Code') && button('Artifacts'))
+})

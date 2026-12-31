@@ -3,13 +3,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
 import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat } from '../lib/store'
 import { Boundary } from './Boundary'
+import { CodeGreeting, CodeNotice } from './Code'
 import { Composer } from './Composer'
 import { MessageView } from './MessageView'
 
 export function ChatView() {
   const chat = useStore(currentChat)
   const messages = useMemo(() => thread(chat.history), [chat.history])
-  const gone = useStore((s) => !!chat.id && !chat.loading && !!chat.model && s.models.length > 0 && !s.models.some((m) => m.id === chat.model))
+  const gone = useStore((s) => !chat.code && !!chat.id && !chat.loading && !!chat.model && s.models.length > 0 && !s.models.some((m) => m.id === chat.model))
   const empty = !messages.length && !chat.loading && !chat.loadError
   const scroller = useRef<HTMLDivElement>(null)
   const column = useRef<HTMLDivElement>(null)
@@ -54,12 +55,13 @@ export function ChatView() {
         </div>
       </div>}
       <div className="dock">
-        {empty && <Greeting chat={chat} />}
+        {empty && (chat.code ? <CodeGreeting chat={chat} /> : <Greeting chat={chat} />)}
         {away && !empty && <button className="to-bottom" aria-label="Go to the latest message" onClick={() => toBottom(true)}><ArrowDown size={17} /></button>}
         {chat.saveError && <div className="banner" role="alert">This chat isn't saved on the server. {chat.saveError} <button className="link" onClick={() => retrySave(chat.key)}>Try again</button></div>}
         {gone && <div className="banner" role="alert">This chat uses {chat.model}, which isn't available any more. <button className="link" onClick={(e) => { e.stopPropagation(); dispatchEvent(new Event('models:open')) }}>Pick another model</button></div>}
+        {chat.code && <CodeNotice chat={chat} />}
         <Composer key={chat.key} chatKey={chat.key} />
-        {empty ? <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>}
+        {empty ? !chat.code && <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>}
       </div>
     </div>
   )

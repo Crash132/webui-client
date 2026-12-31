@@ -1,6 +1,6 @@
-import { AppWindow, PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, CodeXml, PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { loadMoreChats, refreshChats, searchChats, startNewChat, useStore, type ChatItem } from '../lib/store'
+import { currentChat, loadMoreChats, loadMoreInSection, refreshChats, searchChats, showCode, startNewChat, useStore, type ChatItem } from '../lib/store'
 import { hasShortcutKey, shortcut } from '../lib/platform'
 import { ArtifactList } from './ArtifactList'
 import { Item } from './ChatItem'
@@ -26,7 +26,8 @@ function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
 }
 
 export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings: () => void }) {
-  const { pinned, chats, moreChats, chatsError, folders } = useStore((s) => s)
+  const { pinned, chats, moreChats, chatsError, folders, codeFolder, folderChats } = useStore((s) => s)
+  const code = useStore((s) => !!currentChat(s).code)
   const user = useStore((s) => s.app?.user)
   const serverName = useStore((s) => s.app?.server?.config.name)
   const [query, setQuery] = useState('')
@@ -34,6 +35,8 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const [artifacts, setArtifacts] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
 
+  // What was looked for on one side isn't on the other.
+  useEffect(() => setQuery(''), [code])
   useEffect(() => {
     if (!query.trim()) return setResults(null)
     let stale = false
@@ -42,7 +45,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
       if (!stale) setResults(found)
     }, 250)
     return () => { stale = true; clearTimeout(timer) }
-  }, [query])
+  }, [query, code])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -60,25 +63,35 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const pins = useMemo(() => new Set(pinned.map((c) => c.id)), [pinned])
   const groups = useMemo(() => groupByDate(chats.filter((c) => !pins.has(c.id))), [chats, pins])
 
+  const inCode = codeFolder ? folderChats[codeFolder.id] : undefined
+
   return (
-    <nav className="sidebar" aria-label={artifacts ? 'Artifacts' : 'Chats'}>
+    <nav className="sidebar" aria-label={artifacts ? 'Artifacts' : code ? 'Code' : 'Chats'}>
       <div className="sidebar-top drag">
         <button className="icon" aria-label="Hide sidebar" title={`Hide sidebar (${shortcut('B')})`} onClick={onHide}><PanelLeft size={18} /></button>
       </div>
       <button className="new-chat" onClick={() => startNewChat()} title={`New chat (${shortcut('N')})`}><SquarePen size={17} /> New chat</button>
       {artifacts ? <ArtifactList onBack={() => setArtifacts(false)} /> : <>
-        <button className="new-chat" onClick={() => setArtifacts(true)}><AppWindow size={17} /> Artifacts</button>
+        {code ? <button className="new-chat" onClick={() => showCode(false)}><ArrowLeft size={17} /> Back to chats</button> : <>
+          <button className="new-chat" onClick={() => setArtifacts(true)}><AppWindow size={17} /> Artifacts</button>
+          <button className="new-chat" onClick={() => showCode(true)}><CodeXml size={17} /> Code</button>
+        </>}
         <div className="search">
           <Search size={15} />
-          <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"
+          <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={code ? 'Search Code' : 'Search chats'} aria-label={code ? 'Search Code' : 'Search chats'}
             onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }} />
           {query && <button className="icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
         </div>
         <div className="chat-list" onScroll={(e) => {
           const el = e.currentTarget
-          if (!results && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
+          if (!results && !code && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
         }}>
-          {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : <DragArea>
+          {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : code ? <>
+            {groupByDate(inCode?.items ?? []).map(([label, items]) => <Group key={label} label={label} items={items} />)}
+            {!inCode?.items.length && !inCode?.error && !chatsError && <p className="hint">Chats with the coding agent on your machine will show up here.</p>}
+            {(inCode?.error || chatsError) && <p className="hint">Couldn't load your chats. {inCode?.error || chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
+            {inCode?.more && !inCode.error && <button className="link more" onClick={() => loadMoreInSection(codeFolder!.id)}>Show older chats</button>}
+          </> : <DragArea>
             {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
             {folders && <Sections folders={folders} pins={pins} />}
             <NoSection>{groups.map(([label, items]) => <Group key={label} label={label} items={items} folderId={null} />)}</NoSection>

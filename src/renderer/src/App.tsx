@@ -121,7 +121,13 @@ function Workspace() {
   }, [])
   // On a narrow window the list covers the chat, so get it out of the way once something is picked.
   const opened = useStore((s) => s.artifact?.id)
-  useEffect(() => { if (innerWidth < NARROW) setSidebar(false) }, [chat.key, opened])
+  // Going to Code or back only changes the list, and nothing in it is picked yet.
+  const inCode = useRef(!!chat.code)
+  useEffect(() => {
+    const switched = inCode.current !== !!chat.code
+    inCode.current = !!chat.code
+    if (innerWidth < NARROW && !switched) setSidebar(false)
+  }, [chat.key, opened])
 
   return (
     <div className={`workspace ${sidebar ? '' : 'no-sidebar'} ${over ? 'covered' : artifact ? 'split' : ''}`} style={{ '--artifact': `${width}px` } as CSSProperties}>
@@ -135,7 +141,7 @@ function Workspace() {
           </>}
           <ModelPicker />
           <span className="grow" />
-          {(!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
+          {!chat.code && (!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
             title={chat.temporary ? 'Leave temporary chat' : 'Temporary chat: not saved'} onClick={() => startNewChat(!chat.temporary)}><Ghost size={18} /></button>}
           <Boundary resetOn={[chat]} fallback={null}><ArtifactsButton /></Boundary>
         </header>

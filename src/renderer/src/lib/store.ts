@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { artifactsIn, openedPage, whyNoArtifacts, type Artifact, type MadeArtifact } from '../../../shared/artifacts'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
+import * as code from '../../../shared/code'
+import type { Machine, Place } from '../../../shared/code'
 import * as options from '../../../shared/controls'
 import type { Controls, Picks } from '../../../shared/controls'
 import { errorMessage } from '../../../shared/errors'
@@ -45,6 +47,8 @@ export interface OpenChat {
   loading: boolean
   loadError: string | null
   saveError: string | null
+  /** Where its agent works, if this is one of the chats in Code. */
+  code?: Place
   /** The section to start a new chat in. Once the chat is saved, the server knows where it is. */
   folderId?: string
   /** Whether its messages make images, where that takes a button. Until someone uses it, the model's settings decide. */
@@ -82,6 +86,14 @@ export interface State {
   moreChats: boolean
   /** The user's sections, or null if the server has none for them. Then `chats` has every chat. */
   folders: Folder[] | null
+  /** The folder that keeps the chats in Code, which isn't among the sections. Null if there is none yet. */
+  codeFolder: Folder | null
+  /** The machines this person may use, once Code has asked. */
+  machines: Machine[] | null
+  /** Why Code can't be used, if so. */
+  codeError: string | null
+  /** What the agents on a machine can use, by the path it was asked for with. */
+  agents: Record<string, { models: Model[]; error?: string }>
   /** By folder ID, for sections that have been opened. */
   folderChats: Record<string, SectionChats>
   chatsError: string | null
@@ -113,7 +125,7 @@ const newChat = (model: string, temporary = false): OpenChat => ({
 const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
-  pinned: [], chats: [], moreChats: false, folders: null, folderChats: {},
+  pinned: [], chats: [], moreChats: false, folders: null, codeFolder: null, machines: null, codeError: null, agents: {}, folderChats: {},
   chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
 }
 
@@ -187,10 +199,12 @@ function leave(notice: string | null): void {
   savedPicks = {}
   openedHere.clear()
   openedBy.clear()
+  otherView = null
+  codeRequest++
   closeArtifact()
   const blank = newChat('')
   set({
-    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, folderChats: {},
+    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, codeFolder: null, machines: null, codeError: null, agents: {}, folderChats: {},
     current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
   })
 }
@@ -213,7 +227,7 @@ const callingFor = (chat: OpenChat, s: State): unknown => chat.params?.function_
 export function webSearchFor(chat: OpenChat, s: State): ReturnType<typeof native.searchMode> {
   const user = s.app?.user
   const allowed = !withoutTools(chat, s) && (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
-  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info, callingFor(chat, s)) : 'off'
+  return allowed ? native.searchMode(s.app?.server?.config, modelOf(chat, s)?.info, callingFor(chat, s)) : 'off'
 }
 
 /** Whether the server runs the whole reply itself, tools and saving included. */
@@ -228,13 +242,13 @@ export const setWebSearch = (on: boolean): void => set({ webSearch: on })
  * legacy tool calling the server makes one for every single message, so there it takes a button.
  */
 export function imagesFor(chat: OpenChat, s: State): 'off' | 'ask' | 'auto' {
-  const info = s.models.find((m) => m.id === chat.model)?.info
+  const info = modelOf(chat, s)?.info
   if (withoutTools(chat, s) || !extras.allows('image_generation', s.app?.server?.config, s.app?.user, info)) return 'off'
   return native.callsTools(s.app?.server?.config.version, info, callingFor(chat, s)) ? 'auto' : 'ask'
 }
 /** Whether the Image button is on, where there is one. */
 export const imagesOn = (chat: OpenChat, s: State): boolean =>
-  chat.images ?? extras.onByDefault('image_generation', s.models.find((m) => m.id === chat.model)?.info)
+  chat.images ?? extras.onByDefault('image_generation', modelOf(chat, s)?.info)
 
 /** Signing in happens in the browser, at the server. The app looks again when its window comes back. */
 export function signInToTool({ id, name }: ServerTool): void {
@@ -345,21 +359,27 @@ export async function loadModels(must = false): Promise<void> {
   }
 }
 
+const toModel = (m: any): Model => ({
+  id: m.id,
+  name: m.name || m.id,
+  description: m.info?.meta?.description ?? '',
+  filters: (m.filters ?? []).map((filter: { id: string }) => filter.id),
+  controls: options.controlsOf(m),
+  info: m.info
+})
+
+const NO_MODELS: Model[] = []
+/** The models a chat can use. In Code those are the agents on its machine, and never the server's own. */
+export const modelsFor = (chat: OpenChat, s: State): Model[] =>
+  chat.code ? s.agents[code.agentsPath(chat.code)]?.models ?? NO_MODELS : s.models
+export const modelOf = (chat: OpenChat, s: State): Model | undefined => modelsFor(chat, s).find((m) => m.id === chat.model)
+
 function showModels({ data }: { data: any[] }): void {
   const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
-  const models: Model[] = (data ?? [])
-    .filter((m) => !m.info?.meta?.hidden)
-    .map((m) => ({
-      id: m.id,
-      name: m.name || m.id,
-      description: m.info?.meta?.description ?? '',
-      filters: (m.filters ?? []).map((filter: { id: string }) => filter.id),
-      controls: controls[m.id]!,
-      info: m.info
-    }))
+  const models = (data ?? []).filter((m) => !m.info?.meta?.hidden).map(toModel)
   set({ models, controls, modelsError: null })
   const chat = currentChat(state)
-  if (!models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
+  if (!chat.code && !models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
 }
 
 /** Newer servers save only the model's ID with a reply. */
@@ -455,15 +475,21 @@ async function savePicks(): Promise<void> {
   savingPicks = false
 }
 
+/** The choices on offer for the models a chat can use. */
+const controlsFor = (chat: OpenChat): Record<string, Controls> =>
+  chat.code ? Object.fromEntries(modelsFor(chat, state).map((m) => [m.id, m.controls])) : state.controls
+
 /**
  * An option can be taken away while it is still on offer here. The question stays in the chat; with the models
  * loaded again, the choice is back to the default and Try again works.
  */
-async function checkOptions(error: unknown): Promise<void> {
-  if (!options.optionGone(error)) return
-  const sent = JSON.stringify(options.picksToSend(state.picks, state.controls))
-  await loadModels()
-  toast(JSON.stringify(options.picksToSend(state.picks, state.controls)) === sent
+async function checkOptions(key: string, error: unknown): Promise<void> {
+  const chat = state.open[key]
+  if (!chat || !options.optionGone(error)) return
+  const picked = (): string => JSON.stringify(options.picksToSend(state.picks, controlsFor(chat)))
+  const sent = picked()
+  await (chat.code ? loadAgents(chat.code) : loadModels())
+  toast(picked() === sent
     ? "The server doesn't have that option any more. Pick another one, then choose Try again below your message."
     : "The server doesn't have that option any more, so it's back to the default. Choose Try again below your message.")
 }
@@ -485,14 +511,18 @@ export async function refreshChats(): Promise<void> {
     if (request !== listRequest) return
     // Shown ahead of the chats, but not the other way around: chats leave the main list only if they have a section.
     if (sections && state.folders) set({ folders: sections })
+    const { codeFolder } = state
+    const inView = [...opened(sections), ...(codeFolder && currentChat(state).code ? [codeFolder] : [])]
     const [pinned, inSections, ...loaded] = await Promise.all([
-      api<ChatItem[]>('GET', '/api/v1/chats/pinned').catch(() => []),
-      Promise.all(opened(sections).map(async ({ id }) => [id, await loadSection(id)] as const)),
+      api<ChatItem[]>('GET', '/api/v1/chats/pinned').catch(() => []).then((items) => withoutCode(items, 'pinned:true')),
+      Promise.all(inView.map(async ({ id }) => [id, await loadSection(id)] as const)),
       ...Array.from({ length: pages }, (_, i) => api<ChatItem[]>('GET', listPath(i + 1, sections)))
     ])
     if (request !== listRequest) return
     set({
-      folders: sections, folderChats: Object.fromEntries(inSections),
+      folders: sections,
+      // The list in Code stays while it is out of sight, to be there at once the next time.
+      folderChats: Object.fromEntries([...Object.entries(state.folderChats).filter(([id]) => id === codeFolder?.id), ...inSections]),
       pinned: pinned.map(named), chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null
     })
   } catch (e) {
@@ -528,8 +558,25 @@ export async function loadMoreChats(): Promise<void> {
   }
 }
 
-export const searchChats = (text: string): Promise<ChatItem[]> =>
+const search = (text: string): Promise<ChatItem[]> =>
   api<ChatItem[]>('GET', `/api/v1/chats/search?text=${encodeURIComponent(text)}&page=1`)
+/** The server searches only this folder if the text says so. */
+const IN_CODE = `folder:${code.CODE_FOLDER.toLowerCase()}`
+
+/** Searches the chats in Code, or all the others. */
+export async function searchChats(text: string): Promise<ChatItem[]> {
+  if (currentChat(state).code) return state.codeFolder ? search(`${text} ${IN_CODE}`) : []
+  return withoutCode(await search(text), text)
+}
+
+/** Takes the chats in Code out of what the server found, as it doesn't say where a chat is. */
+async function withoutCode(items: ChatItem[], text: string): Promise<ChatItem[]> {
+  // The search goes by name alone, so it is no help if a section has the same one, or if the text names a folder itself.
+  const unclear = !state.codeFolder || state.folders?.some((f) => code.isCodeName(f.name)) || /(^|\s)folder:/i.test(text)
+  if (!items.length || unclear) return items
+  const inCode = new Set((await search(`${text} ${IN_CODE}`).catch(() => [])).map((item) => item.id))
+  return items.filter((item) => !inCode.has(item.id))
+}
 
 /** Changes every list a chat can be in. */
 const inLists = (change: (items: ChatItem[]) => ChatItem[]): Pick<State, 'chats' | 'pinned' | 'folderChats'> => ({
@@ -591,6 +638,7 @@ export async function deleteChat(id: string): Promise<void> {
 }
 
 function forget(id: string): void {
+  if (otherView?.id === id) otherView = null
   const key = keyOf(id)
   if (!key) return
   const run = state.open[key]!.streaming?.messageId
@@ -610,13 +658,15 @@ const SECTION_PAGE = 10
  */
 const openedHere = new Map<string, boolean>()
 
-/** The user's folders, or null if the server has none for them. */
+/** The user's folders, or null if the server has none for them. The one for Code is kept apart. */
 async function loadFolders(): Promise<Folder[] | null> {
   if (!folders.hasFolders(state.app?.server?.config, state.app?.user)) return null
   try {
-    const all = await api<Folder[]>('GET', '/api/v1/folders/')
-    return all.map(({ id, name, user_id, parent_id, is_expanded, write_access }) =>
-      ({ id, name, user_id, parent_id, is_expanded: openedHere.get(id) ?? is_expanded, write_access }))
+    const all = await api<(Folder & { machine_id?: string | null })[]>('GET', '/api/v1/folders/')
+    const { code: codeFolder, others } = code.splitFolders(all.map(({ id, name, user_id, parent_id, is_expanded, write_access, machine_id, directory }) =>
+      ({ id, name, user_id, parent_id, is_expanded: openedHere.get(id) ?? is_expanded, write_access, machine: machine_id, directory })), state.app?.user)
+    if (JSON.stringify(codeFolder) !== JSON.stringify(state.codeFolder)) set({ codeFolder })
+    return others
   } catch (e) {
     // Turned off or not allowed after all. With any other trouble, what was there stays.
     return e instanceof RequestError && [401, 403, 404].includes(e.status) ? null : state.folders
@@ -689,14 +739,20 @@ export async function toggleSection(id: string): Promise<void> {
   await saved
 }
 
+/** A section with this name would vanish from the list, along with its chats. */
+function isTaken(name: string): boolean {
+  if (code.isCodeName(name)) toast(`"${name}" is the name of the folder for the chats in Code. Pick another one.`)
+  return code.isCodeName(name)
+}
+
 export async function createSection(name: string): Promise<void> {
   name = name.trim()
-  if (name) await change("Couldn't add the section.", () => api('POST', '/api/v1/folders/', { name }))
+  if (name && !isTaken(name)) await change("Couldn't add the section.", () => api('POST', '/api/v1/folders/', { name }))
 }
 
 export async function renameSection(id: string, name: string): Promise<void> {
   name = name.trim()
-  if (!name) return
+  if (!name || isTaken(name)) return
   setFolder(id, { name })
   await change("Couldn't rename the section.", () => api('POST', folders.folderPath(id, '/update'), { name }))
 }
@@ -736,7 +792,9 @@ export const sectionFor = (chat: OpenChat, s: State): Folder | undefined =>
 
 /** Makes a request that may create a chat, in its section if it has one. */
 async function creating<T>(key: string, request: (where: { folder_id?: string }) => Promise<T>): Promise<T> {
-  const folder = sectionFor(state.open[key]!, state)
+  const chat = state.open[key]!
+  if (chat.code && !chat.id) return creatingInCode(request)
+  const folder = sectionFor(chat, state)
   if (!folder) return request({})
   try {
     return await request({ folder_id: folder.id })
@@ -749,6 +807,172 @@ async function creating<T>(key: string, request: (where: { folder_id?: string })
     toast(`"${folder.name}" is gone, so this chat isn't in a section.`)
     return request({})
   }
+}
+
+// -------------------------------------------------------------------- code
+
+/** The chat that was open before Code was, or the one in Code before it was left. */
+let otherView: { key: string; id: string | null } | null = null
+/** Goes up when an answer that is still on its way can no longer be used. */
+let codeRequest = 0
+
+/** Nothing was asked in it yet, so where it works can still change. */
+const isBlank = (chat: OpenChat): boolean => !chat.id && !Object.keys(chat.history.messages).length
+
+/** Opens Code, or goes back to the other chats. Each has its own list, and its own open chat. */
+export function showCode(on: boolean): void {
+  const from = currentChat(state)
+  if (!!from.code === on) return
+  const back = otherView
+  otherView = { key: from.key, id: from.id }
+  const chat = back ? state.open[back.key] : undefined
+  const id = chat?.id ?? back?.id
+  if (id) void openChat(id, on)
+  else if (chat) {
+    closeArtifact()
+    set({ current: chat.key })
+    if (on) void loadCode()
+  } else beginChat({ code: on })
+  void refreshChats()
+}
+
+/** Finds out which machine and which agents there are, and sets up the chat in view if it is a new one. */
+export async function loadCode(): Promise<void> {
+  const request = ++codeRequest
+  try {
+    const why = code.whyNoCode(state.app?.server?.config, state.app?.user)
+    if (why) throw new Error(why)
+    const [machines, sections] = await Promise.all([api<Machine[]>('GET', '/api/v1/machines/'), loadFolders()])
+    if (request !== codeRequest) return
+    if (!sections) throw new Error(code.FOLDERS_OFF)
+    set({ machines: machines ?? [], codeError: null })
+  } catch (e) {
+    // What is known stays if the server just didn't answer.
+    if (request !== codeRequest || (state.machines && e instanceof RequestError && e.unsure)) return
+    return set({ codeError: e instanceof RequestError && e.status === 404 ? 'This server has no machines to run Code on. It needs Open WebUI 0.14.3 or newer.' : message(e) })
+  }
+  settle()
+  const place = currentChat(state).code
+  if (place) await loadAgents(place)
+}
+
+/** Puts a new chat on the machine for Code. One that was sent stays where it is. */
+function settle(): void {
+  const chat = currentChat(state)
+  if (chat.code && isBlank(chat) && state.machines) setChat(chat.key, { code: code.placeFor(state.machines, state.codeFolder) ?? code.NOWHERE })
+}
+
+async function loadAgents(place: Place): Promise<void> {
+  if (!state.machines?.some((machine) => machine.id === place.machine)) return
+  const path = code.agentsPath(place)
+  const since = signedInAt
+  try {
+    await fresh<{ data: any[] }>(path, ({ data }) => {
+      set({ agents: { ...state.agents, [path]: { models: (data ?? []).filter(code.isAgent).map(toModel) } } })
+    })
+  } catch (e) {
+    if (since === signedInAt) set({ agents: { ...state.agents, [path]: { models: state.agents[path]?.models ?? [], error: message(e) } } })
+  }
+  const chat = currentChat(state)
+  // Without the agent there is no model, rather than another one.
+  if (chat.code && isBlank(chat) && !modelOf(chat, state)) setChat(chat.key, { model: codeModel(chat.code) })
+}
+
+const codeModel = (place: Place): string =>
+  state.agents[code.agentsPath(place)]?.models.find((m) => m.name === code.CODE_MODEL)?.id ?? ''
+
+export type CodeStatus =
+  | { kind: 'ready' | 'loading' }
+  /** Several machines, and none was chosen. `gone` if the one that was is no longer there. */
+  | { kind: 'choose'; gone: boolean }
+  /** `models` if the machine works, so that another model would do. */
+  | { kind: 'problem'; text: string; models?: boolean }
+
+/** Whether a chat in Code can be used now, and what is wrong if not. */
+export function codeStatus(chat: OpenChat, s: State): CodeStatus {
+  if (chat.loading) return { kind: 'loading' }
+  if (s.codeError) return { kind: 'problem', text: s.codeError }
+  if (!s.machines) return { kind: 'loading' }
+  const place = chat.code!
+  const machine = s.machines.find(({ id }) => id === place.machine)
+  if (!machine && isBlank(chat)) {
+    return s.machines.length
+      ? { kind: 'choose', gone: !!s.codeFolder?.machine }
+      : { kind: 'problem', text: 'There is no machine to run Code on. In Open WebUI, add one under Integrations > Machines.' }
+  }
+  if (!machine) return { kind: 'problem', text: place.machine ? "The machine that this chat runs on isn't available." : "This chat doesn't run on a machine, so it can't go on in Code." }
+  const found = s.agents[code.agentsPath(place)]
+  if (!found) return { kind: 'loading' }
+  if (!found.models.length) return { kind: 'problem', text: `${machine.name || 'The machine'} isn't answering, or OpenCode isn't running on it.${found.error ? ` ${found.error}` : ''}` }
+  if (!modelOf(chat, s)) return { kind: 'problem', text: `${codeModelName(chat)} isn't available on ${machine.name || 'the machine'}.`, models: true }
+  return { kind: 'ready' }
+}
+
+/** What to call a chat's model when the machine doesn't have it. Its ID isn't meant for reading. */
+export const codeModelName = (chat: OpenChat): string => chat.model
+  ? Object.values(chat.history.messages).find((m) => m.model === chat.model && m.modelName)?.modelName ?? 'The model of this chat'
+  : code.CODE_MODEL
+
+/** Whether a chat has a model that can answer. */
+export const usable = (chat: OpenChat, s: State): boolean => (chat.code ? codeStatus(chat, s).kind === 'ready' : !!modelOf(chat, s))
+
+/** Never sends a chat in Code anywhere else, and says why if it can't be sent. */
+function ready(chat: OpenChat): boolean {
+  const status = chat.code ? codeStatus(chat, state) : null
+  if (!status || status.kind === 'ready') return true
+  toast(status.kind === 'problem' ? status.text : status.kind === 'choose' ? 'Choose a machine for Code first.' : 'Still connecting to the machine. Try again in a moment.')
+  return false
+}
+
+/** Remembered with the folder, so that every computer goes by it. Chats that were already sent stay on their machine. */
+export async function chooseMachine(machine: string): Promise<void> {
+  try {
+    await api('POST', folders.folderPath(await codeFolderId(), '/update'), { data: { machine_id: machine, working_directory: code.WORKSPACE } })
+  } catch (e) {
+    toast(`Couldn't save that choice. ${message(e)}`)
+  }
+  await loadCode()
+}
+
+/** The folder for Code, which is made when it is first needed. */
+async function codeFolderId(): Promise<string> {
+  if (!await loadFolders()) throw new Error(code.FOLDERS_OFF)
+  if (!state.codeFolder) {
+    try {
+      await api('POST', '/api/v1/folders/', { name: code.CODE_FOLDER })
+    } catch (e) {
+      // Another computer may have been quicker.
+      if (!(e instanceof RequestError) || e.status !== 400) throw e
+    }
+    await loadFolders()
+  }
+  if (!state.codeFolder) throw new Error('The server has no folder for the chats in Code.')
+  return state.codeFolder.id
+}
+
+/** Unlike a section, the folder isn't left out if it is gone: the chat would end up among the others. */
+async function creatingInCode<T>(request: (where: { folder_id?: string }) => Promise<T>): Promise<T> {
+  const folder_id = await codeFolderId()
+  try {
+    return await request({ folder_id })
+  } catch (e) {
+    if (!(e instanceof RequestError) || e.status !== 404) throw e
+    const now = await codeFolderId()
+    if (now === folder_id) throw e
+    return request({ folder_id: now })
+  }
+}
+
+/**
+ * The server takes an agent to its folder only along with a new chat. In a chat that was saved without one, as when
+ * the machine was off, or where the first message is asked again, it would start in the machine's own folder.
+ */
+async function enterDirectory({ machine, directory }: Place, chatId: string, before: Message[]): Promise<void> {
+  if (before.some((m) => m.role === 'assistant' && !m.error)) return
+  const problem = `Couldn't open ${directory} on the machine.`
+  const there = await api<{ cwd?: string } | null>('POST', code.directoryPath(machine, chatId), { path: directory })
+    .catch((e) => { throw new Error(`${problem} ${message(e)}`) })
+  if (!there?.cwd) throw new Error(problem)
 }
 
 // --------------------------------------------------------------- artifacts
@@ -826,17 +1050,27 @@ function showArtifact(key: string, reply: Message): void {
 
 // ------------------------------------------------------------ opening chats
 
+/** Starts a chat among the ones in view. */
 export function startNewChat(temporary = false, folderId?: string): void {
+  beginChat({ temporary, folderId, code: !folderId && !!currentChat(state).code })
+}
+
+function beginChat({ temporary = false, folderId, code: inCode }: { temporary?: boolean; folderId?: string; code: boolean }): void {
   const model = currentChat(state).model
-  const chat = {
-    ...newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary),
-    ...(folderId ? { folderId } : {})
-  }
+  const place = state.machines && code.placeFor(state.machines, state.codeFolder) || code.NOWHERE
+  const chat: OpenChat = inCode
+    // Agents only work in chats that are saved.
+    ? { ...newChat(codeModel(place)), code: place }
+    : {
+        ...newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary),
+        ...(folderId ? { folderId } : {})
+      }
   // Finished chats are cheap to load again; ones still being answered or saved have to stay.
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || c.unsavedModel || saving.has(c.key)))
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || c.unsavedModel || saving.has(c.key) || c.key === otherView?.key))
   if (chat.key !== state.current) closeArtifact() // It belongs to the other chat.
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   refresh()
+  if (inCode) void loadCode()
 }
 
 const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params'> => {
@@ -850,10 +1084,11 @@ const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'mo
   }
 }
 
-export async function openChat(id: string): Promise<void> {
+/** Chats are opened from the list in view, so a chat is in Code if the one before it was. Once loaded, it says so itself. */
+export async function openChat(id: string, inCode = !!currentChat(state).code): Promise<void> {
   const existing = keyOf(id)
-  const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true }
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key)))
+  const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true, ...(inCode ? { code: code.NOWHERE } : {}) }
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
   if (chat.key !== state.current) closeArtifact()
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   await reloadChat(chat.key)
@@ -865,9 +1100,16 @@ export function catchUp(): void {
   for (const chat of Object.values(state.open)) if (chat.saveError && !chat.streaming) void save(chat.key)
   void refreshChats()
   refresh()
+  if (currentChat(state).code) void loadCode()
   saveModels()
   void reloadChat(state.current)
   if (!state.app?.liveId) artifacts.catchUp()
+}
+
+/** Where a saved chat's agent works, if it is in Code. */
+function placeOf(saved: any, chat: OpenChat): Place | undefined {
+  if (state.codeFolder ? saved.folder_id !== state.codeFolder.id : !chat.code) return undefined
+  return { machine: saved.chat?.machine_id ?? '', directory: saved.chat?.working_directory || code.WORKSPACE }
 }
 
 /** Picks up changes made in the web page or on another device. */
@@ -885,10 +1127,12 @@ export async function reloadChat(key: string): Promise<void> {
     // A pick from here that this answer may be older than.
     const mine = chat.unsavedModel || now.unsavedModel || now.model !== chat.model
     const model = mine ? now.model : next.model || now.model
-    setChat(key, { ...next, history: same ? now.history : next.history, loading: false, loadError: null, model })
+    setChat(key, { ...next, history: same ? now.history : next.history, loading: false, loadError: null, model, code: placeOf(saved, now) })
     resumeRun(key, saved)
     // It may be newer than our list.
-    if (model && !state.models.some((m) => m.id === model)) void loadModels()
+    const known = state.open[key]!
+    if (known.code) { if (key === state.current && !modelOf(known, state)) void loadCode() }
+    else if (model && !modelOf(known, state)) void loadModels()
   } catch (e) {
     if (state.open[key]?.loading || state.open[key]?.loadError) setChat(key, { loading: false, loadError: message(e) })
   }
@@ -963,7 +1207,8 @@ function payload(chat: OpenChat, history: History) {
   // A reply still being written is saved when it's finished.
   if (chat.streaming) history = tree.removeLeaf(history, chat.streaming.messageId)
   const messages = tree.thread(history)
-  return { models: [chat.model], history, messages, files: tree.documents(messages), timestamp: Date.now() }
+  return { models: [chat.model], history, messages, files: tree.documents(messages), timestamp: Date.now(),
+    ...(chat.code ? { machine_id: chat.code.machine, working_directory: chat.code.directory } : {}) }
 }
 
 // ------------------------------------------------------------------ sending
@@ -973,7 +1218,7 @@ const seconds = (): number => Math.floor(Date.now() / 1000)
 /** Sends a message after `parentId`; editing an earlier message sends a sibling of it. */
 export async function send(key: string, text: string, files: Attachment[], parentId?: string | null): Promise<void> {
   const chat = state.open[key]
-  if (!chat || chat.streaming || !chat.model) return
+  if (!chat || chat.streaming || !ready(chat) || !chat.model) return
   const user: Message = {
     id: crypto.randomUUID(), parentId: parentId === undefined ? chat.history.currentId : parentId, childrenIds: [],
     role: 'user', content: text, timestamp: seconds(), models: [chat.model], ...(files.length ? { files } : {})
@@ -990,8 +1235,8 @@ const replies = new Map<string, { key: string; isFirst: boolean }>()
 /** Asks the model to reply to a user message. Asking again adds another version next to the first. */
 export async function answer(key: string, userId: string, isFirst = false): Promise<void> {
   const chat = state.open[key]
-  if (!chat || chat.streaming || !chat.model) return
-  const model = state.models.find((m) => m.id === chat.model)
+  if (!chat || chat.streaming || !ready(chat) || !chat.model) return
+  const model = modelOf(chat, state)
   const reply: Message = {
     id: crypto.randomUUID(), parentId: userId, childrenIds: [], role: 'assistant', content: '', model: chat.model,
     modelName: model?.name ?? chat.model, modelIdx: 0, timestamp: seconds()
@@ -1024,19 +1269,19 @@ async function request(key: string, reply: Message, history: History, live: bool
   const search = webSearchFor(chat, state)
   const images = imagesFor(chat, state)
   const { features, ...tools } = offer ? extras.extrasFor({
-    config: state.app!.server!.config, user: state.app!.user, model: state.models.find((m) => m.id === chat.model), offer,
+    config: state.app!.server!.config, user: state.app!.user, model: modelOf(chat, state), offer,
     tools: !withoutTools(chat, state), webSearch: search === 'auto' || (search === 'ask' && searches), images: images === 'auto' || (images === 'ask' && imagesOn(chat, state))
   }) : extras.NO_EXTRAS
   // These are the person's own, so the last ones we know will do.
   const { web } = state
   if (!offer) toast(`Couldn't check what the server allows right now, so this message goes without tools, web search or images${web ? '' : ', and without your settings from the web page'}.`)
   const system = preferences.systemPrompt(chat.params, settings.instructions, web)
-  const picks = options.picksToSend(state.picks, state.controls)
+  const picks = options.picksToSend(state.picks, controlsFor(chat))
   const approval = live ? native.approvalMode(chat.params, offer ? offer.settings : ASK_FIRST) : undefined
   return {
     model: chat.model,
     // Older servers send the reply here, where it is read bit by bit.
-    stream: !live || preferences.streams(state.models.find((m) => m.id === chat.model)?.info?.params, chat.params, web),
+    stream: !live || preferences.streams(modelOf(chat, state)?.info?.params, chat.params, web),
     messages: [...(system ? [{ role: 'system', content: system }] : []), ...earlier],
     params: {
       ...preferences.paramsFor(chat.params, settings.temperature, web),
@@ -1118,7 +1363,7 @@ function finish(messageId: string, error?: string, stopped = false): void {
     history: { ...chat.history, messages: { ...chat.history.messages, [messageId]: reply } }
   })
   void save(key)
-  void checkOptions(failure)
+  void checkOptions(key, failure)
   if (isFirst && !failure && !chat.temporary && draft.text) void nameChat(key)
   if (!failure) announce(chat.title, reply)
 }
@@ -1186,6 +1431,9 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
     if (!runs.has(messageId)) return
     const chat = state.open[key]!
     const { childrenIds: _, ...question } = chat.history.messages[chat.history.messages[messageId]!.parentId!]!
+    const { code: place } = chat
+    if (place && chat.id) await enterDirectory(place, chat.id, tree.thread(chat.history, question.parentId))
+    if (!runs.has(messageId)) return
     const started = await creating(key, (where) => api<{ chat_id?: string }>('POST', '/api/chat/completions', {
       ...body,
       ...where,
@@ -1195,6 +1443,7 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
       parent_id: question.parentId,
       user_message: question,
       ...(temporary ?? chat.id ? { chat_id: temporary ?? chat.id } : {}),
+      ...(place ? { machine_id: place.machine, ...(chat.id ? {} : { machine_cwd: place.directory }) } : {}),
       background_tasks: { title_generation: isFirst && !temporary, tags_generation: isFirst && !temporary, follow_up_generation: false }
     }))
     if (!temporary && !started?.chat_id) throw new Error("The server didn't start a reply.")
@@ -1204,7 +1453,11 @@ async function startRun(key: string, reply: Message, history: History, isFirst: 
     const arrived = e instanceof RequestError && e.unsure ? await arrivedAnyway(messageId).catch(() => null) : null
     if (!runs.has(messageId)) return
     if (arrived) begun(messageId, arrived)
-    else fail(messageId, message(e))
+    else {
+      fail(messageId, message(e))
+      // It may be the machine or the model that is gone.
+      if (key === state.current && state.open[key]?.code) void loadCode()
+    }
   }
 }
 
@@ -1269,7 +1522,7 @@ function fail(messageId: string, error: string): void {
   const { history, temporary } = state.open[run.key]!
   const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, error: { content: error } }
   setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
-  void checkOptions(error)
+  void checkOptions(run.key, error)
   if (!temporary) void save(run.key)
 }
 
@@ -1284,7 +1537,7 @@ function complete(messageId: string, saved: any): void {
   setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null })
   const reply = history.messages[messageId]!
   showArtifact(run.key, reply)
-  void checkOptions(reply.error)
+  void checkOptions(run.key, reply.error)
   if (!reply.error && !chat.streaming?.stopping) announce(state.open[run.key]!.title, reply)
   void refreshChats()
   // The server names a new chat, and may let functions rework the reply, just after this.
@@ -1301,7 +1554,7 @@ function completeTemporary(messageId: string, error?: string): void {
   const failure = streaming.draft.error ?? error
   const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, ...(failure ? { error: { content: errorMessage(failure, 'The model returned an error.') } } : {}) }
   setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
-  void checkOptions(failure)
+  void checkOptions(run.key, failure)
   if (!failure && !streaming.stopping) announce(title, reply)
 }
 

@@ -1,12 +1,12 @@
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { pickedOption, type Control } from '../../../shared/controls'
-import { currentChat, pickOption, useStore } from '../lib/store'
+import { currentChat, modelOf, pickOption, useStore } from '../lib/store'
 import { Popup } from './ui'
 
 /** The choices the server offers for this model, such as how long it thinks. Most models have none. */
 export function ModelControls() {
-  const model = useStore((s) => s.models.find((m) => m.id === currentChat(s).model))
+  const model = useStore((s) => modelOf(currentChat(s), s))
   if (!model) return null
   return Object.entries(model.controls).map(([id, control]) => <Picker key={`${model.id} ${id}`} model={model.id} id={id} control={control} />)
 }

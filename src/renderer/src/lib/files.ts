@@ -22,6 +22,14 @@ export async function readImage(file: File): Promise<Attachment> {
   return { type: 'image', url, name: file.name || 'Pasted image' }
 }
 
+/** Uploads a picture as it is. The server has nothing to read in it, so there is no waiting for that. */
+export async function uploadImage(file: File): Promise<Attachment> {
+  const name = file.name || 'Pasted image.png'
+  const reply = await window.app.upload<{ id: string }>(name, file.type, await file.arrayBuffer())
+  if (!reply.ok) throw new Error(reply.message)
+  return { type: 'image', id: reply.data.id, url: reply.data.id, name }
+}
+
 /** Uploads a document and waits until the server has read it. */
 export async function uploadDocument(file: File): Promise<Attachment> {
   const reply = await window.app.upload<any>(file.name, file.type, await file.arrayBuffer())
