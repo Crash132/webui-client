@@ -26,7 +26,9 @@ async function setUp(options: Parameters<typeof signIn>[1] = {}, meta: object = 
   }
   return { server, app, say, meta: server.models[0].info.meta }
 }
+const LEGACY = { function_calling: 'legacy' }
 const images = (app: Store) => app.imagesFor(app.currentChat(app.getState()), app.getState())
+const pressed = (app: Store) => app.imagesOn(app.currentChat(app.getState()), app.getState())
 const loads = (server: FakeServer): number => server.log.filter((line) => line === 'GET /api/models').length
 
 test('a tool that is removed on the server is not used again, in an old chat or a new one', async () => {
@@ -51,7 +53,7 @@ test('a tool that is taken away from the model is not used again, in an old chat
 })
 
 test('another image generator counts from the next message on', async () => {
-  const { server, app, say, meta } = await setUp({}, { defaultFeatureIds: ['image_generation'], imageModelId: 'grok-image' })
+  const { server, app, say, meta } = await setUp({}, { imageModelId: 'grok-image' })
   assert.deepEqual((await say()).features.image_generation, { model: 'grok-image' })
   meta.imageModelId = 'flux-2'
   server.tools = []
@@ -62,39 +64,57 @@ test('another image generator counts from the next message on', async () => {
   assert.equal((await say()).features.image_generation, true)
   server.config.features.enable_image_generation = false
   assert.equal((await say()).features.image_generation, false)
-  assert.equal(images(app), null, 'and the button is gone')
+  assert.equal(images(app), 'off')
 })
 
 test('a lost permission or ability counts from the next message on', async () => {
-  const { server, app, say, meta } = await setUp({}, { defaultFeatureIds: ['image_generation'] })
+  const { server, app, say, meta } = await setUp()
   server.user.permissions = { features: { image_generation: false } }
   assert.equal((await say()).features.image_generation, false)
   server.user.role = 'admin'
   assert.equal((await say()).features.image_generation, true, 'administrators need no permission')
   meta.capabilities = { image_generation: false }
   assert.equal((await say()).features.image_generation, false)
-  assert.equal(images(app), null)
+  assert.equal(images(app), 'off')
 })
 
 test('changes show when the window comes back and when a new chat starts', async () => {
   const { server, app, meta } = await setUp()
-  assert.equal(images(app), false, 'off unless the model says otherwise')
+  assert.equal(images(app), 'auto')
+  server.models[0].info.params = LEGACY
+  app.catchUp()
+  await until('the button', () => images(app) === 'ask')
+  assert.equal(pressed(app), false, 'off unless the model says otherwise')
   meta.defaultFeatureIds = ['image_generation']
   app.catchUp()
-  await until('the default', () => images(app))
+  await until('the default', () => pressed(app))
   server.config.features.enable_image_generation = false
   app.startNewChat()
-  await until('the button to go', () => images(app) === null)
+  await until('the button to go', () => images(app) === 'off')
   assert.equal(app.getState().app!.server!.config.features.enable_image_generation, false)
 })
 
-test('the Image button is for one chat, and stays as it was set', async () => {
-  const { app, say, meta } = await setUp({}, { defaultFeatureIds: ['image_generation'] })
-  assert.equal(images(app), true)
+test('a model that calls its tools itself can always make images', async () => {
+  const { server, app, say } = await setUp()
+  assert.equal((await say()).features.image_generation, true, 'also if they are not on by default')
+  // Chosen on the web page. Now the server would make one for every message.
+  server.settings = { ui: { params: LEGACY } }
+  assert.equal((await say()).features.image_generation, false)
+  assert.equal(images(app), 'ask')
+  // The chat's own setting comes first.
+  app.currentChat(app.getState()).params = { function_calling: 'native' }
+  assert.equal((await say()).features.image_generation, true)
+})
+
+test('with legacy tool calling, the Image button is for one chat, and stays as it was set', async () => {
+  const { server, app, say, meta } = await setUp({}, { defaultFeatureIds: ['image_generation'] })
+  server.models[0].info.params = LEGACY
+  await app.loadModels()
+  assert.deepEqual([images(app), pressed(app)], ['ask', true])
   app.setImages(false)
   assert.equal((await say()).features.image_generation, false)
   app.startNewChat()
-  assert.equal(images(app), true)
+  assert.equal(pressed(app), true)
   meta.defaultFeatureIds = []
   app.setImages(true)
   assert.equal((await say()).features.image_generation, true)
@@ -103,7 +123,7 @@ test('the Image button is for one chat, and stays as it was set', async () => {
 })
 
 test('if the server cannot be asked, the message goes without tools and says so', async () => {
-  const { server, app, say } = await setUp({ features: { enable_web_search: true }, user: { permissions: { features: { image_generation: true, web_search: true } } } }, { defaultFeatureIds: ['image_generation'] })
+  const { server, app, say } = await setUp({ features: { enable_web_search: true }, user: { permissions: { features: { image_generation: true, web_search: true } } } })
   const full = await say()
   assert.deepEqual([full.tool_ids, full.features], [['xai_images', 'weather'], { ...OFF, web_search: true, image_generation: true }])
   for (const request of ['GET /api/models', 'GET /api/config', 'GET /api/v1/tools/', 'GET /api/v1/auths/', 'GET /api/v1/users/user/settings']) {
@@ -152,14 +172,14 @@ test('older servers and temporary chats without a live connection', async () => 
   // Tools yes, images no: those would only be announced to the web page.
   const old = await setUp({ version: '0.13.5' }, { defaultFeatureIds: ['image_generation'] })
   old.server.config.features.enable_memories = true
-  assert.equal(images(old.app), null)
+  assert.equal(images(old.app), 'off')
   await old.app.send(old.app.getState().current, 'Hi', [])
   await until('the message', () => old.server.asked.length)
   assert.deepEqual([old.server.asked[0].tool_ids, old.server.asked[0].features], [['xai_images', 'weather'], { ...OFF, memory: true }])
 
   const keyed = await setUp({ live: null, user: { id: '' } }, { defaultFeatureIds: ['image_generation'] })
   keyed.app.startNewChat(true)
-  assert.equal(images(keyed.app), null)
+  assert.equal(images(keyed.app), 'off')
   await keyed.app.send(keyed.app.getState().current, 'Hi', [])
   await until('the message', () => keyed.server.asked.length)
   assert.deepEqual([keyed.server.asked[0].tool_ids, keyed.server.asked[0].features], [undefined, OFF])
@@ -189,7 +209,7 @@ test('what goes with a message, as on the web page', () => {
   assert.equal(all(more, { features: { enable_functions: false } }).filter_ids, undefined)
 
   const media = { defaultFeatureIds: FEATURES, videoModelId: 'film', imageModelId: 'flux' }
-  assert.deepEqual(all(media).features, { ...OFF, video_generation: { model: 'film' }, code_interpreter: true }, 'images and search have buttons of their own')
+  assert.deepEqual(all(media).features, { ...OFF, video_generation: { model: 'film' }, code_interpreter: true }, 'images and search are decided elsewhere')
   assert.deepEqual(all(media, { images: true }).features.image_generation, { model: 'flux' })
   assert.deepEqual(all(media, { tools: false, images: true }).features, OFF)
   assert.deepEqual(all(media, { model: undefined }), { features: OFF }, 'a model that is gone')

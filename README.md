@@ -102,10 +102,13 @@ shows a **Search web** button instead where a search would otherwise run for eve
 on servers older than 0.14 and for models set to legacy tool calling, and where the server is set to
 ask before searching. A model whose Web Search setting is off never searches.
 
-If the server can make images, and your account and the model are allowed to, there is an **Image** button. It is on
-from the start only if the model's settings say so, and what you choose counts for that chat. Videos, running code,
-filters and skills have no button: they follow the model's settings, and memory follows yours on the web page. A video
-opens in your browser.
+If the server can make images, and your account and the model are allowed to, the model decides for itself when to make
+one. To stop a model from making images, switch off Image Generation in its settings on the server. With legacy tool
+calling, the server would make an image for every message, so there the app shows an **Image** button instead. It is on
+from the start only if the model's settings say so, and what you choose counts for that chat.
+
+Videos, running code, filters and skills have no button: they follow the model's settings, and memory follows yours on
+the web page. A video opens in your browser.
 
 Before each message, the app asks the server which tools and settings count now, so a tool that was removed or switched
 off isn't used again. If there is no answer within three seconds, the message goes without any of this, and the app says so.
