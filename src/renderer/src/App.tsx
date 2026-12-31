@@ -22,6 +22,13 @@ export function App() {
   const phase = useStore((s) => s.phase)
   const textSize = useStore((s) => s.app?.settings.textSize ?? 'medium')
   useEffect(() => { document.documentElement.dataset.text = textSize }, [textSize])
+  useEffect(() => {
+    const point = ({ target }: MouseEvent): void => {
+      if (target instanceof HTMLImageElement) window.app.pointAtImage(target.src, target.dataset.name ?? target.alt)
+    }
+    addEventListener('contextmenu', point)
+    return () => removeEventListener('contextmenu', point)
+  }, [])
   if (phase === 'loading') return <div className="splash drag"><LoaderCircle className="spin" /></div>
   return (
     <Boundary resetOn={[phase]} fallback={<Broken className="splash" />}>

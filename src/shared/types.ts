@@ -164,6 +164,8 @@ export interface AppBridge {
   answerLive(ack: number, value: unknown): void
   setSettings(patch: Partial<Settings>): Promise<{ settings: Settings; error?: string }>
   saveText(name: string, text: string): Promise<boolean>
+  /** Says which picture is being right-clicked, for the menu that the main process shows. */
+  pointAtImage(address: string, name: string): void
   openExternal(url: string): void
   /** Loads an artifact in a view of its own, apart from this window's page. It stays hidden until it is given a place. */
   openArtifact(key: string, id: string, look: Look): Promise<Reply<ArtifactPage>>

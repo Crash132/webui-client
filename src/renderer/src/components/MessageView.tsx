@@ -234,8 +234,8 @@ export function FileView({ file }: { file: Attachment }) {
   useEffect(() => { if (image) void imageData(file).then(setSource) }, [file])
   if (image && source) {
     return <>
-      <button className="thumb" aria-label={`View ${file.name ?? 'image'}`} onClick={() => setZoomed(true)}><img src={source} alt={file.name ?? 'Attached image'} /></button>
-      {zoomed && <Dialog title={file.name ?? 'Image'} onClose={() => setZoomed(false)} className="image"><img src={source} alt="" /></Dialog>}
+      <button className="thumb" aria-label={`View ${file.name ?? 'image'}`} onClick={() => setZoomed(true)}><img src={source} alt={file.name ?? 'Attached image'} data-name={file.name ?? ''} /></button>
+      {zoomed && <Dialog title={file.name ?? 'Image'} onClose={() => setZoomed(false)} className="image"><img src={source} alt="" data-name={file.name ?? ''} /></Dialog>}
     </>
   }
   return <span className="file"><FileText size={16} /> {file.name ?? (image ? 'Image' : 'File')}</span>

@@ -11,7 +11,7 @@ import { until } from './launch.mjs'
  * PDF, and `save` saves a file; both call `look` while the dialog is open.
  */
 const run = (file, args, input) => {
-  const { status, stdout, stderr, error } = spawnSync(file, args, { encoding: 'utf8', timeout: 90_000, input })
+  const { status, stdout, stderr, error } = spawnSync(file, args, { encoding: 'utf8', timeout: 120_000, input })
   if (status !== 0) throw new Error(`${file} failed: ${error ?? ''} ${stderr} ${stdout}`)
   return stdout.trim()
 }

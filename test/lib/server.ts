@@ -58,7 +58,7 @@ export class FakeServer {
   folders = new Map<string, SavedFolder>()
   artifacts = new Map<string, SavedArtifact>()
   /** What the window sent to the view that shows an artifact, and a way to be that view. */
-  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], sites: [] as Site[], chosen: [] as unknown[], emit: (_news: ArtifactNews): void => {} }
+  artifactView = { key: '', shown: null as string | null, told: [] as any[], placed: null as unknown, external: [] as string[], pointedAt: [] as [string, string][], sites: [] as Site[], chosen: [] as unknown[], emit: (_news: ArtifactNews): void => {} }
   /** Whether folders are on, and allowed. */
   foldersOn = true
   models: any[] = [{ id: 'plain', name: 'Plain' }]
@@ -300,6 +300,7 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
     tellArtifact: (_key, page, message) => { view.told.push({ page, ...structuredClone(message) }) },
     closeArtifact: () => { view.shown = null },
     onArtifact: (handler) => { view.emit = handler; return () => {} },
+    pointAtImage: (address, name) => { view.pointedAt.push([address, name]) },
     openExternal: (url) => { view.external.push(url) },
     // Older servers leave it to the app to ask the model and save the reply.
     onChat: (handler) => { server.reply = handler; return () => {} },

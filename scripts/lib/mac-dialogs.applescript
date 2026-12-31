@@ -24,37 +24,106 @@ end run
 
 -- The name goes first: going to a folder keeps it, and the dialog adds ".pdf" by itself.
 on saveAs(folder_, name_)
-	delay 1
-	tell application "System Events"
-		keystroke "a" using command down
-		keystroke name_
+	findButton("Save")
+	typeInto("name", name_)
+	tell application "System Events" to keystroke "g" using {command down, shift down} -- Takes a path in any save dialog.
+	typeInto("folder", folder_)
+	tell application "System Events" to key code 36
+	-- While it asks for the folder, Save does nothing.
+	repeat 20 times
+		if fieldFor("folder") is missing value then exit repeat
 		delay 0.5
-		keystroke "g" using {command down, shift down} -- Takes a path in any save dialog.
-		delay 1.5
-		keystroke "a" using command down
-		keystroke folder_
-		delay 1
-		key code 36
-		delay 1.5
-	end tell
-	-- On a slow Mac the question about the folder can still be in the way, and then Save does nothing.
+	end repeat
 	repeat with try_ from 1 to 3
 		set button_ to findButton("Save")
 		set steps to steps & "In the dialog: " & seen
 		tell application "System Events" to click button_
-		repeat 10 times
-			delay 0.5
-			set seen to ""
-			set left_ to parts()
-			if (count of left_) is 0 then
-				set steps to steps & " Closed after Save " & try_ & "."
-				return
-			end if
-		end repeat
-		set steps to steps & " Still open after Save " & try_ & ". "
+		if closes(5) then
+			set steps to steps & " Closed after Save " & try_ & "."
+			return
+		end if
+		set steps to steps & " Still open after Save " & try_ & ". All of it: " & everything()
 	end repeat
 	error "The dialog doesn't close. " & steps
 end saveAs
+
+-- Types into the field that has the focus, and looks whether all of it arrived. A field that has only just opened can
+-- miss the first letters.
+on typeInto(what, text_)
+	set holds to "no field"
+	repeat with try_ from 1 to 10
+		if fieldFor(what) is not missing value then
+			tell application "System Events"
+				keystroke "a" using command down
+				keystroke text_
+			end tell
+			delay 0.5
+			set holds to ""
+			try
+				tell application "System Events" to set holds to (value of my fieldFor(what)) as text
+			end try
+			if holds is text_ or holds is text_ & ".pdf" then return
+			set steps to steps & "The " & what & " became " & holds & " at try " & try_ & ". "
+		end if
+		delay 0.5
+	end repeat
+	error "Can't type the " & what & " " & text_ & ". It has: " & holds & ". Before: " & steps & " All of it: " & everything()
+end typeInto
+
+-- The field for the name, or the one for the folder, which is in a sheet on top of the dialog.
+on fieldFor(what)
+	set asks to false
+	set parts_ to parts()
+	tell application "System Events"
+		repeat with e in parts_
+			try
+				set role_ to role of e
+				if role_ is "AXSheet" then set asks to true
+				if role_ is "AXTextField" and (asks or what is "name") then return contents of e
+			end try
+		end repeat
+	end tell
+	return missing value
+end fieldFor
+
+-- Whether all dialogs close within this many seconds.
+on closes(seconds_)
+	repeat seconds_ * 2 times
+		delay 0.5
+		if (count of parts()) is 0 then return true
+	end repeat
+	return false
+end closes
+
+-- What the dialogs hold, also behind and after the button that was looked for, to tell what is in the way.
+on everything()
+	set all_ to ""
+	set parts_ to parts()
+	tell application "System Events"
+		repeat with e in parts_
+			try
+				set role_ to role of e
+				if role_ is in {"AXButton", "AXMenuButton", "AXPopUpButton", "AXSheet", "AXTextField", "AXComboBox", "AXStaticText"} then
+					set all_ to all_ & role_
+					try
+						set all_ to all_ & " " & ((name of e) as text)
+					end try
+					try
+						set all_ to all_ & " = " & ((value of e) as text)
+					end try
+					try
+						if not (enabled of e) then set all_ to all_ & " (disabled)"
+					end try
+					try
+						if focused of e then set all_ to all_ & " (focused)"
+					end try
+					set all_ to all_ & "; "
+				end if
+			end try
+		end repeat
+	end tell
+	return all_
+end everything
 
 -- Everything in the app's dialogs, which are sheets on its window or windows of their own. Not what is in its window,
 -- because an artifact can have a button called Print too. It has to be a list before a loop goes through it: a loop
