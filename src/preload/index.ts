@@ -26,6 +26,7 @@ const bridge: AppBridge = {
   answerLive: (ack, value) => ipcRenderer.send('live-answer', ack, value),
   setSettings: (patch) => ipcRenderer.invoke('set-settings', patch),
   saveText: (name, text) => ipcRenderer.invoke('save-text', name, text),
+  pointAtImage: (address, name) => ipcRenderer.send('point-at-image', address, name),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   openArtifact: (key, id, look) => ipcRenderer.invoke('artifact-open', key, id, look),
   placeArtifact: (place) => ipcRenderer.send('artifact-place', place),

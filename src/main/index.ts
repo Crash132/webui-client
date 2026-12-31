@@ -7,6 +7,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { APP_NAME, DOWNLOAD_PAGE, type AppState, type Command, type Credentials, type Look, type Place, type Reply, type Settings } from '../shared/types'
 import type { Site } from '../shared/artifacts'
+import { imageFile } from '../shared/images'
 import { ArtifactView, SCHEME } from './artifact'
 import { isMac } from './build'
 import { Client, describe, HttpError } from './client'
@@ -32,6 +33,8 @@ let store: Store
 let client: Client
 let artifact: ArtifactView
 let updates: Updates
+/** The picture that was right-clicked last. The menu's own event leaves out the address of a large one. */
+let pointedAt = { address: '', name: '' }
 
 function titleBarColors(): { color: string; symbolColor: string } {
   return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#c9cecd' : '#48504f' }
@@ -133,6 +136,13 @@ function addContextMenu(contents: WebContents, open = openExternal): void {
     }
     if (params.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' })
     else if (params.selectionText.trim()) items.push({ role: 'copy' })
+    // Only for the app's own pictures. What an artifact may save is up to its session.
+    if (params.mediaType === 'image' && contents === window?.webContents) {
+      items.push(
+        { label: 'Save image as…', click: () => void saveImage() },
+        { label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) }
+      )
+    }
     if (/^https?:/.test(params.linkURL)) {
       items.push(
         { label: 'Open link', click: () => open(params.linkURL) },
@@ -298,12 +308,22 @@ const ipc = {
 const isOurs = (event: IpcMainEvent | IpcMainInvokeEvent): boolean =>
   !!window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
 
-async function saveFile(name: string, kind: { name: string; extensions: string[] }, content: string | Buffer): Promise<boolean> {
+async function saveFile(name: string, kind: { name: string; extensions: string[] }, content: string | Uint8Array): Promise<boolean> {
   if (!window) return false
   const result = await dialog.showSaveDialog(window, { defaultPath: name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim(), filters: [kind] })
   if (result.canceled || !result.filePath) return false
   await writeFile(result.filePath, content)
   return true
+}
+
+async function saveImage(): Promise<void> {
+  const file = imageFile(pointedAt.address, pointedAt.name)
+  try {
+    if (!file) throw new Error('This image has no contents to save.')
+    await saveFile(file.name, { name: 'Image', extensions: [file.extension] }, file.bytes)
+  } catch (e) {
+    dialog.showErrorBox("Couldn't save the image", e instanceof Error ? e.message : String(e))
+  }
 }
 
 function registerIpc(resumed: Promise<void>): void {
@@ -361,6 +381,7 @@ function registerIpc(resumed: Promise<void>): void {
   ipcMain.on('artifact-message', (event, page: number, data: unknown) => artifact.hear(event.senderFrame, { type: 'message', page, data }))
   ipc.handle('check-for-updates', () => updates.check())
   ipc.on('install-update', () => updates.install())
+  ipc.on('point-at-image', (_e, address: string, name: string) => { pointedAt = { address, name } })
   ipc.on('open-external', (_e, url: string) => openExternal(url))
   ipc.on('notify', (_e, title: string, body: string) => {
     if (window?.isFocused() || !Notification.isSupported()) return

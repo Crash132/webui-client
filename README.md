@@ -110,6 +110,8 @@ from the start only if the model's settings say so, and what you choose counts f
 Videos, running code, filters and skills have no button: they follow the model's settings, and memory follows yours on
 the web page. A video opens in your browser.
 
+Right-click an image in a chat to save it as a file or copy it.
+
 Before each message, the app asks the server which tools and settings count now, so a tool that was removed or switched
 off isn't used again. If there is no answer within three seconds, the message goes without any of this, and the app says so.
 

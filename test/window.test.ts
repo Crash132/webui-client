@@ -8,7 +8,7 @@ import { bridgeTo, FakeServer, until } from './lib/server.ts'
 
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true })
 const { window } = dom
-for (const key of ['document', 'navigator', 'localStorage', 'HTMLElement', 'Node', 'Event', 'CustomEvent']) {
+for (const key of ['document', 'navigator', 'localStorage', 'HTMLElement', 'HTMLImageElement', 'Node', 'Event', 'CustomEvent']) {
   Object.defineProperty(globalThis, key, { value: (window as any)[key], configurable: true })
 }
 class ResizeObserver { observe(): void {} disconnect(): void {} }
@@ -308,6 +308,24 @@ test('an Image button only where the server would make one for every message, an
   await until('the video', () => texts('.artifact-card').some((card) => card.includes('waves.mp4')))
   click([...document.querySelectorAll('.artifact-card')].find((card) => card.textContent!.includes('waves.mp4')))
   assert.equal(server.artifactView.external.at(-1), `http://server/c/${id}`)
+})
+
+test('a right-click on a picture says which one it is, also when it is shown large', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const red = 'data:image/png;base64,iVBORw0K', blue = 'data:image/png;base64,iVBORw0L'
+  const files = [{ type: 'image', url: red, name: 'red fox.png' }, { type: 'image', url: blue }]
+  const messages = { q: message('q', null, 'user'), a: message('a', 'q', 'assistant', { files, content: `![chart](${red})` }) }
+  await store.openChat(server.addChat('Pictures', { chat: { models: ['plain'], history: { currentId: 'a', messages } } }))
+  await until('the pictures', () => document.querySelectorAll('.answer img').length === 3)
+  const { pointedAt } = server.artifactView
+  const rightClick = (element: Element): void => { element.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true })) }
+  document.querySelectorAll('.answer img').forEach(rightClick)
+  rightClick(document.querySelector('.answer')!)
+  assert.deepEqual(pointedAt.splice(0), [[red, 'chart'], [red, 'red fox.png'], [blue, '']])
+  click(document.querySelector('.thumb'))
+  await until('the large one', () => document.querySelector('dialog.image img'))
+  rightClick(document.querySelector('dialog.image img')!)
+  assert.deepEqual(pointedAt, [[red, 'red fox.png']])
 })
 
 test('a part that breaks comes back once it gets something it can show', async () => {
