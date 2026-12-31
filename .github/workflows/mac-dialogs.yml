@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [unanswered, again] }
+      matrix: { part: [lost, again, once-more] }
     env:
       EXE: /Applications/Yavlo.app/Contents/MacOS/WebUI Client
       DIALOGS: scripts/lib/mac-dialogs.applescript
@@ -24,27 +24,15 @@ jobs:
       - run: npm run build
       - run: node scripts/dist.cjs --signing adhoc --out dist-test
       - run: ditto dist-test/mac-arm64/Yavlo.app /Applications/Yavlo.app
-      - name: The old script, with the folder question left open
-        if: matrix.part == 'unanswered'
-        continue-on-error: true
+      - name: The first letters get lost
+        if: matrix.part == 'lost'
         run: |
-          git show 2dae1b2:$DIALOGS > $DIALOGS
-          perl -0pi -e 's/key code 36/delay 0/' $DIALOGS
-          mkdir -p shots/old
-          node scripts/artifact-test.mjs "$EXE" shots/old
-      - name: Close what it left open
-        if: matrix.part == 'unanswered'
-        run: pkill -f '^/Applications/Yavlo.app' || true; sleep 3
-      - name: The new script, with the folder question left open
-        if: matrix.part == 'unanswered'
-        run: |
-          git checkout HEAD -- $DIALOGS
-          perl -0pi -e 's/key code 36/delay 0/' $DIALOGS
-          git diff --stat
-          mkdir -p shots/new
-          node scripts/artifact-test.mjs "$EXE" shots/new
+          perl -0pi -e 's/keystroke text_\n/if try_ is 1 then\n keystroke (text 5 thru -1 of text_)\n else\n keystroke text_\n end if\n/' $DIALOGS
+          git diff --exit-code && exit 1
+          mkdir -p shots/lost
+          node scripts/artifact-test.mjs "$EXE" shots/lost
       - name: The new script as it is, many times
-        if: matrix.part == 'again'
+        if: matrix.part != 'lost'
         run: |
           failed=0
           for i in 1 2 3 4 5 6 7 8; do
