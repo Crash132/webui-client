@@ -339,3 +339,44 @@ test('a part that breaks comes back once it gets something it can show', async (
   show('fine')
   await until('the part', () => place.textContent === 'FINE')
 })
+
+test('a reply says so while the server compacts the chat', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  // Only while it goes on: afterwards the server takes this step out, or marks it as done.
+  const step = (status: string) => ({ type: 'open_webui:context_compaction', id: 'cc', status })
+  const add = (title: string): { chat: string; reply: string } => {
+    const chat = server.addChat(title)
+    const reply = `${chat}-a`
+    const messages = [message(`${chat}-q`, null, 'user', { childrenIds: [reply] }), message(reply, `${chat}-q`, 'assistant', { content: '', done: false, timestamp: Date.now() / 1000 - 60 })]
+    server.chats.get(chat)!.chat = { history: { currentId: reply, messages: Object.fromEntries(messages.map((m) => [m.id, m])) } }
+    return { chat, reply }
+  }
+  const tell = ({ chat, reply }: { chat: string; reply: string }, output: object[]): void =>
+    server.emit({ events: [{ chat_id: chat, message_id: reply, data: { type: 'chat:completion', data: { output } } }] })
+  const waiting = (): string | undefined => document.querySelector('.waiting-reply')?.textContent ?? undefined
+
+  const open = add('Long chat')
+  await store.openChat(open.chat)
+  await until('the reply', () => waiting() !== undefined)
+  tell(open, [step('in_progress')])
+  await until('the news', () => waiting() === 'Compacting context…')
+  tell(open, [])
+  await until('the model to be next', () => /^Waiting for the model to start, \d+ s$/.test(waiting() ?? ''))
+  // It can also happen between two tool calls, even after some text.
+  const said = { type: 'message', id: 'm', content: [{ type: 'output_text', text: 'Let me look.' }] }
+  tell(open, [said, step('in_progress')])
+  await until('the news after some text', () => waiting() === 'Compacting context…' && text().includes('Let me look.'))
+  tell(open, [said, step('completed')])
+  await until('the text to go on', () => waiting() === undefined)
+  server.finish(open.chat, open.reply)
+
+  // The saved chat doesn't mention it, so what came in before the chat was opened has to do.
+  const later = add('Opened later')
+  tell(later, [step('in_progress')])
+  await store.openChat(later.chat)
+  await until('the news in a chat opened meanwhile', () => waiting() === 'Compacting context…')
+  tell(later, [])
+  await until('the end of it', () => waiting() !== 'Compacting context…')
+  server.finish(later.chat, later.reply)
+  await until('the reply to end', () => waiting() === undefined)
+})

@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { artifactsIn } from '../../../shared/artifacts'
 import { blocksOf, citations, isImage, isVideo, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
 import { errorMessage } from '../../../shared/errors'
-import { pendingQuestion } from '../../../shared/native'
+import { isCompacting, pendingQuestion } from '../../../shared/native'
 import { labelOf, pagesOf, sectionsOf, type Page } from '../../../shared/sources'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
 import { citedIn } from '../lib/markdown'
@@ -91,7 +91,8 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
   const failure = message.error ? errorMessage(message.error, 'Something went wrong with this reply.') : ''
   const question = live && !live.stopping ? live.question ?? pendingQuestion(live.draft.output) : null
   const latest = parts.at(-1)
-  const working = !!draft && !question && (!latest || (latest.kind === 'steps' && latest.steps.at(-1)!.kind === 'tool'))
+  const compacting = isCompacting(draft?.output)
+  const working = !!draft && !question && (compacting || !latest || (latest.kind === 'steps' && latest.steps.at(-1)!.kind === 'tool'))
   const images = (message.files ?? []).filter(isImage)
   // The window's own protections let in pictures but no videos.
   const videos = (message.files ?? []).filter(isVideo)
@@ -112,7 +113,7 @@ function Answer({ chatKey, message, versions, live, busy, last }: Props) {
       {links?.map(({ url, label }) => <button key={url} className="artifact-card" title={url} onClick={() => window.app.openExternal(url)}>
         <ExternalLink size={20} /> <span><b>Open {/\./.test(label) ? label : `this ${label}`}</b><small>In your browser</small></span>
       </button>)}
-      {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} />}
+      {working && <Waiting startedAt={live!.startedAt} started={blocks.length > 0} compacting={compacting} />}
       {question && <QuestionCard key={question.id} messageId={message.id} question={question} />}
       {!draft && !blocks.length && !failure && !images.length && !videos.length && <div className="unanswered">No reply.</div>}
       {failure && <div className="failure" role="alert">{failure}</div>}
@@ -179,14 +180,16 @@ function StepView({ step, live, open, onToggle }: { step: Step; live: boolean; o
   )
 }
 
-/** Local models can take a while to load; past a few seconds, say so. */
-function Waiting({ startedAt, started }: { startedAt: number; started: boolean }) {
+/** Local models can take a while to load, and so can making a long chat fit. Say so, or it looks stuck. */
+function Waiting({ startedAt, started, compacting }: { startedAt: number; started: boolean; compacting: boolean }) {
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - startedAt) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [startedAt])
-  return <div className="waiting-reply"><span className="pulse" />{!started && elapsed >= 8 && ` Waiting for the model to start, ${elapsed} s`}</div>
+  return <div className="waiting-reply"><span className="pulse" />
+    {compacting ? 'Compacting context…' : !started && elapsed >= 8 && `Waiting for the model to start, ${elapsed} s`}
+  </div>
 }
 
 function Versions({ chatKey, id, versions, busy }: { chatKey: string; id: string; versions: string[]; busy: boolean }) {

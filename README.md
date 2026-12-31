@@ -91,6 +91,9 @@ times in one reply, and the reply carries on if you switch chats or close the ap
 your approval or has a question for you, the app shows it in the chat. Whether tools have to ask is
 set on the Open WebUI web page, and the app follows that setting.
 
+When a chat gets too long for the model, the server can sum up its older messages first, if that is switched on there.
+The app says **Compacting context…** while that goes on.
+
 What the model did on the way to its answer, such as thinking and using tools, is folded into one line. Click it
 to see each step.
 

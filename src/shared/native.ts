@@ -38,6 +38,10 @@ export interface LiveEvent {
   data: { type: string; data?: any }
 }
 
+/** Whether the server is summing up the start of a long chat, so that it fits the model. Nothing else arrives meanwhile. */
+export const isCompacting = (output: unknown): boolean => Array.isArray(output) &&
+  output.some((item) => item?.type === 'open_webui:context_compaction' && item.status === 'in_progress')
+
 const setAt = <T>(list: T[], index: number, make: () => T, change: (value: T) => T): T[] => {
   const next = [...list]
   while (next.length <= index) next.push(make())
