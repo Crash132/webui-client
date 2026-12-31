@@ -31,15 +31,29 @@ if (!online && process.env.CI) throw new Error(`Can't reach ${REAL}`)
 
 // Stands for anything on this computer or the network. Nothing may ever arrive here.
 const caught = []
-const trap = createServer((socket) => {
-  socket.on('error', () => {})
-  socket.once('data', (data) => { caught.push(data.toString('latin1').slice(0, 80)); socket.destroy() })
-  caught.push('a connection')
-}).listen(0, '127.0.0.1')
-await once(trap, 'listening')
-const { port } = trap.address()
-const calls = createSocket('udp4').on('message', () => caught.push('a call')).bind(port, '127.0.0.1')
-await once(calls, 'listening')
+/**
+ * Takes connections and calls on one port, and returns that port. Windows can refuse a port for one that is free for
+ * the other, and does so for many in a row, so this tries a lot of them.
+ */
+async function setTrap(tries = 500) {
+  const trap = createServer((socket) => {
+    socket.on('error', () => {})
+    socket.once('data', (data) => { caught.push(data.toString('latin1').slice(0, 80)); socket.destroy() })
+    caught.push('a connection')
+  }).listen(0, '127.0.0.1')
+  await once(trap, 'listening')
+  const calls = createSocket('udp4').on('message', () => caught.push('a call')).bind(trap.address().port, '127.0.0.1')
+  try {
+    await once(calls, 'listening')
+    return trap.address().port
+  } catch (e) {
+    trap.close()
+    calls.close()
+    if (tries <= 1 || !['EACCES', 'EADDRINUSE'].includes(e.code)) throw e
+    return setTrap(tries - 1)
+  }
+}
+const port = await setTrap()
 
 const server = await startServer({ artifacts: true, trap: `http://127.0.0.1:${port}` })
 const profile = newProfile()
