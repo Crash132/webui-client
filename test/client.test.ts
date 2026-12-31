@@ -230,6 +230,14 @@ test('a server that was saved with HTTP stays as it is', async () => {
   assert.ok(sent.every((s) => s.url.startsWith('http://192.168.1.20:3000/')))
 })
 
+test('the server reads documents, but not pictures', async () => {
+  const { client } = signedIn(session('secret'))
+  instant['/api/v1/files/'] = { id: 'f1' }
+  await client.upload('a.txt', 'text/plain', new ArrayBuffer(1), true)
+  await client.upload('a.png', 'image/png', new ArrayBuffer(1), false)
+  assert.deepEqual(sent.map((s) => s.url), [`${A}/api/v1/files/`, `${A}/api/v1/files/?process=false`])
+})
+
 // ------------------------------------------------------------------ redirects
 
 test('nothing is sent along when the server redirects elsewhere', async () => {
@@ -240,7 +248,7 @@ test('nothing is sent along when the server redirects elsewhere', async () => {
     const refused = /The server redirects to https?:\/\//
     await assert.rejects(client.request('GET', '/api/v1/chats/'), refused)
     await assert.rejects(client.request('POST', '/api/v1/chats/new', { private: true }), refused)
-    await assert.rejects(client.upload('a.txt', 'text/plain', new ArrayBuffer(1)), refused)
+    await assert.rejects(client.upload('a.txt', 'text/plain', new ArrayBuffer(1), true), refused)
     await assert.rejects(client.chat('1', { private: true }, () => {}), refused)
     await assert.rejects(client.artifactFile('/x', {}))
     assert.equal(store.auth?.token, 'secret', 'that says nothing about the sign-in')

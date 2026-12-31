@@ -38,6 +38,19 @@ test('picking, and going back to the default', () => {
   assert.deepEqual(controls.withPick(picks, 'm', 'effort', null), { other: { x: 'y' }, m: {} }, 'as the web page leaves it')
 })
 
+test("a Default of the server's own takes the place of the app's", () => {
+  // As agents have it: utils/agents/discovery.py.
+  const own = { label: 'Reasoning effort', options: { low: { label: 'Low' }, high: { label: 'High' }, default: { label: 'Default' } } }
+  const shown = (control: object, picks = {}): string | null => controls.shownOption({ m: picks }, 'm', 'effort', controls.controlsOf(model('m', { effort: control })).effort!)
+  assert.equal(shown(own), 'default')
+  assert.equal(shown(own, { effort: 'high' }), 'high')
+  assert.equal(shown(own, { effort: 'gone' }), 'default')
+  assert.equal(shown({ ...own, options: { ...own.options, default: {} } }), 'default', 'named after its ID')
+  assert.equal(shown({ ...own, default: 'high' }), 'high', 'what the server uses comes first')
+  assert.equal(shown(effort), null)
+  assert.equal(shown(effort, { effort: 'low' }), 'low')
+})
+
 test('only options the server still has are sent', () => {
   const known = { m: controls.controlsOf(model('m', { effort })), n: {} }
   assert.deepEqual(controls.picksToSend({ m: { effort: 'high', gone: 'x' }, n: { effort: 'high' }, o: { effort: 'low' } }, known), { m: { effort: 'high' } })

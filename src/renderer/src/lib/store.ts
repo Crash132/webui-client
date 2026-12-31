@@ -235,6 +235,15 @@ const runsReplies = (s: State = state): boolean => native.runsReplies(s.app?.ser
 /** Newer servers only give a temporary chat its tools over the live connection, which needs a full sign-in. */
 export const withoutTools = (chat: OpenChat, s: State): boolean => chat.temporary && runsReplies(s) && !s.app?.liveId
 
+/**
+ * Whether pictures are uploaded, so that the model's tools can use them. Older servers and temporary chats get them
+ * inside the message, and so do people who may not upload files.
+ */
+export function uploadsPictures(chat: OpenChat, s: State): boolean {
+  const user = s.app?.user
+  return !!chat.code || (runsReplies(s) && !chat.temporary && (user?.role === 'admin' || user?.permissions?.chat?.file_upload !== false))
+}
+
 export const setWebSearch = (on: boolean): void => set({ webSearch: on })
 
 /**

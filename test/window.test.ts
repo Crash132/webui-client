@@ -398,7 +398,8 @@ test('numbers become citations once their sources arrive', async () => {
 
 test('Code has a list and models of its own', async () => {
   const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
-  const agent = (name: string) => ({ id: `agent:pc:${name.replace(/\//g, ':')}`, name, owned_by: 'machine', info: { params: {}, meta: { capabilities: {} } } })
+  const model_controls = { reasoning_effort: { label: 'Reasoning effort', options: { low: { label: 'Low' }, high: { label: 'High' }, default: { label: 'Default' } } } }
+  const agent = (name: string) => ({ id: `agent:pc:${name.replace(/\//g, ':')}`, name, owned_by: 'machine', info: { params: { model_controls }, meta: { capabilities: {} } } })
   const { CODE_MODEL } = await load<typeof import('../src/shared/code.ts')>('src/shared/code.ts')
   server.config.features.enable_folders = true
   const folder = server.addFolder('Code', { is_expanded: true })
@@ -431,6 +432,21 @@ test('Code has a list and models of its own', async () => {
   assert.deepEqual(texts('.model-picker .options button b'), ['opencode/omlx/Other', CODE_MODEL])
   assert.equal(button('Use for new chats'), undefined)
 
+  // The agent has a Default of its own, so the app doesn't add another.
+  const efforts = (): string[] => texts('.model-control [role=menuitemradio]')
+  const chosen = (): string[] => texts('.model-control [aria-checked=true]')
+  click(button('Reasoning effort: Default'))
+  await until('the efforts', () => efforts().length)
+  assert.deepEqual([efforts(), chosen()], [['Low', 'High', 'Default'], ['Default']])
+  click([...document.querySelectorAll('.model-control button')].find((b) => b.textContent === 'High'))
+  await until('the pick', () => button('Reasoning effort: High'))
+  click(button('Reasoning effort: High'))
+  await until('the efforts again', () => efforts().length)
+  assert.deepEqual(chosen(), ['High'])
+  click([...document.querySelectorAll('.model-control button')].find((b) => b.textContent === 'Default'))
+  await until('the default', () => button('Reasoning effort: Default'))
+  assert.equal(Object.values(store.getState().picks).some((picks) => picks.reasoning_effort === 'default'), true, 'sent, as the agent may remember the last one')
+
   // Neither pinned nor moved, as it would vanish from here.
   click(button('Options for Fix the parser'))
   await until('the menu', () => button('Export'))
@@ -440,4 +456,25 @@ test('Code has a list and models of its own', async () => {
   await until('the other list', () => list().includes('Damaged chat'))
   assert.equal(list().includes('Fix the parser'), false)
   assert.ok(button('Code') && button('Artifacts'))
+})
+
+test('a picture is uploaded, so that the model can hand it to its tools', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const uploads: unknown[][] = []
+  const { app } = window as unknown as { app: Record<string, unknown> }
+  app.upload = async (name: string, type: string, bytes: ArrayBuffer, read: boolean) => { uploads.push([name, type, bytes.byteLength, read]); return { ok: true, data: { id: 'pic1' } } }
+  app.dataUrl = async (path: string) => (path === '/api/v1/files/pic1/content' ? { ok: true, data: 'data:image/png;base64,eA==' } : { ok: false, status: 404, message: path })
+  Object.assign(globalThis, { createImageBitmap: async () => ({ width: 10, height: 10, close() {} }) })
+  store.startNewChat()
+  await until('an empty chat', () => !document.querySelector('.message') && document.querySelector('.composer input[type=file]'))
+  const picker = document.querySelector<HTMLInputElement>('.composer input[type=file]')!
+  Object.defineProperty(picker, 'files', { value: [new File(['x'], 'cat.png', { type: 'image/png' })], configurable: true })
+  picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await until('the picture', () => document.querySelector('.attachments img')?.getAttribute('src') === 'data:image/png;base64,eA==')
+  assert.deepEqual(uploads, [['cat.png', 'image/png', 1, false]])
+  const asked = server.asked.length
+  await until('the button', () => !document.querySelector<HTMLButtonElement>('.send')!.disabled)
+  click(document.querySelector('.send'))
+  await until('the message', () => server.asked.length > asked)
+  assert.deepEqual(server.asked.at(-1).user_message.files, [{ type: 'image', id: 'pic1', url: 'pic1', name: 'cat.png', content_type: 'image/png' }])
 })

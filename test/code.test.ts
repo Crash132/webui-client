@@ -149,7 +149,7 @@ test('a picture for an agent is a file on the server', async () => {
   const { uploadImage } = await import('../src/renderer/src/lib/files.ts')
   // routers/files.py: a picture counts as one that couldn't be read, which doesn't matter here.
   Object.assign(window.app, { upload: async (name: string) => ({ ok: true, data: { id: 'f1', filename: name, data: { status: 'pending' } } }) })
-  assert.deepEqual(await uploadImage(new File(['x'], 'screen.png', { type: 'image/png' })), { type: 'image', id: 'f1', url: 'f1', name: 'screen.png' })
+  assert.deepEqual(await uploadImage(new File(['x'], 'screen.png', { type: 'image/png' }), true), { type: 'image', id: 'f1', url: 'f1', name: 'screen.png', content_type: 'image/png' })
 })
 
 test('there are no temporary chats in Code', async () => {

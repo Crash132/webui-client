@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { imageFile } from '../src/shared/images.ts'
+import { FakeServer, signIn } from './lib/server.ts'
 
 const address = (type: string, ...bytes: number[]): string => `data:${type};base64,${Buffer.from(bytes).toString('base64')}`
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -25,4 +26,20 @@ test('a large picture is kept whole', () => {
   const bytes = Buffer.alloc(6_000_000, 7)
   bytes.set(PNG)
   assert.ok(Buffer.from(imageFile(`data:image/png;base64,${bytes.toString('base64')}`, '')!.bytes).equals(bytes))
+})
+
+test('which chats upload their pictures', async () => {
+  const uploads = async (options: object = {}, temporary = false): Promise<boolean> => {
+    const app = await signIn(new FakeServer(), options)
+    if (temporary) app.startNewChat(true)
+    return app.uploadsPictures(app.currentChat(app.getState()), app.getState())
+  }
+  const user = (role: string, file_upload: boolean): object => ({ user: { role, permissions: { chat: { file_upload } } } })
+  assert.equal(await uploads(), true)
+  assert.equal(await uploads(user('user', true)), true)
+  assert.equal(await uploads(user('admin', false)), true)
+  // These still get them inside the message.
+  assert.equal(await uploads(user('user', false)), false)
+  assert.equal(await uploads({}, true), false)
+  assert.equal(await uploads({ version: '0.13.5' }), false)
 })

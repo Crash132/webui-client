@@ -155,7 +155,8 @@ export interface AppBridge {
   cancelBrowserSignIn(): Promise<void>
   signOut(): Promise<void>
   request<T>(method: string, path: string, body?: unknown): Promise<Reply<T>>
-  upload<T>(name: string, type: string, bytes: ArrayBuffer): Promise<Reply<T>>
+  /** `read` is whether the server should take the text out of the file, as it does for documents. */
+  upload<T>(name: string, type: string, bytes: ArrayBuffer, read: boolean): Promise<Reply<T>>
   /** Fetches a file from the server as a data: URL. */
   dataUrl(path: string): Promise<Reply<string>>
   startChat(id: string, body: unknown): void

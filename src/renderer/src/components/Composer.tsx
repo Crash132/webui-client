@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
 import { readImage, uploadDocument, uploadImage } from '../lib/files'
-import { currentChat, getState, imagesFor, imagesOn, modelOf, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
@@ -63,10 +63,9 @@ export function Composer({ chatKey }: { chatKey: string }) {
     for (const file of list) {
       const image = file.type.startsWith('image/') && file.type !== 'image/svg+xml'
       const key = crypto.randomUUID()
-      // An agent gets its pictures as files on its machine, so the server needs them as files too.
-      const asFile = image && !!getState().open[chatKey]?.code
-      setFiles((now) => [...now, { key, name: file.name || 'Pasted image', image: image && !asFile, ready: null }])
-      ;(asFile ? uploadImage(file) : image ? readImage(file) : uploadDocument(file)).then(
+      const chat = getState().open[chatKey]!
+      setFiles((now) => [...now, { key, name: file.name || 'Pasted image', image, ready: null }])
+      ;(!image ? uploadDocument(file) : uploadsPictures(chat, getState()) ? uploadImage(file, !!chat.code) : readImage(file)).then(
         (ready) => setFiles((now) => now.map((f) => (f.key === key ? { ...f, ready } : f))),
         (e) => {
           setFiles((now) => now.filter((f) => f.key !== key))
@@ -93,7 +92,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
       {files.length > 0 && <div className="attachments">
         {files.map((f) => (
           <span key={f.key} className={`file ${f.image && f.ready ? 'picture' : ''}`}>
-            {!f.ready ? <LoaderCircle className="spin" size={16} /> : f.image ? <img src={f.ready.url} alt="" /> : <FileText size={16} />}
+            {!f.ready ? <LoaderCircle className="spin" size={16} /> : f.image ? <Picture file={f.ready} /> : <FileText size={16} />}
             {!(f.image && f.ready) && <span>{f.name}</span>}
             <button className="icon small" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((other) => other.key !== f.key))}><X size={13} /></button>
           </span>
@@ -124,6 +123,12 @@ export function Composer({ chatKey }: { chatKey: string }) {
       </div>
     </div>
   )
+}
+
+function Picture({ file }: { file: Attachment }) {
+  const [source, setSource] = useState<string | null>(null)
+  useEffect(() => { void imageData(file).then(setSource) }, [file])
+  return source ? <img src={source} alt="" /> : <span className="blank" />
 }
 
 /** Tools that the model could use, if only the person signed in to them. Messages go without them until then. */
