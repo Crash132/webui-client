@@ -457,3 +457,24 @@ test('Code has a list and models of its own', async () => {
   assert.equal(list().includes('Fix the parser'), false)
   assert.ok(button('Code') && button('Artifacts'))
 })
+
+test('a picture is uploaded, so that the model can hand it to its tools', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const uploads: unknown[][] = []
+  const { app } = window as unknown as { app: Record<string, unknown> }
+  app.upload = async (name: string, type: string, bytes: ArrayBuffer, read: boolean) => { uploads.push([name, type, bytes.byteLength, read]); return { ok: true, data: { id: 'pic1' } } }
+  app.dataUrl = async (path: string) => (path === '/api/v1/files/pic1/content' ? { ok: true, data: 'data:image/png;base64,eA==' } : { ok: false, status: 404, message: path })
+  Object.assign(globalThis, { createImageBitmap: async () => ({ width: 10, height: 10, close() {} }) })
+  store.startNewChat()
+  await until('an empty chat', () => !document.querySelector('.message') && document.querySelector('.composer input[type=file]'))
+  const picker = document.querySelector<HTMLInputElement>('.composer input[type=file]')!
+  Object.defineProperty(picker, 'files', { value: [new File(['x'], 'cat.png', { type: 'image/png' })], configurable: true })
+  picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await until('the picture', () => document.querySelector('.attachments img')?.getAttribute('src') === 'data:image/png;base64,eA==')
+  assert.deepEqual(uploads, [['cat.png', 'image/png', 1, false]])
+  const asked = server.asked.length
+  await until('the button', () => !document.querySelector<HTMLButtonElement>('.send')!.disabled)
+  click(document.querySelector('.send'))
+  await until('the message', () => server.asked.length > asked)
+  assert.deepEqual(server.asked.at(-1).user_message.files, [{ type: 'image', id: 'pic1', url: 'pic1', name: 'cat.png', content_type: 'image/png' }])
+})

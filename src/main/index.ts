@@ -350,7 +350,7 @@ function registerIpc(resumed: Promise<void>): void {
     return client.signOut()
   })
   ipc.handle('request', (_e, method: string, path: string, body?: unknown) => reply(() => client.request(method, path, body)))
-  ipc.handle('upload', (_e, name: string, type: string, bytes: ArrayBuffer) => reply(() => client.upload(name, type, bytes)))
+  ipc.handle('upload', (_e, name: string, type: string, bytes: ArrayBuffer, read: boolean) => reply(() => client.upload(name, type, bytes, read)))
   ipc.handle('data-url', (_e, path: string) => reply(() => client.dataUrl(path)))
   ipc.on('chat-start', (event, id: string, body: unknown) => {
     const emit = (message: object): void => { if (!event.sender.isDestroyed()) event.sender.send('chat', { id, ...message }) }

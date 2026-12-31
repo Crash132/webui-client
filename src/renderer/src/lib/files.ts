@@ -3,7 +3,7 @@ import type { Attachment } from '../../../shared/chat'
 const MAX_SIDE = 2048
 
 /** Shrinks a photo to what vision models actually look at, so messages stay quick to send. */
-export async function readImage(file: File): Promise<Attachment> {
+async function shrink(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   let blob: Blob = file
@@ -13,6 +13,12 @@ export async function readImage(file: File): Promise<Attachment> {
     blob = await canvas.convertToBlob(file.type === 'image/jpeg' ? { type: 'image/jpeg', quality: 0.9 } : { type: 'image/png' })
   }
   bitmap.close()
+  return blob
+}
+
+/** A picture inside the message itself, for chats that the server keeps no files for. */
+export async function readImage(file: File): Promise<Attachment> {
+  const blob = await shrink(file)
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result as string)
@@ -22,17 +28,22 @@ export async function readImage(file: File): Promise<Attachment> {
   return { type: 'image', url, name: file.name || 'Pasted image' }
 }
 
-/** Uploads a picture as it is. The server has nothing to read in it, so there is no waiting for that. */
-export async function uploadImage(file: File): Promise<Attachment> {
+/**
+ * A picture as a file on the server, like the web page sends it. Only then does the model get an ID to hand to its
+ * tools, such as the one that edits images. An agent gets it whole (`asIs`), as a file on its machine.
+ */
+export async function uploadImage(file: File, asIs: boolean): Promise<Attachment> {
   const name = file.name || 'Pasted image.png'
-  const reply = await window.app.upload<{ id: string }>(name, file.type, await file.arrayBuffer())
+  const blob = asIs ? file : await shrink(file)
+  const reply = await window.app.upload<{ id: string }>(name, blob.type, await blob.arrayBuffer(), false)
   if (!reply.ok) throw new Error(reply.message)
-  return { type: 'image', id: reply.data.id, url: reply.data.id, name }
+  // The web page needs the content type to find the picture.
+  return { type: 'image', id: reply.data.id, url: reply.data.id, name, content_type: blob.type }
 }
 
 /** Uploads a document and waits until the server has read it. */
 export async function uploadDocument(file: File): Promise<Attachment> {
-  const reply = await window.app.upload<any>(file.name, file.type, await file.arrayBuffer())
+  const reply = await window.app.upload<any>(file.name, file.type, await file.arrayBuffer(), true)
   if (!reply.ok) throw new Error(reply.message)
   const id: string = reply.data.id
   let status = reply.data.data?.status as string | undefined
