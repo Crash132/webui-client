@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
 import { readImage, uploadDocument } from '../lib/files'
-import { currentChat, getState, imagesFor, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { currentChat, getState, imagesFor, imagesOn, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
@@ -19,10 +19,11 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
   const usable = useStore((s) => s.models.some((m) => m.id === currentChat(s).model))
   const modelName = useStore((s) => s.models.find((m) => m.id === currentChat(s).model)?.name)
-  // Where the model can decide for itself when to search, there is nothing to switch on.
+  // Where the model can decide for itself when to search or make an image, there is nothing to switch on.
   const asksToSearch = useStore((s) => webSearchFor(currentChat(s), s) === 'ask')
   const webSearch = useStore((s) => s.webSearch)
-  const images = useStore((s) => imagesFor(currentChat(s), s))
+  const asksForImages = useStore((s) => imagesFor(currentChat(s), s) === 'ask')
+  const images = useStore((s) => imagesOn(currentChat(s), s))
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -111,7 +112,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
         <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
         <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
         {asksToSearch && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Search the web for each message"><Globe size={16} /> Search web</button>}
-        {images !== null && <button className="toggle" aria-pressed={images} onClick={() => setImages(!images)} title="Let the model make images in this chat"><Image size={16} /> Image</button>}
+        {asksForImages && <button className="toggle" aria-pressed={images} onClick={() => setImages(!images)} title="Make an image for each message in this chat"><Image size={16} /> Image</button>}
         <ModelControls />
         <span className="grow" />
         {streaming

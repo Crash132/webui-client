@@ -281,7 +281,7 @@ test('a chat whose model is gone says so, and lets someone pick another', async 
   await until('the pick to be saved', () => server.chats.get(id)!.chat.models[0] === 'plain')
 })
 
-test('an Image button where the server and the model allow it, and videos open in the browser', async () => {
+test('an Image button only where the server would make one for every message, and videos open in the browser', async () => {
   const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
   const button = (): Element | undefined => [...document.querySelectorAll('.composer-bar .toggle')].find((e) => e.textContent!.includes('Image'))
   const pressed = (): string | null | undefined => button()?.getAttribute('aria-pressed')
@@ -291,10 +291,14 @@ test('an Image button where the server and the model allow it, and videos open i
   server.config.features.enable_image_generation = true
   server.user.permissions = { features: { image_generation: true } }
   store.catchUp()
+  await until('images to be on offer', () => store.imagesFor(store.currentChat(store.getState()), store.getState()) === 'auto')
+  assert.equal(button(), undefined, 'the model decides')
+  server.models[0].info = { params: { function_calling: 'legacy' } }
+  store.catchUp()
   await until('the button', () => pressed() === 'false')
   click(button())
   await until('the button to be on', () => pressed() === 'true')
-  server.models[0].info = { meta: { capabilities: { image_generation: false } } }
+  server.models[0].info = { params: { function_calling: 'legacy' }, meta: { capabilities: { image_generation: false } } }
   store.catchUp()
   await until('the button to go', () => !button())
 

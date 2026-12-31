@@ -47,7 +47,7 @@ export interface OpenChat {
   saveError: string | null
   /** The section to start a new chat in. Once the chat is saved, the server knows where it is. */
   folderId?: string
-  /** Whether its messages may make images, once someone has said so. Until then the model's settings do. */
+  /** Whether its messages make images, where that takes a button. Until someone uses it, the model's settings decide. */
   images?: boolean
   /** The chat's settings from the web page. */
   params?: Record<string, unknown>
@@ -206,12 +206,14 @@ export async function updateSettings(patch: Partial<Settings>): Promise<string |
   return error
 }
 
+/** The kind of tool calling chosen on the web page, for the chat or for all of them. */
+const callingFor = (chat: OpenChat, s: State): unknown => chat.params?.function_calling ?? s.web?.params?.function_calling
+
 /** Whether a chat can search the web: only if the user asks for it, whenever the model sees fit, or not at all. */
 export function webSearchFor(chat: OpenChat, s: State): ReturnType<typeof native.searchMode> {
   const user = s.app?.user
   const allowed = !withoutTools(chat, s) && (user?.role === 'admin' || user?.permissions?.features?.web_search !== false)
-  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info,
-    chat.params?.function_calling ?? s.web?.params?.function_calling) : 'off'
+  return allowed ? native.searchMode(s.app?.server?.config, s.models.find((m) => m.id === chat.model)?.info, callingFor(chat, s)) : 'off'
 }
 
 /** Whether the server runs the whole reply itself, tools and saving included. */
@@ -221,12 +223,19 @@ export const withoutTools = (chat: OpenChat, s: State): boolean => chat.temporar
 
 export const setWebSearch = (on: boolean): void => set({ webSearch: on })
 
-/** Whether a chat's messages may make images, or null where there is no choice. */
-export function imagesFor(chat: OpenChat, s: State): boolean | null {
+/**
+ * Whether a chat can make images: whenever the model sees fit, only if the user asks for it, or not at all. With
+ * legacy tool calling the server makes one for every single message, so there it takes a button.
+ */
+export function imagesFor(chat: OpenChat, s: State): 'off' | 'ask' | 'auto' {
   const info = s.models.find((m) => m.id === chat.model)?.info
-  if (withoutTools(chat, s) || !extras.allows('image_generation', s.app?.server?.config, s.app?.user, info)) return null
-  return chat.images ?? extras.onByDefault('image_generation', info)
+  if (withoutTools(chat, s) || !extras.allows('image_generation', s.app?.server?.config, s.app?.user, info)) return 'off'
+  return native.callsTools(s.app?.server?.config.version, info, callingFor(chat, s)) ? 'auto' : 'ask'
 }
+/** Whether the Image button is on, where there is one. */
+export const imagesOn = (chat: OpenChat, s: State): boolean =>
+  chat.images ?? extras.onByDefault('image_generation', s.models.find((m) => m.id === chat.model)?.info)
+
 /** Signing in happens in the browser, at the server. The app looks again when its window comes back. */
 export function signInToTool({ id, name }: ServerTool): void {
   window.app.openExternal(extras.signInAddress(state.app!.server!.url, id))
@@ -1013,9 +1022,10 @@ async function request(key: string, reply: Message, history: History, live: bool
   ])
   // From here on everything about the server is as it just said, or left out.
   const search = webSearchFor(chat, state)
+  const images = imagesFor(chat, state)
   const { features, ...tools } = offer ? extras.extrasFor({
     config: state.app!.server!.config, user: state.app!.user, model: state.models.find((m) => m.id === chat.model), offer,
-    tools: !withoutTools(chat, state), webSearch: search === 'auto' || (search === 'ask' && searches), images: !!imagesFor(chat, state)
+    tools: !withoutTools(chat, state), webSearch: search === 'auto' || (search === 'ask' && searches), images: images === 'auto' || (images === 'ask' && imagesOn(chat, state))
   }) : extras.NO_EXTRAS
   // These are the person's own, so the last ones we know will do.
   const { web } = state

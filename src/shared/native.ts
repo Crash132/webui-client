@@ -192,15 +192,20 @@ export interface ModelInfo {
 }
 
 /**
+ * Whether the model calls its tools itself, rather than the server doing it before every message. `calling` is the
+ * kind of tool calling that the person chose on the web page, which comes before the model's.
+ */
+export const callsTools = (version: string | undefined, model: ModelInfo | undefined, calling?: unknown): boolean =>
+  runsReplies(version) && (calling ?? model?.params?.function_calling) !== 'legacy'
+
+/**
  * How web search works for a model. With native tool calling it is one more tool, so it can always be on offer
  * ("auto") and the model decides. Otherwise the server searches before every single message, and with some
- * settings the user has to agree first, so there it takes a button ("ask"). `calling` is the kind of tool calling
- * that the person chose on the web page, which comes before the model's.
+ * settings the user has to agree first, so there it takes a button ("ask").
  */
 export function searchMode(config: { version?: string; features: Record<string, unknown> } | undefined, model: ModelInfo | undefined, calling?: unknown): 'off' | 'ask' | 'auto' {
   if (!config?.features.enable_web_search || model?.meta?.capabilities?.web_search === false) return 'off'
-  const native = runsReplies(config.version) && (calling ?? model?.params?.function_calling) !== 'legacy'
-  return native && !config.features.enable_web_search_confirmation ? 'auto' : 'ask'
+  return callsTools(config.version, model, calling) && !config.features.enable_web_search_confirmation ? 'auto' : 'ask'
 }
 
 /**
