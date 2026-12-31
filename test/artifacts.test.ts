@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { artifactsAfter, artifactsIn, openedPage, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type MadeArtifact, type Site } from '../src/shared/artifacts.ts'
+import { artifactsAfter, artifactsIn, chatsAround, openedPage, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type MadeArtifact, type Site } from '../src/shared/artifacts.ts'
 import { FakeServer, signIn, until, type SavedArtifact } from './lib/server.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -353,4 +353,83 @@ test('says plainly why an artifact cannot be shown', async () => {
   const refuse = (message: string) => (server: FakeServer) => { server.broken = { request: 'GET /api/v1/artifacts/', status: 403, message } }
   assert.match((await problem({}, refuse('Artifacts is disabled')))[0]!, /turned off/)
   assert.match((await problem({}, refuse('Access prohibited')))[0]!, /don't have access/)
+})
+
+// ----------------------------------------------------- the chat it is from
+
+test('goes by the time to tell which chats an artifact can be from', () => {
+  const chat = (id: string, created_at: number, updated_at: number) => ({ id, created_at, updated_at })
+  const chats = [chat('later', 9000, 9100), chat('long', 100, 9000), chat('made', 4900, 5100), chat('running', 4950, 4990), chat('before', 10, 20), chat('changed', 7900, 8100)]
+  const artifact = { id: A, title: '', created_at: 5000e9, updated_at: 8000e9 }
+  assert.deepEqual(chatsAround(chats, artifact), ['running', 'made', 'long', 'changed'])
+  assert.deepEqual(chatsAround(chats, { id: A, title: '' }), [], 'nothing to go by')
+})
+
+/** Saves a chat whose only reply made these. */
+function madeIn(server: FakeServer, title: string, artifacts: SavedArtifact[], extra: object = {}): string {
+  const output = artifacts.flatMap((artifact) => used({ method: 'create' }, ok(artifact.id, artifact.title)))
+  const message = (id: string, parentId: string | null, role: string, more: object) => ({ id, parentId, childrenIds: [], role, done: true, model: 'plain', timestamp: 1, ...more })
+  return server.addChat(title, { created_at: 1, chat: { history: { currentId: 'a', messages: {
+    q: message('q', null, 'user', { content: title }), a: message('a', 'q', 'assistant', { content: '', output }) } } }, ...extra })
+}
+
+test('an artifact from the list brings its chat along, also one that is pinned, in a section or far down', async () => {
+  const { server, store, shown } = await setUp()
+  const [pinned, inSection, old] = ['Pinned', 'Filed', 'Old'].map((title) => server.addArtifact(title)) as [SavedArtifact, SavedArtifact, SavedArtifact]
+  const chats = [madeIn(server, 'One', [old]), madeIn(server, 'Two', [pinned], { pinned: true }), madeIn(server, 'Three', [inSection], { folder_id: server.addFolder('Trips') })]
+  for (let i = 0; i < 130; i++) server.addChat(`Other ${i}`)
+  const now = () => store.currentChat(store.getState())
+  for (const [artifact, chat] of [[old, chats[0]], [pinned, chats[1]], [inSection, chats[2]]] as const) {
+    await store.openWithChat(artifact)
+    assert.deepEqual([now().id, shown()?.id, shown()?.problem, server.artifactView.shown], [chat, artifact.id, null, artifact.id])
+  }
+  // It is known now, so there is no need to go through the list again.
+  server.log.length = 0
+  await store.openWithChat(old)
+  assert.equal(now().id, chats[0])
+  assert.equal(server.log.some((line) => line.includes('include_pinned')), false)
+  // Any other chat still closes it.
+  await store.openChat(chats[1]!)
+  assert.equal(shown(), null)
+})
+
+test('an artifact stays where it is if its chat is open, gone or found too late', async () => {
+  const { server, store, shown } = await setUp()
+  const [list, lost] = [server.addArtifact('List'), server.addArtifact('Lost')]
+  const chat = madeIn(server, 'One', [list])
+  const other = server.addChat('Other')
+  await store.openChat(other)
+  await store.openWithChat(lost)
+  assert.deepEqual([store.currentChat(store.getState()).id, shown()?.id], [other, lost.id])
+  assert.match(store.getState().toast!, /Couldn't find the chat/)
+
+  // Someone who has moved on isn't taken back.
+  server.slow = 'GET /api/v1/chats/?page=1&include_folders=true&include_pinned=true'
+  const opening = store.openWithChat(list)
+  store.startNewChat()
+  const fresh = store.getState().current
+  server.slow = ''
+  await opening
+  assert.deepEqual([store.getState().current, shown()], [fresh, null])
+
+  await store.openChat(chat)
+  server.log.length = 0
+  await store.openWithChat(list)
+  assert.equal(shown()?.id, list.id)
+  assert.equal(server.log.some((line) => line.startsWith('GET /api/v1/chats/')), false)
+})
+
+test('an artifact from a chat in Code opens Code', async () => {
+  const { server, store, shown } = await setUp({ features: { enable_artifacts: true, enable_folders: true } })
+  server.machines = [{ id: 'mac', name: 'Mac' }]
+  const page = server.addArtifact('Page')
+  const chat = madeIn(server, 'Build it', [page], { folder_id: server.addFolder('Code') })
+  const before = server.addChat('Talk')
+  await store.refreshChats()
+  await store.openChat(before)
+  await store.openWithChat(page)
+  const now = () => store.currentChat(store.getState())
+  assert.deepEqual([now().id, !!now().code, shown()?.id], [chat, true, page.id])
+  store.showCode(false)
+  await until('the chat from before', () => now().id === before)
 })

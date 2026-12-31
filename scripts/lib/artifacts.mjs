@@ -5,7 +5,7 @@ import { hostile } from './hostile.mjs'
 
 const tools = [{ name: 'calendar.search_events', read_only: true }, { name: 'gmail.send_email', read_only: false }]
 const artifact = (id, title, tools = []) => ({
-  id, title, tools, user_id: '1', user: { id: '1', name: 'Test User' }, version_id: 'v1', write_access: true, updated_at: 1_798_000_000,
+  id, title, tools, user_id: '1', user: { id: '1', name: 'Test User' }, version_id: 'v1', write_access: true, created_at: 1_798_000_000e9, updated_at: 1_798_000_000e9,
   data: { files: [{ path: 'index.html', size: 1 }], tools: tools.map((tool) => tool.name) }
 })
 export const ARTIFACTS = [
@@ -24,7 +24,7 @@ export function chats() {
 }
 
 function chatWith(id, asked, artifacts) {
-  const chat = { id, title: asked, updated_at: 1_798_000_000 }
+  const chat = { id, title: asked, created_at: 1_798_000_000, updated_at: 1_798_000_000 }
   const message = (id, parentId, role, more) => ({ id, parentId, childrenIds: [], role, model: 'test', done: true, timestamp: 1_798_000_000, ...more })
   const output = [
     ...artifacts.flatMap(({ id, title }) => [

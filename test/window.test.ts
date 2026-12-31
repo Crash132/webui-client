@@ -478,3 +478,37 @@ test('a picture is uploaded, so that the model can hand it to its tools', async 
   await until('the message', () => server.asked.length > asked)
   assert.deepEqual(server.asked.at(-1).user_message.files, [{ type: 'image', id: 'pic1', url: 'pic1', name: 'cat.png', content_type: 'image/png' }])
 })
+
+test('the tasks of a reply are above the message box, fold into one line, and go away at the end', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  server.instant = false
+  store.startNewChat()
+  await store.send(store.getState().current, 'Do all of it', [])
+  const chat = () => store.currentChat(store.getState())
+  await until('the chat', () => chat().id && chat().streaming)
+  const { id, streaming } = chat()
+  const say = (...statuses: string[]): void => server.emit({ events: [{ chat_id: id!, message_id: streaming!.messageId,
+    data: { type: 'chat:message:todos', data: { todos: statuses.map((status, i) => ({ id: `${i}`, content: `Step ${i + 1}`, status })) } } }] })
+  const list = () => document.querySelector('.dock .tasks')
+  assert.equal(list(), null)
+  say('completed', 'in_progress', 'pending')
+  await until('the tasks', list)
+  assert.equal(list()!.nextElementSibling!.classList.contains('composer'), true)
+  assert.equal(list()!.querySelector('button')!.textContent!.trim(), '1 of 3 tasks done')
+  assert.deepEqual([...list()!.querySelectorAll('li')].map((li) => li.getAttribute('aria-label')), ['Step 1, Done', 'Step 2, Doing now', 'Step 3, To do'])
+
+  click(list()!.querySelector('button'))
+  await until('it to fold', () => !list()!.querySelector('ol'))
+  assert.match(list()!.textContent!, /1 of 3 tasks done.*Step 2/)
+  say('completed', 'completed', 'completed')
+  await until('it to go away', () => !list())
+  // It stays folded.
+  say('completed', 'completed', 'in_progress')
+  await until('the tasks again', list)
+  assert.equal(list()!.querySelector('ol'), null)
+
+  server.finish(id!, streaming!.messageId)
+  await until('the end', () => !chat().streaming)
+  await until('it to be gone', () => !list())
+  server.instant = true
+})

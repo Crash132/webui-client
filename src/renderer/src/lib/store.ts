@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { artifactsIn, openedPage, whyNoArtifacts, type Artifact, type MadeArtifact } from '../../../shared/artifacts'
+import { artifactsIn, cameFrom, chatsAround, goesOnAfter, openedPage, whyNoArtifacts, type Artifact, type MadeArtifact } from '../../../shared/artifacts'
 import * as tree from '../../../shared/chat'
 import type { Attachment, Draft, History, Message } from '../../../shared/chat'
 import * as code from '../../../shared/code'
@@ -32,6 +32,7 @@ export interface ChatItem {
   id: string
   title: string
   updated_at: number
+  created_at?: number
 }
 
 export interface OpenChat {
@@ -55,6 +56,8 @@ export interface OpenChat {
   images?: boolean
   /** The chat's settings from the web page. */
   params?: Record<string, unknown>
+  /** What the model is working through, or was the last time. */
+  tasks?: native.Task[]
   /** The reply being written, if any. */
   streaming: Streaming | null
 }
@@ -199,6 +202,7 @@ function leave(notice: string | null): void {
   savedPicks = {}
   openedHere.clear()
   openedBy.clear()
+  chatOf.clear()
   otherView = null
   codeRequest++
   closeArtifact()
@@ -1028,6 +1032,67 @@ export async function searchArtifacts(query: string, page: number): Promise<{ it
   return api('GET', `/api/v1/artifacts/search?query=${encodeURIComponent(query)}&page=${page}`)
 }
 
+/** By artifact, the chat it was found in. */
+const chatOf = new Map<string, string>()
+/** How far to look for one: pages of chats, and chats to read. */
+const MOST_PAGES = 50
+const MOST_CHATS = 40
+
+/** The saved chat that an artifact is from, or null. Gives up once nobody is waiting for it. */
+async function findChat(artifact: Artifact, waiting: () => boolean): Promise<any> {
+  const read = async (chatId: string): Promise<any> => {
+    try {
+      const saved = await api<any>('GET', `/api/v1/chats/${chatId}`)
+      return cameFrom(saved?.chat, artifact.id) ? saved : null
+    } catch (e) {
+      if (e instanceof RequestError && e.refused) return null
+      throw e
+    }
+  }
+  const known = chatOf.get(artifact.id)
+  const before = known && await read(known)
+  if (before) return before
+  const since = artifact.created_at ?? Infinity
+  const chats: ChatItem[] = []
+  for (let page = 1; page <= MOST_PAGES && waiting(); page++) {
+    const items = await api<ChatItem[]>('GET', `/api/v1/chats/?page=${page}&include_folders=true&include_pinned=true`)
+    chats.push(...items)
+    // The latest come first.
+    if (items.length < PAGE || !goesOnAfter(items.at(-1)!, since)) break
+  }
+  const ids = chatsAround(chats, artifact).slice(0, MOST_CHATS)
+  for (let i = 0; i < ids.length && waiting(); i += 4) {
+    const found = (await Promise.all(ids.slice(i, i + 4).map(read))).find(Boolean)
+    if (found) {
+      chatOf.set(artifact.id, found.id)
+      return found
+    }
+  }
+  return null
+}
+
+/** Opens an artifact from the list of all of them, and then the chat it is from beside it. */
+export async function openWithChat(artifact: Artifact): Promise<void> {
+  void openArtifact(artifact.id, artifact.title)
+  const from = currentChat(state)
+  if (cameFrom(from, artifact.id)) return
+  // Finding the chat can take a moment. Whoever has gone somewhere else by then stays there.
+  const waiting = (): boolean => state.artifact?.id === artifact.id && state.current === from.key
+  try {
+    const saved = await findChat(artifact, waiting)
+    if (!waiting()) return
+    if (!saved) return toast("Couldn't find the chat this artifact is from. It may be archived, deleted or someone else's.")
+    const inCode = !!state.codeFolder && saved.folder_id === state.codeFolder.id
+    const switches = !!from.code !== inCode
+    if (switches) otherView = { key: from.key, id: from.id }
+    const opening = openChat(saved.id, inCode, true)
+    if (switches) void refreshChats()
+    await opening
+  } catch (e) {
+    if (waiting()) toast(`Couldn't look for the chat this artifact is from. ${message(e)}`)
+  }
+}
+
 /** Replies that have opened an artifact, so that one closed since then stays closed. */
 const openedBy = new Set<string>()
 
@@ -1082,23 +1147,26 @@ function beginChat({ temporary = false, folderId, code: inCode }: { temporary?: 
   if (inCode) void loadCode()
 }
 
-const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params'> => {
+const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'model' | 'params' | 'tasks'> => {
   const history: History = saved.chat?.history?.messages ? saved.chat.history : tree.emptyHistory()
   const last = tree.thread(history).findLast((m) => m.role === 'assistant')
   // What was picked last, here or elsewhere, also if no message was sent since.
   const picked = [saved.chat?.models].flat().find(Boolean)
   return {
-    id: saved.id, title: saved.title, model: picked ?? last?.model ?? '', params: saved.chat?.params,
+    id: saved.id, title: saved.title, model: picked ?? last?.model ?? '', params: saved.chat?.params, tasks: native.tasksIn(saved),
     history: { currentId: history.currentId ?? null, messages: history.messages }
   }
 }
 
-/** Chats are opened from the list in view, so a chat is in Code if the one before it was. Once loaded, it says so itself. */
-export async function openChat(id: string, inCode = !!currentChat(state).code): Promise<void> {
+/**
+ * Chats are opened from the list in view, so a chat is in Code if the one before it was. Once loaded, it says so itself.
+ * An artifact beside the chat goes away with the old one, unless it belongs to the new one.
+ */
+export async function openChat(id: string, inCode = !!currentChat(state).code, keepArtifact = false): Promise<void> {
   const existing = keyOf(id)
   const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true, ...(inCode ? { code: code.NOWHERE } : {}) }
   const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
-  if (chat.key !== state.current) closeArtifact()
+  if (chat.key !== state.current && !keepArtifact) closeArtifact()
   set({ open: { ...open, [chat.key]: chat }, current: chat.key })
   await reloadChat(chat.key)
 }
@@ -1543,7 +1611,7 @@ function complete(messageId: string, saved: any): void {
   if (!run || !chat) return
   const next = fromServer(saved)
   const history = tree.mergeHistories(next.history, chat.history)
-  setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null })
+  setChat(run.key, { streaming: null, history, title: next.title === UNNAMED ? chat.title : next.title, saveError: null, tasks: next.tasks })
   const reply = history.messages[messageId]!
   showArtifact(run.key, reply)
   void checkOptions(run.key, reply.error)
@@ -1588,10 +1656,12 @@ async function check(messageId: string): Promise<void> {
 }
 
 async function checkSaved(messageId: string, run: Run): Promise<void> {
-  const { id } = state.open[run.key]!
+  const { id, tasks } = state.open[run.key]!
   const saved = await api<any>('GET', `/api/v1/chats/${id}`)
   const streaming = streamingOf(messageId)
   if (!streaming) return
+  // Unless a newer list arrived in the meantime.
+  if (state.open[run.key]!.tasks === tasks) setChat(run.key, { tasks: native.tasksIn(saved) })
   const reply: Message | undefined = saved.chat?.history?.messages?.[messageId]
   if (reply && reply.done !== false) return complete(messageId, saved)
   if (reply?.output) {
@@ -1716,6 +1786,9 @@ function aside({ chat_id: chatId, data: { type, data } }: LiveEvent): void {
   const key = chatId ? keyOf(chatId) : undefined
   if (type === 'chat:title' && typeof data === 'string') {
     if (key) setChat(key, { title: data })
+  } else if (type === 'chat:message:todos') {
+    if (key) setChat(key, { tasks: native.tasksIn(data) })
+    return
   } else if (type === 'chat:active') {
     // Also how a reply started in the web page shows up here while the chat is open.
     if (key) void reloadChat(key)

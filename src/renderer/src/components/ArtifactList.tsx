@@ -1,7 +1,7 @@
 import { ArrowLeft, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts'
-import { openArtifact, searchArtifacts, useStore } from '../lib/store'
+import { openWithChat, searchArtifacts, useStore } from '../lib/store'
 
 /** Every artifact this person can open, in place of the list of chats. */
 export function ArtifactList({ onBack }: { onBack: () => void }) {
@@ -49,7 +49,7 @@ export function ArtifactList({ onBack }: { onBack: () => void }) {
         {error ? <p className="hint" role="alert">{error} <button className="link" onClick={() => load(1)}>Try again</button></p> : <>
           {found?.items.map((item) => (
             <div key={item.id} className={`chat-item ${open?.id === item.id ? 'active' : ''}`}>
-              <button className="chat-title" aria-current={open?.id === item.id} title={item.title} onClick={() => openArtifact(item.id, item.title)}>
+              <button className="chat-title" aria-current={open?.id === item.id} title={item.title} onClick={() => openWithChat(item)}>
                 {item.title}{item.user?.name && item.user_id !== me && <small> · {item.user.name}</small>}
               </button>
             </div>
