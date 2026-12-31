@@ -59,6 +59,16 @@ export function pickedOption(picks: Picks, model: string, id: string, control: C
   return control.options.some((o) => o.id === option) ? option! : null
 }
 
+/** The server's own option called Default. Coding agents have one, and then the app doesn't add another. */
+export const ownDefault = (control: Control): string | null =>
+  control.options.find((o) => o.label.trim().toLowerCase() === 'default')?.id ?? null
+
+/** The option to show as chosen, or null for the Default that the app adds. */
+export function shownOption(picks: Picks, model: string, id: string, control: Control): string | null {
+  const own = ownDefault(control)
+  return pickedOption(picks, model, id, control) ?? (own === null ? null : control.default ?? own)
+}
+
 /**
  * What to send with a message. The server refuses options it no longer has, so those are left out: the app shows
  * them as Default too. Other models' picks go along because the server may hand the message on to one of them.

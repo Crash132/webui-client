@@ -1,6 +1,6 @@
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { pickedOption, type Control } from '../../../shared/controls'
+import { ownDefault, shownOption, type Control } from '../../../shared/controls'
 import { currentChat, modelOf, pickOption, useStore } from '../lib/store'
 import { Popup } from './ui'
 
@@ -14,7 +14,7 @@ export function ModelControls() {
 interface Props { control: Control; picked: string | null; pick: (option: string | null) => void }
 
 function Picker({ model, id, control }: { model: string; id: string; control: Control }) {
-  const picked = useStore((s) => pickedOption(s.picks, model, id, control))
+  const picked = useStore((s) => shownOption(s.picks, model, id, control))
   const label = control.options.find((o) => o.id === picked)?.label ?? 'Default'
   const pick = (option: string | null): void => pickOption(model, id, option)
   return (
@@ -30,7 +30,9 @@ function Picker({ model, id, control }: { model: string; id: string; control: Co
   )
 }
 
+/** Goes back to the model's default, unless the server has an option for that. */
 function DefaultOption({ control, picked, pick }: Props) {
+  if (ownDefault(control) !== null) return null
   const name = control.options.find((o) => o.id === control.default)?.label
   return (
     <button role="menuitemradio" aria-checked={picked === null} onClick={() => pick(null)}>
