@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { registerHooks } from 'node:module'
 import type { Site } from '../../src/shared/artifacts.ts'
-import type { AppBridge, ArtifactNews, ChatEvent, Live, Reply } from '../../src/shared/types.ts'
+import type { AppBridge, ArtifactNews, ChatEvent, HandOver, Live, Reply } from '../../src/shared/types.ts'
 
 /**
  * Runs the app's store against a stand-in for Open WebUI 0.14.3 that lives in memory. Where the real server does
@@ -97,6 +97,11 @@ export class FakeServer {
   slow = ''
   private clock = 1_798_000_000
   emit: (live: Live) => void = () => {}
+  /** What the small window gave to the main one, and a way to give something to this one. */
+  handedOver: HandOver[] = []
+  handOver: (chat: HandOver) => void = () => {}
+  /** What the window said to questions from live events. Without a value, that it isn't for it. */
+  answers: unknown[][] = []
   /** For older servers: what comes back from the model. */
   reply: (event: ChatEvent) => void = () => {}
 
@@ -360,7 +365,7 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
       user: server.user,
       settings: {
         theme: 'system' as const, textSize: 'medium' as const, sendWithEnter: true, instructions: '', temperature: null, defaultModel: '',
-        closeToTray: false, openAtLogin: false, hotkey: '', notifyWhenDone: false, autoUpdate: false
+        closeToTray: false, openAtLogin: false, hotkey: '', quickHotkey: '', notifyWhenDone: false, autoUpdate: false
       }
     }),
     request: server.request,
@@ -381,17 +386,21 @@ export function bridgeTo(server: FakeServer, { features = {}, user = {}, version
     // Older servers leave it to the app to ask the model and save the reply.
     onChat: (handler) => { server.reply = handler; return () => {} },
     startChat: (id, body) => { server.asked.push({ ...body as object, id }) },
-    onUpdates: () => () => {}, onSignedOut: () => () => {},
+    onUpdates: () => () => {}, onSignedOut: () => () => {}, onSettings: () => () => {},
+    onHandOver: (handler) => { server.handOver = handler; return () => {} },
+    handOver: (chat) => { server.handedOver.push(structuredClone(chat)) },
+    answerLive: (ack, value) => { server.answers.push([ack, value]) },
+    declineLive: (ack) => { server.answers.push([ack]) },
     onLive: (handler) => { server.emit = handler; return () => {} }
   }
 }
 
 /** Signs a fresh copy of the app in to a server. */
-export async function signIn(server: FakeServer, options: Parameters<typeof bridgeTo>[1] = {}): Promise<Store> {
+export async function signIn(server: FakeServer, { quick = false, ...options }: Parameters<typeof bridgeTo>[1] & { quick?: boolean } = {}): Promise<Store> {
   Object.assign(globalThis, { window: { app: bridgeTo(server, options) }, document: { hasFocus: () => true } })
   // The store keeps its state in the module, so every test gets its own.
   const store: Store = await import(new URL(`../../src/renderer/src/lib/store.ts?${++copies}`, import.meta.url).href)
-  await store.start()
+  await store.start(quick)
   return store
 }
 

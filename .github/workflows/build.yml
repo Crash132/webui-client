@@ -98,6 +98,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'The installed app did not start' }
           node scripts/artifact-test.mjs $app.FullName shots
           if ($LASTEXITCODE) { throw 'Artifacts do not work' }
+          node scripts/quick-test.mjs $app.FullName shots
+          if ($LASTEXITCODE) { throw 'The window for a quick question does not work' }
           node scripts/hostile-test.mjs $app.FullName shots
           $failed = $LASTEXITCODE
           if ((Get-FileHash $code).Hash -ne $built) { throw 'The app was replaced during the tests, so they say nothing about this build' }
@@ -252,6 +254,7 @@ jobs:
           lipo -archs "$EXE"
           node scripts/smoke-test.mjs "$EXE" shots/test-build.png
           node scripts/artifact-test.mjs "$EXE" shots
+          node scripts/quick-test.mjs "$EXE" shots
           node scripts/hostile-test.mjs "$EXE" shots
           node scripts/mac-test.mjs "$APP" shots 'dist/mac-arm64/Yavlo.app'
 

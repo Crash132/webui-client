@@ -1,9 +1,9 @@
-import { ArrowUp, FileText, Globe, Image, KeyRound, LoaderCircle, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, FileText, Globe, Image, KeyRound, LoaderCircle, Paperclip, Square, SquareDashedMousePointer, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
 import { readImage, uploadDocument, uploadImage } from '../lib/files'
-import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, send, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, seesPictures, send, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 export function Composer({ chatKey }: { chatKey: string }) {
@@ -22,11 +22,13 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
+  const canCapture = useStore((s) => seesPictures(currentChat(s), s))
+  const [capturing, setCapturing] = useState(false)
 
   useLayoutEffect(() => {
     const el = box.current!
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, innerHeight * 0.4)}px`
+    el.style.height = `${el.scrollHeight}px` // The style sheet has the limit.
   }, [text])
   useEffect(() => {
     box.current?.focus()
@@ -70,6 +72,17 @@ export function Composer({ chatKey }: { chatKey: string }) {
     }
   }
 
+  async function capture(): Promise<void> {
+    setCapturing(true)
+    const reply = await window.app.captureScreen()
+    setCapturing(false)
+    if (!reply.ok) return toast(reply.message)
+    // By now the chat may be gone, as after signing out.
+    if (!reply.data || !getState().open[chatKey]) return
+    attach([new File([reply.data], `Screenshot ${new Date().toLocaleString('sv').replace(/:/g, '.')}.png`, { type: 'image/png' })])
+    box.current?.focus()
+  }
+
   const uploading = files.find((f) => !f.ready)
   // The server can take long to read a document, or never finish, so say what the message is waiting for.
   const waiting = uploading && `${uploading.name} isn't ready yet. Remove it to send without it.`
@@ -103,7 +116,10 @@ export function Composer({ chatKey }: { chatKey: string }) {
           if (pasted.length) { e.preventDefault(); attach(pasted) }
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && streaming && !stopping) void stop(chatKey)
+          if (e.key === 'Escape' && streaming && !stopping) {
+            e.preventDefault() // It would put the small window away as well.
+            void stop(chatKey)
+          }
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
           const withEnter = getState().app?.settings.sendWithEnter ?? true
           if (withEnter ? !e.shiftKey : e.ctrlKey || e.metaKey) { e.preventDefault(); submit() }
@@ -111,6 +127,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
       <div className="composer-bar">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = '' }} />
         <button className="icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
+        {canCapture && <button className="icon" aria-label="Capture the screen" title="Capture a part of the screen" disabled={capturing} onClick={capture}><SquareDashedMousePointer size={18} /></button>}
         {asksToSearch && <button className="toggle" aria-pressed={webSearch} onClick={() => setWebSearch(!webSearch)} title="Search the web for each message"><Globe size={16} /> Search web</button>}
         {asksForImages && <button className="toggle" aria-pressed={images} onClick={() => setImages(!images)} title="Make an image for each message in this chat"><Image size={16} /> Image</button>}
         <ModelControls />

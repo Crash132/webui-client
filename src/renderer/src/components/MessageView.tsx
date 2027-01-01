@@ -43,7 +43,7 @@ function Question({ chatKey, message, versions, busy, last }: Props) {
         <div className="edit">
           <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit message" rows={Math.min(12, text.split('\n').length + 1)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setEditing(false)
+              if (e.key === 'Escape') { e.preventDefault(); setEditing(false) }
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
             }} />
           <div className="actions">

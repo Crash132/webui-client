@@ -56,12 +56,17 @@ export function Popup({ label, button, className = '', panelClass = '', opensOn,
   useEffect(() => {
     if (!open) return
     const box = panel.current!
-    const at = trigger.current!.getBoundingClientRect()
-    // Fixed, so a scrolling list can't cut it off; kept inside the window.
-    box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`
-    const below = at.bottom + 6
-    box.style.top = `${below + box.offsetHeight < innerHeight - 8 ? below : Math.max(8, at.top - box.offsetHeight - 6)}px`
+    const place = (): void => {
+      const at = trigger.current!.getBoundingClientRect()
+      // Fixed, so a scrolling list can't cut it off; kept inside the window.
+      box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`
+      const below = at.bottom + 6
+      box.style.top = `${below + box.offsetHeight < innerHeight - 8 ? below : Math.max(8, at.top - box.offsetHeight - 6)}px`
+    }
+    place()
     box.style.visibility = 'visible'
+    // The small window gets taller to make room for it.
+    addEventListener('resize', place)
     const uncover = cover(box)
     box.querySelector<HTMLElement>('input, button')?.focus()
     const outside = (e: MouseEvent): void => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
@@ -69,7 +74,7 @@ export function Popup({ label, button, className = '', panelClass = '', opensOn,
     // Clicks in an artifact don't get here, but they do take the focus away from this window's page.
     const left = (): void => setOpen(false)
     addEventListener('blur', left)
-    return () => { uncover(); removeEventListener('mousedown', outside); removeEventListener('blur', left) }
+    return () => { uncover(); removeEventListener('resize', place); removeEventListener('mousedown', outside); removeEventListener('blur', left) }
   }, [open])
   const close = (): void => { setOpen(false); trigger.current?.focus() }
   return (

@@ -142,7 +142,10 @@ check('the saved sign-in is untouched', savedSignIn(), signInBefore)
 app = await launch(newExe, { profile: null, shows: SIGNED_IN })
 if (!isMac) await until('the other taskbar icon to open the new app', 10, () => target(join(taskbar, 'Chat.lnk')) === newExe)
 check('the app is still signed in', await app.evaluate('window.app.state().then((s) => s.version)'), version)
-check('and has the same settings', await remembered(), before)
+const after = await remembered()
+// A newer version can have settings that the old one didn't know.
+for (const key of Object.keys(after.settings)) if (!(key in before.settings)) delete after.settings[key]
+check('and has the same settings', after, before)
 await app.screenshot(join('shots', `renamed-${how}.png`))
 check('it uses the old settings folder', [existsSync(join(appData, OLD)), existsSync(join(appData, NEW))], [true, false])
 if (isMac) check('and can still open at login', (await app.evaluate('window.app.setSettings({ openAtLogin: true })')).error, undefined)

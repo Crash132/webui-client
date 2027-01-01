@@ -15,7 +15,7 @@ import * as native from '../../../shared/native'
 import type { LiveEvent, Question } from '../../../shared/native'
 import * as preferences from '../../../shared/preferences'
 import type { WebSettings } from '../../../shared/preferences'
-import type { AppState, ChatEvent, Live, ServerConfig, Settings, User } from '../../../shared/types'
+import type { AppState, ChatEvent, HandOver, Live, ServerConfig, Settings, User } from '../../../shared/types'
 import { artifactPanel, type OpenArtifact } from './artifacts'
 
 export interface Model {
@@ -193,7 +193,16 @@ export function toast(text: string): void {
 
 // ------------------------------------------------------------------ session
 
-export async function start(): Promise<void> {
+/**
+ * This is the small window for a quick question. It has a store of its own, so the two windows know of each other's
+ * chats only through the server. It shows no lists and no artifacts.
+ */
+let isQuick = false
+
+export async function start(quick = false): Promise<void> {
+  isQuick = quick
+  window.app.onHandOver(takeOver)
+  window.app.onSettings((settings) => { if (state.app) set({ app: { ...state.app, settings } }) })
   window.app.onChat(receive)
   window.app.onLive(receiveLive)
   window.app.onSignedOut((notice) => leave(notice))
@@ -407,6 +416,11 @@ const NO_MODELS: Model[] = []
 export const modelsFor = (chat: OpenChat, s: State): Model[] =>
   chat.code ? s.agents[code.agentsPath(chat.code)]?.models ?? NO_MODELS : s.models
 export const modelOf = (chat: OpenChat, s: State): Model | undefined => modelsFor(chat, s).find((m) => m.id === chat.model)
+/** Whether its model can look at pictures. Like the web page, this goes by the model's settings, where it is on unless switched off. */
+export const seesPictures = (chat: OpenChat, s: State): boolean => {
+  const model = modelOf(chat, s)
+  return !!model && model.info?.meta?.capabilities?.vision !== false
+}
 
 function showModels({ data }: { data: any[] }): void {
   const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
@@ -537,7 +551,7 @@ let changes = 0
 
 export async function refreshChats(): Promise<void> {
   // The lists would still show how things were. The last change refreshes them.
-  if (changes) return
+  if (changes || isQuick) return
   const request = ++listRequest
   const pages = Math.max(1, Math.ceil(state.chats.length / PAGE))
   try {
@@ -1042,7 +1056,9 @@ const artifacts = artifactPanel({
   where: () => ({ config: state.app?.server?.config, user: state.app?.user })
 })
 
-export const openArtifact = artifacts.open
+/** Artifacts are shown in the main window only, along with the chat. */
+export const openArtifact = async (id: string, title?: string): Promise<void> =>
+  isQuick ? handOver({ id, title: title ?? 'Artifact' }) : artifacts.open(id, title)
 export const refreshArtifact = artifacts.refresh
 export const chooseSites = artifacts.chooseSites
 export const toolsAllowed = artifacts.toolsAllowed
@@ -1173,7 +1189,7 @@ function showPage({ chat_id: chatId, message_id: messageId = '', data }: LiveEve
   if (!key || !page) return
   if ('artifact' in page) {
     openedBy.add(messageId)
-    if (key === state.current) void openArtifact(page.artifact)
+    if (key === state.current && !isQuick) void openArtifact(page.artifact)
   } else if (!state.links[messageId]?.some((link) => link.url === page.url)) {
     set({ links: { ...state.links, [messageId]: [...(state.links[messageId] ?? []), page] } })
   }
@@ -1188,7 +1204,7 @@ export function watchVideo(key: string, file: Attachment): void {
 /** The same for a finished reply, where the server had no way to say so, as with an API key. */
 function showArtifact(key: string, reply: Message): void {
   const made = artifactsIn(reply.output).findLast((artifact) => artifact.opens)
-  if (made && key === state.current && !openedBy.has(reply.id)) void openArtifact(made.id, made.title)
+  if (made && key === state.current && !isQuick && !openedBy.has(reply.id)) void openArtifact(made.id, made.title)
 }
 
 // ------------------------------------------------------------ opening chats
@@ -1252,6 +1268,37 @@ export async function openChat(id: string, inCode = !!currentChat(state).code, k
   if (chat.key !== state.current && !keepArtifact) closeArtifact()
   show(chat, (c) => c.id)
   await reloadChat(chat.key)
+}
+
+/** Whether everything in a chat has reached the server, or will without this window. Then it can go on in the other one. */
+export function canHandOver(chat: OpenChat, s: State): boolean {
+  const { id, streaming } = chat
+  const underWay = !streaming || (!!runs.get(streaming.messageId)?.started && !streaming.stopping && streaming.question?.ack === undefined)
+  return !!id && underWay && !chat.loading && !chat.saveError && !saving.has(chat.key) && unsentIn(chat.key, s).files.every((f) => f.ready)
+}
+
+/** From the small window: the chat goes on in the main one, and here the next question starts a new one. */
+export function handOver(artifact?: HandOver['artifact']): void {
+  const chat = currentChat(state)
+  if (!chat.id || !canHandOver(chat, state)) return toast("This chat can't be moved to the main window yet. Try again in a moment.")
+  const { text, files } = unsentIn(chat.key, state)
+  window.app.handOver({ id: chat.id, text, files: files.map((f) => f.ready!), ...(artifact ? { artifact } : {}) })
+  forget(chat.id)
+}
+
+/** In the main window: goes on with a chat from the small one. */
+function takeOver({ id, text, files, artifact }: HandOver): void {
+  if (state.phase !== 'ready') return
+  const from = currentChat(state)
+  if (from.code) otherView = { key: from.key, id: from.id }
+  void openChat(id, false)
+  // There may be something in its message box already, from an earlier visit.
+  setUnsent(state.current, (now) => ({
+    text: [now.text, text].filter(Boolean).join('\n\n'),
+    files: [...now.files, ...files.map((ready) => ({ key: crypto.randomUUID(), name: ready.name ?? 'File', image: tree.isImage(ready), ready }))]
+  }))
+  if (artifact) void openArtifact(artifact.id, artifact.title)
+  void refreshChats()
 }
 
 /** When the window comes back: catch up with other devices, and finish saves that failed. */
@@ -1841,7 +1888,10 @@ export async function answerQuestion(messageId: string, question: Question, valu
 
 let listTimer: ReturnType<typeof setTimeout> | undefined
 
-function receiveLive({ id, events }: Live): void {
+function receiveLive({ id, events, answered }: Live): void {
+  if (answered !== undefined) {
+    for (const messageId of runs.keys()) if (streamingOf(messageId)?.question?.ack === answered) setStreaming(messageId, { question: undefined })
+  }
   if (id !== undefined) {
     if (state.app) set({ app: { ...state.app, liveId: id } })
     compacting.clear()
@@ -1893,8 +1943,9 @@ function aside({ chat_id: chatId, data: { type, data } }: LiveEvent): void {
 function ask(messageId: string, event: LiveEvent): void {
   const question = native.liveQuestion(event)
   if (question && streamingOf(messageId)) setStreaming(messageId, { question })
-  // For the web page only, such as running code in it. An answer keeps the tool from waiting for one.
-  else window.app.answerLive(event.ack!, { error: 'This app does not support that.' })
+  // For the other window, or for the web page only, such as running code in it. Unless one of the windows takes it,
+  // the main process says no, which keeps the tool from waiting for an answer.
+  else window.app.declineLive(event.ack!)
 }
 
 async function nameChat(key: string): Promise<void> {

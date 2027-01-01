@@ -18,8 +18,8 @@ const SIDEBAR = 268
 const CHAT = 360
 const ARTIFACT = 400
 
-export function App() {
-  const phase = useStore((s) => s.phase)
+/** What the page of each window does, whatever is in it. */
+export function usePage(): void {
   const textSize = useStore((s) => s.app?.settings.textSize ?? 'medium')
   useEffect(() => { document.documentElement.dataset.text = textSize }, [textSize])
   useEffect(() => {
@@ -29,6 +29,11 @@ export function App() {
     addEventListener('contextmenu', point)
     return () => removeEventListener('contextmenu', point)
   }, [])
+}
+
+export function App() {
+  usePage()
+  const phase = useStore((s) => s.phase)
   if (phase === 'loading') return <div className="splash drag"><LoaderCircle className="spin" /></div>
   return (
     <Boundary resetOn={[phase]} fallback={<Broken className="splash" />}>
@@ -37,7 +42,7 @@ export function App() {
   )
 }
 
-function Broken({ className }: { className: string }) {
+export function Broken({ className }: { className: string }) {
   return (
     <div className={`${className} drag`} role="alert">
       <div>Something went wrong here. <button className="link" onClick={() => location.reload()}>Reload the window</button></div>
@@ -91,6 +96,7 @@ function Workspace() {
       setSidebar(true)
       setTimeout(() => dispatchEvent(new Event('search:focus'))) // Once the sidebar is there.
     }
+    if (command === 'find') dispatchEvent(new Event('find:open'))
     if (command === 'focus-composer') dispatchEvent(new Event('composer:focus'))
   }), [])
   useEffect(() => {

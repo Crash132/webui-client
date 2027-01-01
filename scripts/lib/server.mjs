@@ -11,14 +11,20 @@ const ANSWERS = {
 
 /**
  * Just enough of an Open WebUI server to sign in to, for as long as this script runs. With `artifacts` it is one of
- * version 0.14.3 that has a few of them, and `calls` lists what was asked of it.
+ * version 0.14.3 that has a few of them, and `calls` lists what was asked of it. Its model answers every message with
+ * `reply`, and then the chat can be opened.
  */
-export async function startServer({ artifacts = false, trap = 'http://127.0.0.1:9' } = {}) {
+export async function startServer({ artifacts = false, reply = 'Hello.', trap = 'http://127.0.0.1:9' } = {}) {
   const calls = []
   const answers = artifacts ? { ...ANSWERS, '/api/config': { name: 'Test server', version: '0.14.3', features: { auth: true, enable_artifacts: true } }, ...chats() } : ANSWERS
   const saved = new Map(ARTIFACTS.map(({ id }) => [id, {}]))
 
   const answer = (method, { pathname, searchParams }, body) => {
+    if (method === 'POST' && /^\/api\/v1\/chats\/[\w-]+$/.test(pathname)) {
+      const id = pathname.endsWith('/new') ? `new-${calls.length}` : pathname.split('/').pop()
+      calls.push({ id, chat: body.chat })
+      return answers[`/api/v1/chats/${id}`] = { id, title: body.chat.title ?? 'New Chat', created_at: 1_798_000_000, updated_at: 1_798_000_000, chat: { ...answers[`/api/v1/chats/${id}`]?.chat, ...body.chat } }
+    }
     if (!artifacts || !pathname.startsWith('/api/v1/artifacts/')) return answers[pathname] ?? []
     const [id, action, more] = pathname.slice('/api/v1/artifacts/'.length).split('/')
     if (id === 'search') {
@@ -51,6 +57,14 @@ export async function startServer({ artifacts = false, trap = 'http://127.0.0.1:
     if (url.pathname !== '/api/config' && request.headers.authorization !== `Bearer ${KEY}`) return send(401, { detail: 'Not signed in' })
     let body = ''
     for await (const part of request) body += part
+    if (url.pathname === '/api/chat/completions') {
+      const asked = JSON.parse(body)
+      calls.push({ asked })
+      if (!asked.stream) return send(200, { choices: [{ message: { content: 'A title' } }] })
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      for (const word of reply.split(/(?<= )/)) response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: word } }] })}\n\n`)
+      return response.end('data: [DONE]\n\n')
+    }
     const found = answer(request.method, url, body && JSON.parse(body))
     if (found === null) send(404, { detail: "We could not find what you're looking for :/" })
     else send(200, found)

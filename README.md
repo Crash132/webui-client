@@ -72,6 +72,29 @@ Chats are saved on the server, so they also appear on the Open WebUI web page. S
 sign-in are kept in `%APPDATA%\WebUI Client`, with the sign-in encrypted by Windows. On a Mac they are in
 `~/Library/Application Support/WebUI Client`, with the sign-in encrypted by a key in your Keychain.
 
+## Quick questions
+
+Press **Alt+Shift+Space** in any app, or **⌥⇧Space** on a Mac, to open a small window on top of everything else. Type a
+question, and the answer appears right there. Press the shortcut again or **Esc** to put the window away. It keeps its chat
+for ten minutes, and after that it starts with a new one. The chats are saved like any other, and the arrows at the top
+move one to the main window to go on there.
+
+The shortcut works while Yavlo is running. To have it always at hand, turn on the settings that open Yavlo when you sign
+in to your computer and keep it running when you close the window. You can change the shortcut in Settings, or turn it off.
+**Quick ask** in the menu of the tray or menu bar icon opens the same window, and so does starting Yavlo with `--quick-ask`
+while it runs, for launchers and scripts.
+
+## Pictures of your screen
+
+With a model that can see pictures, there is a button for one of your screen next to the paperclip, in both windows.
+Yavlo gets out of the way, and you drag a box around the part you want. Click for the whole screen, or press **Esc** to
+cancel. The picture is attached to your message, and nothing is sent before you send that.
+
+On a Mac you can also press **Space** to take a single window. macOS asks for permission first: allow Yavlo under
+**System Settings** → **Privacy & Security** → **Screen & System Audio Recording**, then quit Yavlo and open it again.
+
+The button goes by the Vision setting of the model on the server, which is on unless someone switched it off.
+
 ## Tools
 
 On Open WebUI 0.14 or newer, the server runs the whole reply. The model can use its tools several
@@ -213,8 +236,13 @@ it too. **Default** goes back to the model's own setting.
 | --- | --- | --- |
 | Ctrl+N | ⌘N | New chat |
 | Ctrl+K | ⌘K | Search chats |
+| Ctrl+F | ⌘F | Find in the chat you have open |
 | Ctrl+B | ⌘B | Show or hide the sidebar |
 | Ctrl+, | ⌘, | Settings |
+| Alt+Shift+Space | ⌥⇧Space | Quick question, from any app |
+
+While you search in a chat, Enter goes to the next place and Shift+Enter to the one before. Text that is folded, such as
+the steps before an answer, is only found while it is open.
 
 On a Mac, closing the window leaves the app running. Click its Dock icon or the menu bar icon to get the
 window back, or press ⌘Q to quit.
@@ -256,7 +284,7 @@ after a year. [docs/mac-signing.md](docs/mac-signing.md) has the steps to replac
 
 ### Code
 
-- `src/main`: the window, menus, tray, updates, stored settings, and all communication with the server
-- `src/preload`: the bridge between the window and the main process
+- `src/main`: the windows, menus, tray, updates, stored settings, and all communication with the server
+- `src/preload`: the bridges between the windows and the main process
 - `src/renderer`: the interface (React)
 - `src/shared`: chat format, streaming, the server's reply events, and address handling, covered by `test/`

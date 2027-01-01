@@ -5,10 +5,12 @@ import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat }
 import { Boundary } from './Boundary'
 import { CodeGreeting, CodeNotice } from './Code'
 import { Composer } from './Composer'
+import { Find } from './Find'
 import { MessageView } from './MessageView'
 import { Tasks } from './Tasks'
 
-export function ChatView() {
+/** `plain` leaves out what the small window for a quick question has no room for. */
+export function ChatView({ plain = false }: { plain?: boolean }) {
   const chat = useStore(currentChat)
   const messages = useMemo(() => thread(chat.history), [chat.history])
   const gone = useStore((s) => !chat.code && !!chat.id && !chat.loading && !!chat.model && s.models.length > 0 && !s.models.some((m) => m.id === chat.model))
@@ -36,6 +38,7 @@ export function ChatView() {
 
   return (
     <div className={`chat ${empty ? 'empty' : ''}`}>
+      <Find key={chat.key} scroller={scroller} column={column} />
       {!empty && <div className="scroller" ref={scroller} onScroll={(e) => {
         const el = e.currentTarget
         const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
@@ -57,14 +60,14 @@ export function ChatView() {
         </div>
       </div>}
       <div className="dock">
-        {empty && (chat.code ? <CodeGreeting chat={chat} /> : <Greeting chat={chat} />)}
+        {empty && !plain && (chat.code ? <CodeGreeting chat={chat} /> : <Greeting chat={chat} />)}
         {away && !empty && <button className="to-bottom" aria-label="Go to the latest message" onClick={() => toBottom(true)}><ArrowDown size={17} /></button>}
         {chat.saveError && <div className="banner" role="alert">This chat isn't saved on the server. {chat.saveError} <button className="link" onClick={() => retrySave(chat.key)}>Try again</button></div>}
         {gone && <div className="banner" role="alert">This chat uses {chat.model}, which isn't available any more. <button className="link" onClick={(e) => { e.stopPropagation(); dispatchEvent(new Event('models:open')) }}>Pick another model</button></div>}
         {chat.code && <CodeNotice chat={chat} />}
         <Tasks chat={chat} />
         <Composer key={chat.key} chatKey={chat.key} />
-        {empty ? !chat.code && <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>}
+        {!plain && (empty ? !chat.code && <Suggestions /> : <p className="fine">Models can make mistakes. Check anything important.</p>)}
       </div>
     </div>
   )

@@ -22,6 +22,10 @@ export function cover(box: Element | null = null): () => void {
 
 const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
+/** Whether anything is in front at all, such as a menu. */
+export const useAnyCover = (): boolean =>
+  useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener) }, () => covers.length > 0)
+
 /** Whether something is in front of an element. */
 export function useCovered(element: Element | null): boolean {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener) },

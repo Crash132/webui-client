@@ -71,6 +71,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Row label="Shortcut to show the window" hint="Works from any app while this one is running.">
           <Hotkey value={settings.hotkey} onChange={(hotkey) => change({ hotkey })} />
         </Row>
+        <Row label="Shortcut for a quick question" hint="Opens a small window on top of any app. It works as long as this one is running.">
+          <Hotkey value={settings.quickHotkey} onChange={(quickHotkey) => change({ quickHotkey })} />
+        </Row>
         {error && <p className="error" role="alert">{error}</p>}
       </section>
       <section>
