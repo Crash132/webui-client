@@ -58,9 +58,11 @@ export function Composer({ chatKey }: { chatKey: string }) {
       const key = crypto.randomUUID()
       const chat = getState().open[chatKey]!
       setUnsent(chatKey, ({ files }) => ({ files: [...files, { key, name: file.name || 'Pasted image', image, ready: null }] }))
-      ;(!image ? uploadDocument(file) : uploadsPictures(chat, getState()) ? uploadImage(file, !!chat.code) : readImage(file)).then(
+      const wanted = (): boolean => unsentIn(chatKey, getState()).files.some((f) => f.key === key)
+      ;(!image ? uploadDocument(file, wanted) : uploadsPictures(chat, getState()) ? uploadImage(file, !!chat.code) : readImage(file)).then(
         (ready) => setUnsent(chatKey, ({ files }) => ({ files: files.map((f) => (f.key === key ? { ...f, ready } : f)) })),
         (e) => {
+          if (!wanted()) return
           setUnsent(chatKey, ({ files }) => ({ files: files.filter((f) => f.key !== key) }))
           toast(`Couldn't attach ${file.name}. ${e instanceof Error ? e.message : ''}`)
         }
