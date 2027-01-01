@@ -225,6 +225,7 @@ function leave(notice: string | null): void {
   chatOf.clear()
   otherView = null
   codeRequest++
+  images.clear() // The next person may not be allowed to see them.
   closeArtifact()
   const blank = newChat('')
   set({
@@ -581,9 +582,13 @@ export async function loadMoreChats(): Promise<void> {
   loadingMore = true
   const request = listRequest
   try {
-    const page = Math.floor(state.chats.length / PAGE) + 1
-    const items = await api<ChatItem[]>('GET', listPath(page, state.folders))
-    if (request === listRequest) set({ chats: unique([...state.chats, ...items.map(named)]), moreChats: items.length >= PAGE })
+    const before = state.chats.length
+    // Chats that are new or were used on another device push the others down, so a page can have only ones we know.
+    for (let page = Math.floor(before / PAGE) + 1; state.moreChats && state.chats.length === before; page++) {
+      const items = await api<ChatItem[]>('GET', listPath(page, state.folders))
+      if (request !== listRequest) return
+      set({ chats: unique([...state.chats, ...items.map(named)]), moreChats: items.length >= PAGE })
+    }
   } catch (e) {
     toast(message(e))
   } finally {
@@ -1184,31 +1189,40 @@ function showArtifact(key: string, reply: Message): void {
 
 // ------------------------------------------------------------ opening chats
 
-/** Starts a chat among the ones in view. */
+/** Starts a chat among the ones in view, or goes on with one that was being written. */
 export function startNewChat(temporary = false, folderId?: string): void {
   beginChat({ temporary, folderId, code: !folderId && !!currentChat(state).code })
 }
 
-/** Goes to a chat, and keeps those of the others that are still needed. */
+/** Goes to a chat, and keeps those of the others that are still needed, such as ones with a message half written. */
 function show(chat: OpenChat, needed: (other: OpenChat) => unknown): void {
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => needed(c) || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) =>
+    needed(c) || ((c.id || isBlank(c)) && state.unsent[c.key]) || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
   open[chat.key] = chat
   set({ open, unsent: Object.fromEntries(Object.entries(state.unsent).filter(([key]) => open[key])), current: chat.key })
 }
 
 function beginChat({ temporary = false, folderId, code: inCode }: { temporary?: boolean; folderId?: string; code: boolean }): void {
-  const model = currentChat(state).model
+  const from = currentChat(state)
+  const { model } = from
+  temporary &&= !inCode // Agents only work in chats that are saved.
+  const written = Object.values(state.open).filter((c) => isBlank(c) && state.unsent[c.key] && !!c.code === inCode)
+  // With the message in view, this only changes what kind of chat it is for. Otherwise the chat is as it was left.
+  const here = written.find((c) => c.key === from.key)
+  const before = here ? { ...here, temporary, folderId } : written.findLast((c) => c.temporary === temporary && c.folderId === folderId)
+    ?? (folderId ? undefined : written.findLast((c) => c.temporary === temporary))
   const place = state.machines && code.placeFor(state.machines, state.codeFolder) || code.NOWHERE
-  const chat: OpenChat = inCode
-    // Agents only work in chats that are saved.
+  const chat: OpenChat = before ?? (inCode
     ? { ...newChat(codeModel(place)), code: place }
     : {
         ...newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary),
         ...(folderId ? { folderId } : {})
-      }
-  closeArtifact() // It belongs to the other chat.
-  // Finished chats are cheap to load again; ones still being answered or saved have to stay, or with a message half written.
-  show(chat, (c) => c.unsavedModel || (c.id && state.unsent[c.key]))
+      })
+  if (!here) closeArtifact() // It belongs to the other chat.
+  // Finished chats are cheap to load again; ones still being answered or saved have to stay.
+  show(chat, (c) => c.unsavedModel)
+  // Its message box is there already, so nothing else would put the cursor in it.
+  if (here) globalThis.dispatchEvent?.(new Event('composer:focus'))
   refresh()
   if (inCode) void loadCode()
 }
@@ -1658,8 +1672,8 @@ async function saveMissing(key: string): Promise<void> {
   if (error) throw new Error(error)
 }
 
-/** Ends a reply the server never took on, so it has to be saved from here. */
-function fail(messageId: string, error: string): void {
+/** Ends a reply that the server doesn't have. It is saved from here, unless there is no chat for it there any more. */
+function fail(messageId: string, error: string, keep = true): void {
   const run = runs.get(messageId)
   const streaming = streamingOf(messageId)
   forgetRun(messageId)
@@ -1668,7 +1682,7 @@ function fail(messageId: string, error: string): void {
   const reply = { ...native.draftMessage(history.messages[messageId]!, streaming.draft), done: true, error: { content: error } }
   setChat(run.key, { streaming: null, history: { ...history, messages: { ...history.messages, [messageId]: reply } } })
   void checkOptions(run.key, error)
-  if (!temporary) void save(run.key)
+  if (!temporary && keep) void save(run.key)
 }
 
 /** Takes the server's copy of a finished chat. */
@@ -1713,7 +1727,10 @@ async function check(messageId: string): Promise<void> {
     if (run.temporary) await checkTemporary(messageId, run)
     else await checkSaved(messageId, run)
   } catch (e) {
-    if (e instanceof RequestError && e.status === 404) fail(messageId, message(e))
+    // Of a saved chat that isn't there, the server says 401. Whether the sign-in is at fault has been checked by then.
+    if (e instanceof RequestError && (run.temporary ? e.status === 404 : [401, 403, 404].includes(e.status))) {
+      fail(messageId, run.temporary ? message(e) : `This chat can't be reached on the server any more, so it may have been deleted. ${message(e)}`, false)
+    }
     // Otherwise we're offline or the server is busy. The reply carries on without us.
   } finally {
     run.checking = false

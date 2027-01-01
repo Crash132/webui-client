@@ -41,19 +41,20 @@ export async function uploadImage(file: File, asIs: boolean): Promise<Attachment
   return { type: 'image', id: reply.data.id, url: reply.data.id, name, content_type: blob.type }
 }
 
-/** Uploads a document and waits until the server has read it. */
-export async function uploadDocument(file: File): Promise<Attachment> {
+/** Uploads a document and waits until the server has read it, for as long as it is `wanted`. */
+export async function uploadDocument(file: File, wanted: () => boolean): Promise<Attachment> {
   const reply = await window.app.upload<any>(file.name, file.type, await file.arrayBuffer(), true)
   if (!reply.ok) throw new Error(reply.message)
   const id: string = reply.data.id
-  let status = reply.data.data?.status as string | undefined
-  // Older servers finish reading before they answer, and don't report a status.
+  // Older servers finish reading before they answer. They don't report a status, only what went wrong.
+  let { status, error } = (reply.data.error ? { status: 'failed', error: reply.data.error } : reply.data.data ?? {}) as { status?: string; error?: string }
   for (let wait = 400; status === 'pending'; wait = Math.min(wait * 1.4, 3000)) {
     await new Promise((resolve) => setTimeout(resolve, wait))
+    if (!wanted()) throw new Error('This file was taken out again.')
     const check = await window.app.request<{ status: string; error?: string }>('GET', `/api/v1/files/${id}/process/status`)
     if (!check.ok) throw new Error(check.message)
-    status = check.data.status
-    if (status === 'failed') throw new Error(check.data.error || "The server couldn't read this file.")
+    ;({ status, error } = check.data)
   }
+  if (status === 'failed') throw new Error(error || "The server couldn't read this file.")
   return { type: 'file', id, url: id, name: reply.data.filename ?? file.name, size: file.size, status: 'uploaded' }
 }
