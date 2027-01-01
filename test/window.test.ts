@@ -566,6 +566,11 @@ test('an unsent message and its files are still there after a new chat', async (
   picker.dispatchEvent(new window.Event('change', { bubbles: true }))
   await until('the file', () => texts('.composer .file').includes('notes.txt'))
   assert.equal(document.querySelector<HTMLButtonElement>('.send')!.disabled, true, 'still uploading')
+  const before = server.asked.length
+  box().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await until('the reason', () => text().includes('notes.txt isn\'t ready yet'))
+  assert.equal(server.asked.length, before)
+  assert.equal(box().value, 'Not finished yet')
 
   store.startNewChat()
   await until('an empty chat', () => !document.querySelector('.message'))

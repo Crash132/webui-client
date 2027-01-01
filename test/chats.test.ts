@@ -20,6 +20,24 @@ test('pictures are not kept for whoever signs in next', async () => {
   assert.match((await app.imageData(picture))!, /second/)
 })
 
+test('a picture that fails for one person is not loaded again for the next', async () => {
+  const app = await signIn(new FakeServer())
+  const picture = { type: 'image', id: 'p1', url: 'p1' }
+  let refuse = (): void => {}
+  let loads = 0
+  window.app.signOut = async () => {}
+  window.app.dataUrl = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, status: 401, message: 'That was for an earlier sign-in.' }) })
+  const late = app.imageData(picture)
+  await app.signOut()
+  await app.signedIn()
+  window.app.dataUrl = async () => { loads++; return { ok: true, data: 'data:image/png;base64,second' } }
+  await app.imageData(picture)
+  refuse()
+  assert.equal(await late, null)
+  await app.imageData(picture)
+  assert.equal(loads, 1)
+})
+
 test('a new chat that was not sent is there again with the next new chat', async () => {
   const server = new FakeServer()
   const id = server.addChat('Saved')
@@ -111,4 +129,40 @@ test('a reply ends when its chat is deleted on another device', async () => {
   const asked = server.log.filter((line) => line.includes(id!)).length
   await new Promise((resolve) => setTimeout(resolve, 1200))
   assert.equal(server.log.filter((line) => line.includes(id!)).length, asked, 'and it is left alone')
+})
+
+test('loading older chats ends if the server sends the same page again and again', async () => {
+  const server = new FakeServer()
+  for (let i = 0; i < 130; i++) server.addChat(`Chat ${i}`)
+  const app = await signIn(server)
+  const { request } = window.app
+  let asked = 0
+  window.app.request = (method, path, body) => {
+    if (!path.startsWith('/api/v1/chats/?page=')) return request(method, path, body)
+    // Without a limit here, the test would never end.
+    return ++asked > 20 ? Promise.resolve({ ok: false, status: 500, message: 'Too many' }) : request(method, path.replace(/page=\d+/, 'page=1'), body)
+  }
+  await app.loadMoreChats()
+  assert.ok(asked <= 2, `asked ${asked} times`)
+  assert.equal(app.getState().chats.length, 60)
+  assert.equal(app.getState().moreChats, false)
+})
+
+test('a reply is followed to its end when only its status cannot be had', async () => {
+  for (const status of [401, 403, 404]) {
+    const server = new FakeServer()
+    server.instant = false
+    const app = await signIn(server, { live: null })
+    await app.send(app.getState().current, 'Hi', [])
+    await until('the chat', () => current(app).id)
+    const { id, streaming } = current(app)
+    server.broken = { request: `GET /api/v1/chats/${id}/runs`, status, message: 'No' }
+    const asked = (): number => server.log.filter((line) => line.endsWith('/runs')).length
+    await until('the refusal', () => asked() > 1)
+    assert.ok(current(app).streaming, `still going after ${status}`)
+    server.finish(id!, streaming!.messageId)
+    await until('the end of the reply', () => !current(app).streaming)
+    const reply = current(app).history.messages[streaming!.messageId]!
+    assert.deepEqual([reply.content, reply.error], ['Done.', undefined])
+  }
 })
