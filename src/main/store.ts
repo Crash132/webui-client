@@ -93,7 +93,9 @@ export class Store {
   }
 
   // On a Mac, `closeToTray` is the menu bar icon, which is on to begin with.
-  get settings(): Settings { return { ...DEFAULT_SETTINGS, closeToTray: isMac, ...this.data.settings } }
+  get settings(): Settings {
+    return { ...DEFAULT_SETTINGS, closeToTray: isMac, ...(isMac ? { quickHotkey: 'Option+Shift+Space' } : {}), ...this.data.settings }
+  }
   patchSettings(patch: Partial<Settings>): Settings {
     const known = Object.fromEntries(Object.entries(patch).filter(([key]) => key in DEFAULT_SETTINGS))
     this.data.settings = { ...this.data.settings, ...known }

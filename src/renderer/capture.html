@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; connect-src 'self' ws://localhost:*; base-uri 'none'; form-action 'none'" />
+    <title>Capture the screen</title>
+  </head>
+  <body>
+    <img id="shot" alt="" draggable="false" />
+    <div id="box"></div>
+    <p id="hint">Drag over the part you want, or click for the whole screen. <span>Press Esc or right-click to cancel.</span></p>
+    <script type="module" src="/src/capture.ts"></script>
+  </body>
+</html>

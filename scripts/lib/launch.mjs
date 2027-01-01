@@ -50,7 +50,11 @@ async function connect(target) {
   /** `userGesture` lets the page do what browsers allow only right after a click. */
   const evaluate = async (expression, { userGesture = false } = {}) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture }))?.result?.value
-  return { send, evaluate }
+  const screenshot = async (file) => {
+    await wait(500)
+    writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  }
+  return { send, evaluate, screenshot }
 }
 
 /**
@@ -67,11 +71,11 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
     const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => [])
     return pages.find((p) => p.type === 'page')
   })
-  const { send, evaluate } = await connect(page)
+  const { send, evaluate, screenshot } = await connect(page)
 
   await until(`the screen with "${shows}"`, 30, async () => (await evaluate('document.body.innerText'))?.includes(shows))
   return {
-    evaluate,
+    evaluate, screenshot,
     /** Another page of the app, once it is there: the first one whose address has `part` in it. */
     async page(part) {
       return until(`the page ${part}`, 20, async () => {
@@ -79,10 +83,6 @@ export async function launch(exe, { extraArgs = [], profile = newProfile(), show
         // It may just be making way for another one.
         return found && connect(found).catch(() => null)
       })
-    },
-    async screenshot(file) {
-      await wait(500)
-      writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
     },
     async close() {
       void send('Browser.close') // The app closes before it can answer.

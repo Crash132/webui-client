@@ -14,6 +14,8 @@
   --danger: #b3372b;
   --danger-soft: #b3372b12;
   --caution: #8a5a00;
+  --found: #ffe08a;
+  --found-now: #ff9d3c;
   --shadow: 0 1px 2px #1a21200a, 0 6px 24px #1a212012;
   --code-bg: #f4f7f6;
   --code-key: #8b3a8f;
@@ -42,6 +44,8 @@
     --danger: #f08a7e;
     --danger-soft: #f08a7e17;
     --caution: #e2b45c;
+    --found: #6b551a;
+    --found-now: #ffb050;
     --shadow: 0 1px 2px #0004, 0 8px 28px #0006;
     --code-bg: #101213;
     --code-key: #d59be0;
@@ -238,12 +242,32 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .panel-foot button { padding: 6px 10px; border-radius: 7px; color: var(--soft); display: flex; align-items: center; }
 .panel-foot button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 
+/* -------------------------------------------------------- a quick question */
+.quick { display: flex; flex-direction: column; }
+.quick.started { height: 100%; }
+.quick .top { padding-right: 8px; }
+.quick .chat.empty { padding-bottom: 0; overflow: visible; }
+.quick .column, .quick .dock { padding-left: 12px; padding-right: 12px; }
+.quick .dock { padding-bottom: 12px; }
+.quick .composer textarea { max-height: 200px; }
+.quick .model-picker > button { max-width: 60vw; }
+.quick .options, .quick .model-control { max-height: 300px; }
+.quick .center { padding: 40px 0; }
+.quick .toast-area { bottom: auto; top: 8px; width: max-content; }
+
 /* -------------------------------------------------------------------- chat */
-.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chat.empty { justify-content: center; padding-bottom: 12vh; overflow-y: auto; }
 .scroller { flex: 1; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .column, .dock { width: 100%; max-width: 780px; margin: 0 auto; padding: 0 20px; }
 .column { padding-top: 16px; padding-bottom: 28px; user-select: text; }
+.find { position: absolute; top: 4px; right: 20px; z-index: 10; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 40px); padding: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.find input:is(*, :focus-visible) { flex: 1; width: 220px; min-width: 80px; border: 0; background: none; padding: 4px 8px; }
+.find span { color: var(--soft); font-size: 13px; white-space: nowrap; padding: 0 6px; font-variant-numeric: tabular-nums; }
+/* So that the first message can be seen too. */
+.chat:has(> .find) .column { padding-top: 64px; }
+::highlight(find) { background-color: var(--found); }
+::highlight(find-current) { background-color: var(--found-now); color: #1a2120; }
 .center { display: grid; place-items: center; padding: 15vh 0; color: var(--soft); text-align: center; }
 .dock { position: relative; flex: none; padding-bottom: 8px; }
 .dock > .fine { padding-top: 8px; }

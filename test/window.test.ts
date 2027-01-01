@@ -599,3 +599,105 @@ test('an unsent message and its files are still there after a new chat', async (
   await inChat('text of Draft')
   assert.equal(box().value, '', 'what was sent is gone')
 })
+
+test('Ctrl+F finds text in the chat, and Enter goes through the places', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  // What jsdom doesn't have.
+  const highlights = new Map<string, Set<StaticRange>>()
+  Object.assign(globalThis, {
+    Highlight: class extends Set { constructor(...ranges: unknown[]) { super(ranges) } }, CSS: { highlights },
+    MutationObserver: window.MutationObserver, StaticRange: window.StaticRange, getSelection: () => window.getSelection(), getComputedStyle: window.getComputedStyle
+  })
+  window.Range.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 10, left: 0, right: 10 }) as DOMRect
+  const messages = { q: message('q', null, 'user', { content: 'About otters' }), a: message('a', 'q', 'assistant', { content: 'An **otter** is no cat. Otters swim.' }) }
+  const id = server.addChat('Animals', { chat: { models: ['plain'], history: { currentId: 'a', messages } } })
+  const press = (key: string, target: EventTarget = window, more: object = {}) =>
+    target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }))
+  const input = () => document.querySelector<HTMLInputElement>('.find input')
+  const says = (words: string) => until(words, () => texts('.find [role=status]')[0] === words)
+  const type = (words: string): void => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input(), words)
+    input()!.dispatchEvent(new window.Event('input', { bubbles: true }))
+  }
+  const current = () => [...highlights.get('find-current')!].map((place) => place.startContainer.textContent)
+
+  store.startNewChat()
+  await until('an empty chat', () => !document.querySelector('.message'))
+  press('f', window, { ctrlKey: true })
+  await store.openChat(id)
+  await until('the chat', () => text().includes('Otters swim'))
+  assert.equal(input(), null, 'nothing to search in before')
+
+  press('f', window, { ctrlKey: true })
+  await until('the search', input)
+  assert.equal(document.activeElement, input())
+  type('otter')
+  await says('1 of 3')
+  assert.deepEqual(current(), ['About otters'])
+  assert.equal(highlights.get('find')!.size, 2)
+  press('Enter', input()!)
+  await says('2 of 3')
+  type('otters')
+  await says('2 of 2')
+  assert.deepEqual(current(), [' is no cat. Otters swim.'], 'goes on from where it was')
+  press('Enter', input()!)
+  await says('1 of 2')
+  press('Enter', input()!, { shiftKey: true })
+  await says('2 of 2')
+
+  // More of it while the search is open.
+  document.querySelector('.answer p')!.append(' And otters float.')
+  await says('2 of 3')
+  type('zebra')
+  await says('No results')
+  press('Escape', input()!)
+  await until('it to close', () => !input())
+  assert.equal(highlights.get('find')!.size, 0)
+  assert.equal(document.activeElement, document.querySelector('.composer textarea'))
+
+  // What is selected is what to look for, from there on.
+  const last = [...document.querySelector('.answer p')!.childNodes].find((node) => node.textContent!.includes('And otters'))!
+  window.getSelection()!.setBaseAndExtent(last, 5, last, 11)
+  press('f', window, { ctrlKey: true })
+  await says('3 of 3')
+  assert.equal(input()!.value, 'otters')
+  store.startNewChat()
+  await until('it to go with the chat', () => !input())
+})
+
+test('a part of the screen can be attached for models that see pictures', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  server.models = [{ id: 'plain', name: 'Plain' }, { id: 'blind', name: 'Blind', info: { meta: { capabilities: { vision: false } } } }]
+  await store.loadModels()
+  store.startNewChat()
+  const button = () => document.querySelector<HTMLButtonElement>('[aria-label="Capture the screen"]')
+  store.chooseModel('blind')
+  await until('the button to go', () => !button())
+  store.chooseModel('plain')
+  await until('the button', button)
+
+  const { app } = window as unknown as { app: Record<string, unknown> }
+  const uploaded: unknown[][] = []
+  app.upload = async (name: string, type: string, bytes: ArrayBuffer) => {
+    uploaded.push([name, type, [...new Uint8Array(bytes)]])
+    return { ok: true, data: { id: 'shot', filename: name } }
+  }
+  let choose = (_: unknown): void => {}
+  app.captureScreen = () => new Promise((resolve) => { choose = resolve })
+  click(button())
+  await until('it to be busy', () => button()!.disabled)
+  choose({ ok: true, data: null })
+  await until('it to be ready again', () => !button()!.disabled)
+  assert.deepEqual(texts('.composer .file'), [], 'nothing was chosen')
+  click(button())
+  await until('it to be busy', () => button()!.disabled)
+  choose({ ok: true, data: new Uint8Array([1, 2, 3]) })
+  await until('the picture', () => uploaded.length)
+  assert.match(String(uploaded[0]![0]), /^Screenshot \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png$/)
+  assert.deepEqual(uploaded[0]!.slice(1), ['image/png', [1, 2, 3]])
+  click(button())
+  await until('it to be busy', () => button()!.disabled)
+  choose({ ok: false, message: 'Allow Yavlo first.' })
+  await until('the reason', () => text().includes('Allow Yavlo first.'))
+  store.setUnsent(store.getState().current, { files: [] })
+})

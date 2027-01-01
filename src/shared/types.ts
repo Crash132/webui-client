@@ -1,4 +1,5 @@
 import type { ArtifactTool, Site } from './artifacts'
+import type { Attachment } from './chat'
 import type { LiveEvent } from './native'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -12,7 +13,10 @@ export interface Settings {
   defaultModel: string
   closeToTray: boolean
   openAtLogin: boolean
+  /** Shows the main window. */
   hotkey: string
+  /** Opens the small one for a quick question. */
+  quickHotkey: string
   notifyWhenDone: boolean
   autoUpdate: boolean
 }
@@ -29,8 +33,8 @@ export type UpdateStatus =
   | { state: 'available'; version: string }
   | { state: 'error' }
 
-/** What the menus and the menu bar icon can ask the window to do. */
-export type Command = 'new-chat' | 'focus-composer' | 'settings' | 'search' | 'toggle-sidebar'
+/** What the menus and the menu bar icon can ask the window to do. The small one starts over after a while out of sight. */
+export type Command = 'new-chat' | 'start-over' | 'focus-composer' | 'settings' | 'search' | 'find' | 'toggle-sidebar'
 
 /** What people see. The app's own `app.getName()` is still the old name; see electron-builder.yml. */
 export const APP_NAME = 'Yavlo'
@@ -47,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   closeToTray: false,
   openAtLogin: false,
   hotkey: '',
+  quickHotkey: 'Alt+Shift+Space',
   notifyWhenDone: true,
   autoUpdate: true
 }
@@ -116,8 +121,14 @@ export interface AppState {
   liveId: string | null
 }
 
-/** News from the server. `id` is there when the connection comes (its ID) or goes (null). */
-export interface Live { id?: string | null; events?: LiveEvent[] }
+/**
+ * News from the server. `id` is there when the connection comes (its ID) or goes (null). `answered` is a question that
+ * the other window has answered.
+ */
+export interface Live { id?: string | null; events?: LiveEvent[]; answered?: number }
+
+/** A chat that goes on in the main window, with what was in its message box, and an artifact to open beside it. */
+export interface HandOver { id: string; text: string; files: Attachment[]; artifact?: { id: string; title: string } }
 
 export type ChatEvent =
   | { id: string; type: 'data'; events: unknown[] }
@@ -163,7 +174,18 @@ export interface AppBridge {
   stopChat(id: string): void
   /** Answers a live event the server is waiting on. */
   answerLive(ack: number, value: unknown): void
+  /** Says that one isn't for this window. The server hears about it only if that goes for the other one too. */
+  declineLive(ack: number): void
   setSettings(patch: Partial<Settings>): Promise<{ settings: Settings; error?: string }>
+  /** Lets the person choose a part of the screen. Resolves to a picture of it (PNG), or null if they chose nothing. */
+  captureScreen(): Promise<Reply<Uint8Array<ArrayBuffer> | null>>
+  /** For the small window: how tall it has to be, or null if there is a chat in it, which has a height of its own. */
+  sizeQuick(height: number | null): void
+  hideQuick(): void
+  handOver(chat: HandOver): void
+  onHandOver(handler: (chat: HandOver) => void): () => void
+  /** They were changed in the other window. */
+  onSettings(handler: (settings: Settings) => void): () => void
   saveText(name: string, text: string): Promise<boolean>
   /** Says which picture is being right-clicked, for the menu that the main process shows. */
   pointAtImage(address: string, name: string): void
