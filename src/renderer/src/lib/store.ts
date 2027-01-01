@@ -584,10 +584,14 @@ export async function loadMoreChats(): Promise<void> {
   try {
     const before = state.chats.length
     // Chats that are new or were used on another device push the others down, so a page can have only ones we know.
+    const seen = new Set<string>()
     for (let page = Math.floor(before / PAGE) + 1; state.moreChats && state.chats.length === before; page++) {
       const items = await api<ChatItem[]>('GET', listPath(page, state.folders))
       if (request !== listRequest) return
-      set({ chats: unique([...state.chats, ...items.map(named)]), moreChats: items.length >= PAGE })
+      // A page with nothing but what the ones before it had doesn't lead anywhere.
+      const goesOn = items.some((item) => !seen.has(item.id))
+      for (const item of items) seen.add(item.id)
+      set({ chats: unique([...state.chats, ...items.map(named)]), moreChats: goesOn && items.length >= PAGE })
     }
   } catch (e) {
     toast(message(e))
@@ -1476,7 +1480,8 @@ export function imageData(file: Attachment): Promise<string | null> {
   if (!loading) {
     loading = window.app.dataUrl(location).then((reply) => {
       if (reply.ok) return reply.data
-      images.delete(location)
+      // Someone else may have signed in since, and loaded it for themselves.
+      if (images.get(location) === loading) images.delete(location)
       return null
     })
     images.set(location, loading)
@@ -1727,10 +1732,7 @@ async function check(messageId: string): Promise<void> {
     if (run.temporary) await checkTemporary(messageId, run)
     else await checkSaved(messageId, run)
   } catch (e) {
-    // Of a saved chat that isn't there, the server says 401. Whether the sign-in is at fault has been checked by then.
-    if (e instanceof RequestError && (run.temporary ? e.status === 404 : [401, 403, 404].includes(e.status))) {
-      fail(messageId, run.temporary ? message(e) : `This chat can't be reached on the server any more, so it may have been deleted. ${message(e)}`, false)
-    }
+    if (run.temporary && e instanceof RequestError && e.status === 404) fail(messageId, message(e))
     // Otherwise we're offline or the server is busy. The reply carries on without us.
   } finally {
     run.checking = false
@@ -1742,7 +1744,11 @@ async function check(messageId: string): Promise<void> {
 
 async function checkSaved(messageId: string, run: Run): Promise<void> {
   const { id, tasks } = state.open[run.key]!
-  const saved = await api<any>('GET', `/api/v1/chats/${id}`)
+  const saved = await api<any>('GET', `/api/v1/chats/${id}`).catch((e) => {
+    // Of a chat that isn't there, the server says 401. Whether the sign-in is at fault has been checked by then.
+    if (!(e instanceof RequestError) || ![401, 403, 404].includes(e.status)) throw e
+    fail(messageId, `This chat can't be reached on the server any more, so it may have been deleted. ${message(e)}`, false)
+  })
   const streaming = streamingOf(messageId)
   if (!streaming) return
   // Unless a newer list arrived in the meantime.

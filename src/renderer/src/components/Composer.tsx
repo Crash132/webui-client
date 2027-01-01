@@ -70,10 +70,15 @@ export function Composer({ chatKey }: { chatKey: string }) {
     }
   }
 
-  const uploading = files.some((f) => !f.ready)
+  const uploading = files.find((f) => !f.ready)
+  // The server can take long to read a document, or never finish, so say what the message is waiting for.
+  const waiting = uploading && `${uploading.name} isn't ready yet. Remove it to send without it.`
   const ready = !streaming && !loading && usable && !uploading && (!!text.trim() || files.length > 0)
   function submit(): void {
-    if (!ready) return
+    if (!ready) {
+      if (waiting && !streaming) toast(waiting)
+      return
+    }
     const attachments = files.map((f) => f.ready!)
     setUnsent(chatKey, { text: '', files: [] })
     void send(chatKey, text.trim(), attachments)
@@ -112,7 +117,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
         <span className="grow" />
         {streaming
           ? <button className="send" aria-label="Stop" title="Stop (Esc)" disabled={stopping} onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>
-          : <button className="send" aria-label="Send" title="Send" disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
+          : <button className="send" aria-label="Send" title={waiting || 'Send'} disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
       </div>
     </div>
   )
