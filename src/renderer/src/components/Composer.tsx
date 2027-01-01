@@ -3,17 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
 import { readImage, uploadDocument, uploadImage } from '../lib/files'
-import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, send, setImages, setWebSearch, signInToTool, stop, toast, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, send, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
-interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
-
-/** What was being typed in each chat, so switching away and back doesn't lose it. */
-const drafts = new Map<string, { text: string; files: Pending[] }>()
-
 export function Composer({ chatKey }: { chatKey: string }) {
-  const [text, setText] = useState(() => drafts.get(chatKey)?.text ?? '')
-  const [files, setFiles] = useState<Pending[]>(() => drafts.get(chatKey)?.files ?? [])
+  const { text, files } = useStore((s) => unsentIn(chatKey, s))
   const streaming = useStore((s) => !!s.open[chatKey]?.streaming)
   const stopping = useStore((s) => !!s.open[chatKey]?.streaming?.stopping)
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
@@ -29,7 +23,6 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const picker = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
 
-  useEffect(() => { drafts.set(chatKey, { text, files }) }, [text, files])
   useLayoutEffect(() => {
     const el = box.current!
     el.style.height = 'auto'
@@ -37,7 +30,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
   }, [text])
   useEffect(() => {
     box.current?.focus()
-    const use = (e: Event): void => { setText((e as CustomEvent<string>).detail); box.current?.focus() }
+    const use = (e: Event): void => { setUnsent(chatKey, { text: (e as CustomEvent<string>).detail }); box.current?.focus() }
     const focus = (): void => box.current?.focus()
     addEventListener('composer:use', use)
     addEventListener('composer:focus', focus)
@@ -64,11 +57,11 @@ export function Composer({ chatKey }: { chatKey: string }) {
       const image = file.type.startsWith('image/') && file.type !== 'image/svg+xml'
       const key = crypto.randomUUID()
       const chat = getState().open[chatKey]!
-      setFiles((now) => [...now, { key, name: file.name || 'Pasted image', image, ready: null }])
+      setUnsent(chatKey, ({ files }) => ({ files: [...files, { key, name: file.name || 'Pasted image', image, ready: null }] }))
       ;(!image ? uploadDocument(file) : uploadsPictures(chat, getState()) ? uploadImage(file, !!chat.code) : readImage(file)).then(
-        (ready) => setFiles((now) => now.map((f) => (f.key === key ? { ...f, ready } : f))),
+        (ready) => setUnsent(chatKey, ({ files }) => ({ files: files.map((f) => (f.key === key ? { ...f, ready } : f)) })),
         (e) => {
-          setFiles((now) => now.filter((f) => f.key !== key))
+          setUnsent(chatKey, ({ files }) => ({ files: files.filter((f) => f.key !== key) }))
           toast(`Couldn't attach ${file.name}. ${e instanceof Error ? e.message : ''}`)
         }
       )
@@ -80,9 +73,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
   function submit(): void {
     if (!ready) return
     const attachments = files.map((f) => f.ready!)
-    setText('')
-    setFiles([])
-    drafts.delete(chatKey)
+    setUnsent(chatKey, { text: '', files: [] })
     void send(chatKey, text.trim(), attachments)
   }
 
@@ -94,11 +85,11 @@ export function Composer({ chatKey }: { chatKey: string }) {
           <span key={f.key} className={`file ${f.image && f.ready ? 'picture' : ''}`}>
             {!f.ready ? <LoaderCircle className="spin" size={16} /> : f.image ? <Picture file={f.ready} /> : <FileText size={16} />}
             {!(f.image && f.ready) && <span>{f.name}</span>}
-            <button className="icon small" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((other) => other.key !== f.key))}><X size={13} /></button>
+            <button className="icon small" aria-label={`Remove ${f.name}`} onClick={() => setUnsent(chatKey, { files: files.filter((other) => other.key !== f.key) })}><X size={13} /></button>
           </span>
         ))}
       </div>}
-      <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message"
+      <textarea ref={box} rows={1} value={text} onChange={(e) => setUnsent(chatKey, { text: e.target.value })} aria-label="Message"
         placeholder={dragging ? 'Drop files to attach them' : code ? 'Describe a task' : modelName ? `Message ${modelName}` : 'Write a message'}
         onPaste={(e) => {
           const pasted = [...e.clipboardData.files]
