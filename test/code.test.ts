@@ -19,7 +19,7 @@ const titles = (items: { title: string }[] | undefined): string[] => (items ?? [
 const chat = (app: Store) => app.currentChat(app.getState())
 const status = (app: Store) => app.codeStatus(chat(app), app.getState())
 const problem = (app: Store): string => { const now = status(app); return now.kind === 'problem' ? now.text : '' }
-const listed = (app: Store): string[] => titles(app.getState().folderChats[app.getState().codeFolder?.id ?? '']?.items)
+const listed = (app: Store): string[] => titles(app.codeChats(app.getState()).items)
 const wrote = (server: FakeServer): string[] => server.log.filter((line) => !line.startsWith('GET '))
 
 async function setUp({ machines = ['pc'], prepare = (_server: FakeServer): void => {}, ...options }: { machines?: string[]; prepare?: (server: FakeServer) => void; [key: string]: unknown } = {}) {
@@ -91,7 +91,7 @@ test('chats in Code are kept out of the other list, and the other way around', a
 
   await open(app)
   await until('the list', () => listed(app).length)
-  assert.deepEqual(listed(app), ['Fix pinned', 'Fix login'])
+  assert.deepEqual(listed(app), ['Fix deeper', 'Fix pinned', 'Fix login'])
   assert.deepEqual(titles(await app.searchChats('login')), ['Fix login'])
   assert.deepEqual(titles(await app.searchChats('dinner')), [])
   assert.deepEqual(titles(app.getState().pinned), ['Pinned recipe'], 'also after Code was opened')
@@ -102,6 +102,60 @@ test('chats in Code are kept out of the other list, and the other way around', a
   server.chats.get(ids.fix)!.chat.machine_id = 'pc'
   await app.openChat(ids.fix)
   assert.deepEqual(chat(app).code, { machine: 'pc', directory: '/home/user/workspace' })
+})
+
+test('a chat in a folder inside Code goes on in Code, wherever it is opened from', async () => {
+  let deep = ''
+  const { server, app } = await setUp({ features: { enable_folders: true, enable_artifacts: true }, prepare: (server) => {
+    const inner = server.addFolder('Inside', { parent_id: server.addFolder('Code') })
+    const { id } = server.addArtifact('Page')
+    const output = [{ type: 'function_call', call_id: 'c', name: 'manage_artifact', arguments: '{"method":"create"}' },
+      { type: 'function_call_output', call_id: 'c', output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id, title: 'Page' }) }] }]
+    const model = agent('pc', OTHER).id
+    const message = { childrenIds: [], done: true, timestamp: 1 }
+    deep = server.addChat('Deeper', { folder_id: server.addFolder('Further in', { parent_id: inner }), created_at: 1, chat: {
+      machine_id: 'pc', working_directory: '/srv/app', models: [model],
+      history: { currentId: 'a', messages: {
+        q: { ...message, id: 'q', parentId: null, childrenIds: ['a'], role: 'user', content: 'Make a page' },
+        a: { ...message, id: 'a', parentId: 'q', role: 'assistant', content: 'Done', output, model }
+      } }
+    } })
+  } })
+  const place = { machine: 'pc', directory: '/srv/app' }
+  await app.openWithChat([...server.artifacts.values()][0] as any)
+  assert.deepEqual([chat(app).id, chat(app).code], [deep, place])
+  await until('the machine', () => status(app).kind === 'ready')
+  await say(app, 'Go on')
+  assert.deepEqual([server.asked[0].machine_id, server.asked[0].model, server.asked[0].chat_id], ['pc', agent('pc', OTHER).id, deep])
+
+  app.startNewChat()
+  await until('the list', () => listed(app).includes('Deeper'))
+  await app.openChat(deep)
+  assert.deepEqual(chat(app).code, place)
+  await app.reloadChat(app.getState().current)
+  assert.deepEqual(chat(app).code, place)
+})
+
+test('the chats from all folders in Code load a page at a time, in order', async () => {
+  const all: string[] = []
+  const { app } = await setUp({ prepare: (server) => {
+    const folder = server.addFolder('Code')
+    const inner = server.addFolder('Inside', { parent_id: folder })
+    // The folder inside has few, and they are older than most in the other one.
+    for (let i = 0; i < 25; i++) {
+      all.unshift(`Chat ${i}`)
+      server.addChat(`Chat ${i}`, { folder_id: i === 2 || i === 12 ? inner : folder })
+    }
+  } })
+  await open(app)
+  await until('the list', () => listed(app).length)
+  assert.deepEqual(listed(app), all.slice(0, 10), 'none with a gap above it')
+  await app.loadMoreInCode()
+  assert.deepEqual(listed(app), all.slice(0, 21))
+  assert.equal(app.codeChats(app.getState()).more, true)
+  await app.loadMoreInCode()
+  assert.deepEqual(listed(app), all)
+  assert.equal(app.codeChats(app.getState()).more, false)
 })
 
 test('a folder with that name elsewhere is an ordinary section', async () => {

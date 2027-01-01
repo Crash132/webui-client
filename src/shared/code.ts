@@ -32,14 +32,17 @@ export function whyNoCode(config: ServerConfig | undefined, user: User | null | 
 /** The server doesn't let two folders side by side differ only in case. */
 export const isCodeName = (name: string): boolean => name.trim().toLowerCase() === CODE_FOLDER.toLowerCase()
 
-/** Takes the folder for Code, and any inside it, out of the others. One that someone else shared doesn't count. */
-export function splitFolders(all: Folder[], user: Pick<User, 'id'> | null | undefined): { code: Folder | null; others: Folder[] } {
+/**
+ * Takes the folder for Code, and any inside it, out of the others. One that someone else shared doesn't count.
+ * `inside` has the IDs of all of these, the folder's own first.
+ */
+export function splitFolders(all: Folder[], user: Pick<User, 'id'> | null | undefined): { code: Folder | null; inside: string[]; others: Folder[] } {
   // Nobody tells an API key whose it is.
   const mine = (folder: Folder): boolean => (user?.id ? folder.user_id === user.id : folder.write_access)
   const code = all.find((folder) => !folder.parent_id && isCodeName(folder.name) && mine(folder)) ?? null
   const inside = new Set(code ? [code.id] : [])
   for (const id of inside) for (const folder of all) if (folder.parent_id === id) inside.add(folder.id)
-  return { code, others: all.filter((folder) => !inside.has(folder.id)) }
+  return { code, inside: [...inside], others: all.filter((folder) => !inside.has(folder.id)) }
 }
 
 /** Where a new chat goes, or null if that takes a choice, or there is no machine at all. */

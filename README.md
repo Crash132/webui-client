@@ -194,8 +194,8 @@ Add the machine on the web page, under **Integrations** → **Machines**. If the
 to use. The choice is saved on the server, so it counts on all your computers. A chat stays on the machine it was started on.
 
 These chats are kept in a folder named **Code** on the server. The app doesn't show that folder, its chats or folders
-inside it anywhere else, so if you already have a folder with this name, its chats move to the list in Code. There are no
-temporary chats in Code, because agents only work in saved ones.
+inside it anywhere else, so if you already have a folder with this name, its chats move to the list in Code, along with
+those in folders inside it. There are no temporary chats in Code, because agents only work in saved ones.
 
 Code needs Open WebUI 0.14.3 or newer, with folders turned on.
 
