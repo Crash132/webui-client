@@ -627,6 +627,10 @@ test('Ctrl+F finds text in the chat, and Enter goes through the places', async (
   await store.openChat(id)
   await until('the chat', () => text().includes('Otters swim'))
   assert.equal(input(), null, 'nothing to search in before')
+  // On a Mac this is for full screen, which the menu only hears about if the page leaves it alone.
+  assert.equal(press('f', window, { ctrlKey: true, metaKey: true }), true)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(input(), null)
 
   press('f', window, { ctrlKey: true })
   await until('the search', input)

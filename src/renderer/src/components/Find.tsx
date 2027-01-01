@@ -29,7 +29,8 @@ export function Find({ scroller, column }: Props) {
       setAsked((n) => n + 1)
     }
     const onKey = (e: KeyboardEvent): void => {
-      if (hasShortcutKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); open() }
+      // With both of the first two, a Mac goes into full screen.
+      if (hasShortcutKey(e) && e.ctrlKey !== e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); open() }
     }
     addEventListener('keydown', onKey)
     addEventListener('find:open', open)
