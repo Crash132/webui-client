@@ -127,8 +127,11 @@ export interface AppState {
  */
 export interface Live { id?: string | null; events?: LiveEvent[]; answered?: number }
 
-/** A chat that goes on in the main window, with what was in its message box, and an artifact to open beside it. */
-export interface HandOver { id: string; text: string; files: Attachment[]; artifact?: { id: string; title: string } }
+/**
+ * A chat that goes on in the main window, with what was in its message box, and an artifact to open beside it. If it is
+ * `waiting`, the main window only keeps what was in the message box, for when someone opens the chat there.
+ */
+export interface HandOver { id: string; text: string; files: Attachment[]; artifact?: { id: string; title: string }; waiting?: boolean }
 
 export type ChatEvent =
   | { id: string; type: 'data'; events: unknown[] }

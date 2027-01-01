@@ -77,7 +77,8 @@ sign-in are kept in `%APPDATA%\WebUI Client`, with the sign-in encrypted by Wind
 Press **Alt+Shift+Space** in any app, or **⌥⇧Space** on a Mac, to open a small window on top of everything else. Type a
 question, and the answer appears right there. Press the shortcut again or **Esc** to put the window away. It keeps its chat
 for ten minutes, and after that it starts with a new one. The chats are saved like any other, and the arrows at the top
-move one to the main window to go on there.
+move one to the main window to go on there. If you start a new question while there is still an unsent message, that waits
+for you in its chat in the main window.
 
 The shortcut works while Yavlo is running. To have it always at hand, turn on the settings that open Yavlo when you sign
 in to your computer and keep it running when you close the window. You can change the shortcut in Settings, or turn it off.
@@ -88,7 +89,8 @@ while it runs, for launchers and scripts.
 
 With a model that can see pictures, there is a button for one of your screen next to the paperclip, in both windows.
 Yavlo gets out of the way, and you drag a box around the part you want. Click for the whole screen, or press **Esc** to
-cancel. The picture is attached to your message, and nothing is sent before you send that.
+cancel. The picture is attached to your message. It stays on your computer until you send that, and if you take it out
+before, it never goes anywhere. Files and pictures that you attach or paste are uploaded to your server as you add them.
 
 On a Mac you can also press **Space** to take a single window. macOS asks for permission first: allow Yavlo under
 **System Settings** → **Privacy & Security** → **Screen & System Audio Recording**, then quit Yavlo and open it again.

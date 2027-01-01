@@ -23,7 +23,9 @@ export async function startServer({ artifacts = false, reply = 'Hello.', trap = 
     if (method === 'POST' && /^\/api\/v1\/chats\/[\w-]+$/.test(pathname)) {
       const id = pathname.endsWith('/new') ? `new-${calls.length}` : pathname.split('/').pop()
       calls.push({ id, chat: body.chat })
-      return answers[`/api/v1/chats/${id}`] = { id, title: body.chat.title ?? 'New Chat', created_at: 1_798_000_000, updated_at: 1_798_000_000, chat: { ...answers[`/api/v1/chats/${id}`]?.chat, ...body.chat } }
+      const { chat: _, ...listed } = answers[`/api/v1/chats/${id}`] = { id, title: body.chat.title ?? 'New Chat', created_at: 1_798_000_000, updated_at: 1_798_000_000, chat: { ...answers[`/api/v1/chats/${id}`]?.chat, ...body.chat } }
+      answers['/api/v1/chats/'] = [listed, ...(answers['/api/v1/chats/'] ?? []).filter((chat) => chat.id !== id)]
+      return answers[`/api/v1/chats/${id}`]
     }
     if (!artifacts || !pathname.startsWith('/api/v1/artifacts/')) return answers[pathname] ?? []
     const [id, action, more] = pathname.slice('/api/v1/artifacts/'.length).split('/')

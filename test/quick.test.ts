@@ -111,6 +111,44 @@ test('a quick question moves to the main window, along with what was being writt
   assert.deepEqual(files.map(({ name, image, ready }) => [name, image, ready]), [['Screenshot.png', true, ready]])
 })
 
+test('a new question leaves what was being written with its chat in the main window', async () => {
+  const server = new FakeServer()
+  const main = await signIn(server)
+  const inMain = server.handOver
+  const store = await signIn(server, { quick: true })
+  const now = () => store.currentChat(store.getState())
+  const inBox = () => store.unsentIn(now().key, store.getState())
+  store.setUnsent(now().key, { text: 'First' })
+  store.startNewQuestion()
+  assert.deepEqual([server.handedOver, inBox().text], [[], 'First'], 'nothing was asked yet, so it is the new question')
+  await store.sendUnsent(now().key)
+  await until('the reply', () => now().id && !now().streaming)
+  const { id, key } = now()
+
+  const file = { key: 'f', name: 'notes.txt', image: false, ready: null }
+  store.setUnsent(key, { text: 'And', files: [file] })
+  store.startNewQuestion()
+  assert.equal(now().key, key, 'a file is still on its way')
+  assert.match(store.getState().toast!, /isn't sent yet/)
+  const ready = { type: 'file', id: 'f1', url: 'f1', name: 'notes.txt' }
+  store.setUnsent(key, { files: [{ ...file, ready }] })
+  store.startNewQuestion()
+  assert.deepEqual(server.handedOver, [{ id, text: 'And', files: [ready], waiting: true }])
+  assert.deepEqual([now().id, inBox()], [null, { text: '', files: [] }])
+
+  const before = main.getState().current
+  main.setUnsent(before, { text: 'Something else' })
+  inMain(server.handedOver[0]!)
+  assert.equal(main.getState().current, before, 'the main window shows what it did')
+  await main.openChat(server.addChat('Another'))
+  await main.openChat(id!)
+  const there = main.currentChat(main.getState())
+  assert.equal(Object.keys(there.history.messages).length, 2)
+  const { text, files } = main.unsentIn(there.key, main.getState())
+  assert.deepEqual([text, files.map((f) => f.ready)], ['And', [ready]])
+  assert.equal(main.unsentIn(before, main.getState()).text, 'Something else')
+})
+
 test('a reply that is being written goes on in the main window', async () => {
   const server = new FakeServer()
   server.instant = false
