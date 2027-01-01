@@ -729,3 +729,30 @@ test('a part of the screen can be attached for models that see pictures', async 
   await until('the reason', () => text().includes('Allow Yavlo first.'))
   store.setUnsent(store.getState().current, { files: [] })
 })
+
+test('a quick question can move to the main window as soon as it is saved', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  // Here the app saves the chat itself, and the server takes its time.
+  const app = bridgeTo(server, { version: '0.9.0' })
+  const slowly = async (method: string, path: string, body?: unknown) => {
+    if (method === 'POST' && path.startsWith('/api/v1/chats/')) await new Promise((resolve) => setTimeout(resolve, 50))
+    return server.request(method, path, body)
+  }
+  Object.assign(window, { app: { ...app, request: slowly, onCommand: () => () => {} } })
+  await store.start(true)
+  const Movable = () => String(store.useStore((s) => store.canHandOver(store.currentChat(s), s)))
+  const place = document.createElement('div')
+  const root = createRoot(place)
+  root.render(createElement(Movable))
+  store.startNewChat()
+  const { key } = store.currentChat(store.getState())
+  await store.send(key, 'Is it saved?', [])
+  const { id } = server.asked.at(-1)
+  server.reply({ id, type: 'data', events: [{ choices: [{ delta: { content: 'Yes.' } }] }] })
+  server.reply({ id, type: 'done' })
+  await until('the chat to be saved', () => store.canHandOver(store.currentChat(store.getState()), store.getState()))
+  // Something else redraws it a few seconds later anyway.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.equal(place.textContent, 'true')
+  root.unmount()
+})

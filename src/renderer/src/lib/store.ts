@@ -1380,6 +1380,7 @@ function save(key: string): Promise<void> {
   void run.finally(() => {
     if (saving.get(key) !== run) return
     saving.delete(key)
+    set({}) // What depends on it, such as whether a chat can move to the main window, looks again.
     void saveModel(key)
   })
   return run
