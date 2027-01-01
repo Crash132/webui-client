@@ -544,3 +544,53 @@ test('an artifact can be deleted from the list, after a question', async () => {
   assert.equal(server.artifacts.has(doomed.id), false)
   click(button('Back to chats'))
 })
+
+test('an unsent message and its files are still there after a new chat', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const box = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>('.composer textarea')!
+  const type = (words: string): void => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), words)
+    box().dispatchEvent(new window.Event('input', { bubbles: true }))
+  }
+  const inChat = (words: string) => until(words, () => text().includes(words))
+  const { app } = window as unknown as { app: Record<string, unknown> }
+  let arrive = (_: unknown): void => {}
+  app.upload = () => new Promise((resolve) => { arrive = resolve })
+  const [draft, other] = ['Draft', 'Other'].map((name) => server.addChat(name, { chat: { models: ['plain'], history: { currentId: name, messages: { [name]: message(name, null, 'user') } } } }))
+
+  await store.openChat(draft!)
+  await inChat('text of Draft')
+  type('Not finished yet')
+  const picker = document.querySelector<HTMLInputElement>('.composer input[type=file]')!
+  Object.defineProperty(picker, 'files', { value: [new File(['x'], 'notes.txt', { type: 'text/plain' })], configurable: true })
+  picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await until('the file', () => texts('.composer .file').includes('notes.txt'))
+  assert.equal(document.querySelector<HTMLButtonElement>('.send')!.disabled, true, 'still uploading')
+
+  store.startNewChat()
+  await until('an empty chat', () => !document.querySelector('.message'))
+  assert.equal(box().value, '')
+  assert.deepEqual(texts('.composer .file'), [])
+  // The upload ends while another chat is in view.
+  arrive({ ok: true, data: { id: 'f1', filename: 'notes.txt' } })
+  await store.openChat(other!)
+  await inChat('text of Other')
+  assert.equal(box().value, '')
+  store.startNewChat()
+  await store.openChat(draft!)
+  await inChat('text of Draft')
+  assert.equal(box().value, 'Not finished yet')
+  assert.deepEqual(texts('.composer .file'), ['notes.txt'])
+  await until('the button', () => !document.querySelector<HTMLButtonElement>('.send')!.disabled)
+
+  const asked = server.asked.length
+  click(document.querySelector('.send'))
+  await until('the message', () => server.asked.length > asked)
+  assert.equal(server.asked.at(-1).user_message.content, 'Not finished yet')
+  assert.equal(server.asked.at(-1).user_message.files[0].id, 'f1')
+  assert.equal(box().value, '')
+  store.startNewChat()
+  await store.openChat(draft!)
+  await inChat('text of Draft')
+  assert.equal(box().value, '', 'what was sent is gone')
+})

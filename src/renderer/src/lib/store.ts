@@ -62,6 +62,11 @@ export interface OpenChat {
   streaming: Streaming | null
 }
 
+/** A file in the message box. It is `ready` once it has been read or uploaded. */
+export interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
+/** What is in a chat's message box. */
+export interface Unsent { text: string; files: Pending[] }
+
 /** The chats in a section, as far as they have been loaded. */
 export interface SectionChats { items: ChatItem[]; pages: number; more: boolean; error?: string }
 
@@ -104,6 +109,8 @@ export interface State {
   chatsError: string | null
   current: string
   open: Record<string, OpenChat>
+  /** By key, what was being typed in each open chat, so switching away and back doesn't lose it. */
+  unsent: Record<string, Unsent>
   webSearch: boolean
   /** The user's settings from the web page, or null as long as nobody knows them. */
   web: WebSettings | null
@@ -131,7 +138,7 @@ const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
+  chatsError: null, current: first.key, open: { [first.key]: first }, unsent: {}, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -142,6 +149,17 @@ const set = (patch: Partial<State>): void => {
 const setChat = (key: string, patch: Partial<OpenChat>): void => {
   const chat = state.open[key]
   if (chat) set({ open: { ...state.open, [key]: { ...chat, ...patch } } })
+}
+
+const NOTHING: Unsent = { text: '', files: [] }
+export const unsentIn = (key: string, s: State): Unsent => s.unsent[key] ?? NOTHING
+/** Uploads come in here too, whichever chat is in view by then. */
+export function setUnsent(key: string, patch: Partial<Unsent> | ((now: Unsent) => Partial<Unsent>)): void {
+  if (!state.open[key]) return
+  const now = unsentIn(key, state)
+  const next = { ...now, ...(typeof patch === 'function' ? patch(now) : patch) }
+  const { [key]: _, ...others } = state.unsent
+  set({ unsent: next.text || next.files.length ? { ...others, [key]: next } : others })
 }
 
 export function useStore<T>(select: (state: State) => T): T {
@@ -211,7 +229,7 @@ function leave(notice: string | null): void {
   const blank = newChat('')
   set({
     phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
-    current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
+    current: blank.key, open: { [blank.key]: blank }, unsent: {}, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
   })
 }
 
@@ -660,7 +678,8 @@ function forget(id: string): void {
   if (run) forgetRun(run)
   if (state.current === key) startNewChat()
   const { [key]: _gone, ...open } = state.open
-  set({ open })
+  const { [key]: _unsent, ...unsent } = state.unsent
+  set({ open, unsent })
 }
 
 // ---------------------------------------------------------------- sections
@@ -1170,6 +1189,13 @@ export function startNewChat(temporary = false, folderId?: string): void {
   beginChat({ temporary, folderId, code: !folderId && !!currentChat(state).code })
 }
 
+/** Goes to a chat, and keeps those of the others that are still needed. */
+function show(chat: OpenChat, needed: (other: OpenChat) => unknown): void {
+  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => needed(c) || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
+  open[chat.key] = chat
+  set({ open, unsent: Object.fromEntries(Object.entries(state.unsent).filter(([key]) => open[key])), current: chat.key })
+}
+
 function beginChat({ temporary = false, folderId, code: inCode }: { temporary?: boolean; folderId?: string; code: boolean }): void {
   const model = currentChat(state).model
   const place = state.machines && code.placeFor(state.machines, state.codeFolder) || code.NOWHERE
@@ -1180,10 +1206,9 @@ function beginChat({ temporary = false, folderId, code: inCode }: { temporary?: 
         ...newChat(state.models.some((m) => m.id === model) && !state.app?.settings.defaultModel ? model : preferredModel(), temporary),
         ...(folderId ? { folderId } : {})
       }
-  // Finished chats are cheap to load again; ones still being answered or saved have to stay.
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.streaming || c.saveError || c.unsavedModel || saving.has(c.key) || c.key === otherView?.key))
-  if (chat.key !== state.current) closeArtifact() // It belongs to the other chat.
-  set({ open: { ...open, [chat.key]: chat }, current: chat.key })
+  closeArtifact() // It belongs to the other chat.
+  // Finished chats are cheap to load again; ones still being answered or saved have to stay, or with a message half written.
+  show(chat, (c) => c.unsavedModel || (c.id && state.unsent[c.key]))
   refresh()
   if (inCode) void loadCode()
 }
@@ -1206,9 +1231,8 @@ const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'mo
 export async function openChat(id: string, inCode = !!currentChat(state).code, keepArtifact = false): Promise<void> {
   const existing = keyOf(id)
   const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true, ...(inCode ? { code: code.NOWHERE } : {}) }
-  const open = Object.fromEntries(Object.entries(state.open).filter(([, c]) => c.id || c.streaming || c.saveError || saving.has(c.key) || c.key === otherView?.key))
   if (chat.key !== state.current && !keepArtifact) closeArtifact()
-  set({ open: { ...open, [chat.key]: chat }, current: chat.key })
+  show(chat, (c) => c.id)
   await reloadChat(chat.key)
 }
 
@@ -1240,6 +1264,7 @@ export async function reloadChat(key: string): Promise<void> {
     const now = state.open[key]
     if (!now || now.streaming || saving.has(key) || now.history !== chat.history) return
     const next = fromServer(saved)
+    next.history = tree.keepBranch(next.history, now.history)
     if (next.title === UNNAMED && !now.loading) next.title = now.title
     const same = JSON.stringify(next.history) === JSON.stringify(now.history)
     // A pick from here that this answer may be older than.
@@ -1359,7 +1384,9 @@ export async function answer(key: string, userId: string, isFirst = false): Prom
     id: crypto.randomUUID(), parentId: userId, childrenIds: [], role: 'assistant', content: '', model: chat.model,
     modelName: model?.name ?? chat.model, modelIdx: 0, timestamp: seconds()
   }
-  const history = tree.append(chat.history, reply)
+  // The server takes the chat's model from the question, which may have been asked with another one before.
+  const question = { ...chat.history.messages[userId]!, models: [chat.model] }
+  const history = tree.append({ ...chat.history, messages: { ...chat.history.messages, [userId]: question } }, reply)
   const startedAt = Date.now()
   setChat(key, { history, streaming: { messageId: reply.id, draft: tree.emptyDraft(), startedAt } })
   replies.set(reply.id, { key, isFirst })
@@ -1872,10 +1899,20 @@ export function showVersion(key: string, id: string): void {
   setChat(key, { history: { ...chat.history, currentId: tree.newestLeaf(chat.history, id) } })
 }
 
+/** Exports the branch that is shown, or that would be if the chat isn't open. */
 export async function exportChat(id: string): Promise<void> {
   try {
     const saved = await api<any>('GET', `/api/v1/chats/${id}`)
-    const { history, title } = fromServer(saved)
+    let { history, title } = fromServer(saved)
+    const chat = state.open[keyOf(id) ?? '']
+    if (chat?.history.currentId) {
+      const reply = chat.streaming?.messageId
+      // There is nothing in a reply yet that the server doesn't have.
+      const ours = reply && !history.messages[reply] ? tree.removeLeaf(chat.history, reply) : chat.history
+      history = tree.mergeHistories(history, ours)
+      // Another device may have gone on from there.
+      if (history.currentId) history.currentId = tree.newestLeaf(history, history.currentId)
+    }
     const body = tree.thread(history).map((m) =>
       `## ${m.role === 'user' ? 'You' : modelNameOf(state, m)}\n\n${tree.plainText(m)}`).join('\n\n')
     if (await window.app.saveText(`${title}.md`, `# ${title}\n\n${body}\n`)) toast('Chat exported.')

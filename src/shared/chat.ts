@@ -123,6 +123,16 @@ export function mergeHistories(server: History | undefined, local: History): His
   return { currentId: local.currentId, messages }
 }
 
+/**
+ * The server's copy, on the branch that is shown here: the server only knows which one was last written to. Once it
+ * has messages that are new to us, the chat went on elsewhere, and its branch counts.
+ */
+export function keepBranch(server: History, local: History): History {
+  const { currentId } = local
+  if (!currentId || !server.messages[currentId] || Object.keys(server.messages).some((id) => !local.messages[id])) return server
+  return { ...server, currentId }
+}
+
 // ------------------------------------------------------------ reading content
 
 const unescape = (text: string): string =>
