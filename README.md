@@ -145,6 +145,9 @@ a list. **Artifacts** in the sidebar lists those of all chats. Choosing one ther
 server doesn't save which chat that is, so the app looks through your chats from that time. It can't find one that was
 archived or deleted, or that is someone else's.
 
+To delete an artifact, point at it in that list and choose **Delete** in its menu. It is then gone from the server, for
+everyone, along with what was saved in it. Only its owner or an administrator can do that. The chat it is from stays.
+
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
 does the same. A dark artifact turns light while it prints.
 
@@ -191,8 +194,8 @@ Add the machine on the web page, under **Integrations** → **Machines**. If the
 to use. The choice is saved on the server, so it counts on all your computers. A chat stays on the machine it was started on.
 
 These chats are kept in a folder named **Code** on the server. The app doesn't show that folder, its chats or folders
-inside it anywhere else, so if you already have a folder with this name, its chats move to the list in Code. There are no
-temporary chats in Code, because agents only work in saved ones.
+inside it anywhere else, so if you already have a folder with this name, its chats move to the list in Code, along with
+those in folders inside it. There are no temporary chats in Code, because agents only work in saved ones.
 
 Code needs Open WebUI 0.14.3 or newer, with folders turned on.
 

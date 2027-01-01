@@ -91,6 +91,8 @@ export interface State {
   folders: Folder[] | null
   /** The folder that keeps the chats in Code, which isn't among the sections. Null if there is none yet. */
   codeFolder: Folder | null
+  /** By ID, that folder and every one inside it, which only the web page can make. Their chats are all in Code. */
+  codeFolders: string[]
   /** The machines this person may use, once Code has asked. */
   machines: Machine[] | null
   /** Why Code can't be used, if so. */
@@ -128,7 +130,7 @@ const newChat = (model: string, temporary = false): OpenChat => ({
 const first = newChat('')
 let state: State = {
   phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
-  pinned: [], chats: [], moreChats: false, folders: null, codeFolder: null, machines: null, codeError: null, agents: {}, folderChats: {},
+  pinned: [], chats: [], moreChats: false, folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
   chatsError: null, current: first.key, open: { [first.key]: first }, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
 }
 
@@ -208,7 +210,7 @@ function leave(notice: string | null): void {
   closeArtifact()
   const blank = newChat('')
   set({
-    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, codeFolder: null, machines: null, codeError: null, agents: {}, folderChats: {},
+    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
     current: blank.key, open: { [blank.key]: blank }, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
   })
 }
@@ -524,18 +526,18 @@ export async function refreshChats(): Promise<void> {
     if (request !== listRequest) return
     // Shown ahead of the chats, but not the other way around: chats leave the main list only if they have a section.
     if (sections && state.folders) set({ folders: sections })
-    const { codeFolder } = state
-    const inView = [...opened(sections), ...(codeFolder && currentChat(state).code ? [codeFolder] : [])]
+    const { codeFolders } = state
+    const inView = [...opened(sections).map(({ id }) => id), ...(currentChat(state).code ? codeFolders : [])]
     const [pinned, inSections, ...loaded] = await Promise.all([
       api<ChatItem[]>('GET', '/api/v1/chats/pinned').catch(() => []).then((items) => withoutCode(items, 'pinned:true')),
-      Promise.all(inView.map(async ({ id }) => [id, await loadSection(id)] as const)),
+      Promise.all(inView.map(async (id) => [id, await loadSection(id)] as const)),
       ...Array.from({ length: pages }, (_, i) => api<ChatItem[]>('GET', listPath(i + 1, sections)))
     ])
     if (request !== listRequest) return
     set({
       folders: sections,
       // The list in Code stays while it is out of sight, to be there at once the next time.
-      folderChats: Object.fromEntries([...Object.entries(state.folderChats).filter(([id]) => id === codeFolder?.id), ...inSections]),
+      folderChats: Object.fromEntries([...Object.entries(state.folderChats).filter(([id]) => codeFolders.includes(id)), ...inSections]),
       pinned: pinned.map(named), chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null
     })
   } catch (e) {
@@ -676,9 +678,9 @@ async function loadFolders(): Promise<Folder[] | null> {
   if (!folders.hasFolders(state.app?.server?.config, state.app?.user)) return null
   try {
     const all = await api<(Folder & { machine_id?: string | null })[]>('GET', '/api/v1/folders/')
-    const { code: codeFolder, others } = code.splitFolders(all.map(({ id, name, user_id, parent_id, is_expanded, write_access, machine_id, directory }) =>
+    const { code: codeFolder, inside: codeFolders, others } = code.splitFolders(all.map(({ id, name, user_id, parent_id, is_expanded, write_access, machine_id, directory }) =>
       ({ id, name, user_id, parent_id, is_expanded: openedHere.get(id) ?? is_expanded, write_access, machine: machine_id, directory })), state.app?.user)
-    if (JSON.stringify(codeFolder) !== JSON.stringify(state.codeFolder)) set({ codeFolder })
+    if (JSON.stringify([codeFolder, codeFolders]) !== JSON.stringify([state.codeFolder, state.codeFolders])) set({ codeFolder, codeFolders })
     return others
   } catch (e) {
     // Turned off or not allowed after all. With any other trouble, what was there stays.
@@ -711,6 +713,23 @@ async function showSection(id: string): Promise<void> {
 export async function loadMoreInSection(id: string): Promise<void> {
   const list = state.folderChats[id]
   if (list && !list.error) set({ folderChats: { ...state.folderChats, [id]: { ...list, pages: list.pages + 1 } } })
+  await refreshChats()
+}
+
+/** The chats in Code, from all of its folders, as one list. */
+export function codeChats({ codeFolders, folderChats }: Pick<State, 'codeFolders' | 'folderChats'>): SectionChats {
+  const lists = codeFolders.flatMap((id) => folderChats[id] ?? [])
+  // A folder with more to load may have some that belong in between. What is older than its last one waits for those.
+  const since = Math.max(...lists.map(({ items, more }) => (more ? items.at(-1)?.updated_at ?? -Infinity : -Infinity)))
+  return {
+    items: unique(lists.flatMap(({ items }) => items)).filter((item) => item.updated_at >= since).sort((a, b) => b.updated_at - a.updated_at),
+    pages: 1, more: lists.some(({ more }) => more), error: lists.find(({ error }) => error)?.error
+  }
+}
+
+export async function loadMoreInCode(): Promise<void> {
+  const more = Object.entries(state.folderChats).filter(([id, list]) => state.codeFolders.includes(id) && list.more && !list.error)
+  set({ folderChats: { ...state.folderChats, ...Object.fromEntries(more.map(([id, list]) => [id, { ...list, pages: list.pages + 1 }])) } })
   await refreshChats()
 }
 
@@ -1032,6 +1051,28 @@ export async function searchArtifacts(query: string, page: number): Promise<{ it
   return api('GET', `/api/v1/artifacts/search?query=${encodeURIComponent(query)}&page=${page}`)
 }
 
+/** Only its owner or an administrator may. The server doesn't tell API keys who they are, so there it has to say no itself. */
+export const mayDelete = (artifact: Artifact, s: State): boolean => {
+  const user = s.app?.user
+  return !user?.id || user.role === 'admin' || artifact.user_id === user.id
+}
+
+/** Deletes an artifact for everyone. Returns whether it is gone. */
+export async function deleteArtifact({ id, title }: Artifact): Promise<boolean> {
+  try {
+    await api('DELETE', `/api/v1/artifacts/${id}/delete`)
+  } catch (e) {
+    // Someone else may have been quicker.
+    if (!(e instanceof RequestError) || e.status !== 404) {
+      toast(`Couldn't delete "${title}". ${e instanceof RequestError && e.status === 403 ? 'Only its owner or an administrator can.' : message(e)}`)
+      return false
+    }
+  }
+  chatOf.delete(id)
+  if (state.artifact?.id === id) closeArtifact()
+  return true
+}
+
 /** By artifact, the chat it was found in. */
 const chatOf = new Map<string, string>()
 /** How far to look for one: pages of chats, and chats to read. */
@@ -1082,7 +1123,7 @@ export async function openWithChat(artifact: Artifact): Promise<void> {
     const saved = await findChat(artifact, waiting)
     if (!waiting()) return
     if (!saved) return toast("Couldn't find the chat this artifact is from. It may be archived, deleted or someone else's.")
-    const inCode = !!state.codeFolder && saved.folder_id === state.codeFolder.id
+    const inCode = state.codeFolders.includes(saved.folder_id)
     const switches = !!from.code !== inCode
     if (switches) otherView = { key: from.key, id: from.id }
     const opening = openChat(saved.id, inCode, true)
@@ -1185,7 +1226,7 @@ export function catchUp(): void {
 
 /** Where a saved chat's agent works, if it is in Code. */
 function placeOf(saved: any, chat: OpenChat): Place | undefined {
-  if (state.codeFolder ? saved.folder_id !== state.codeFolder.id : !chat.code) return undefined
+  if (state.codeFolder ? !state.codeFolders.includes(saved.folder_id) : !chat.code) return undefined
   return { machine: saved.chat?.machine_id ?? '', directory: saved.chat?.working_directory || code.WORKSPACE }
 }
 

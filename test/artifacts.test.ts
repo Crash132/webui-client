@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { artifactsAfter, artifactsIn, chatsAround, openedPage, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type MadeArtifact, type Site } from '../src/shared/artifacts.ts'
+import { artifactsAfter, artifactsIn, chatsAround, openedPage, settingsWithoutTools, settingsWithTools, whyNoArtifacts, type Artifact, type MadeArtifact, type Site } from '../src/shared/artifacts.ts'
 import { FakeServer, signIn, until, type SavedArtifact } from './lib/server.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -432,4 +432,30 @@ test('an artifact from a chat in Code opens Code', async () => {
   assert.deepEqual([now().id, !!now().code, shown()?.id], [chat, true, page.id])
   store.showCode(false)
   await until('the chat from before', () => now().id === before)
+})
+
+test('an artifact can be deleted by its owner or an administrator', async () => {
+  const { server, store, shown } = await setUp()
+  const [mine, other] = [server.addArtifact('Mine'), server.addArtifact('Other', { user: { id: 'x', name: 'Ann' } })]
+  const may = (artifact: SavedArtifact) => store.mayDelete(artifact as unknown as Artifact, store.getState())
+  assert.deepEqual([may(mine), may(other)], [true, false])
+  assert.equal(await store.deleteArtifact(other), false)
+  assert.match(store.getState().toast!, /Couldn't delete "Other"\. Only its owner/)
+  assert.ok(server.artifacts.has(other.id))
+
+  await store.openArtifact(other.id)
+  assert.equal(await store.deleteArtifact(mine), true)
+  assert.equal(server.artifacts.has(mine.id), false)
+  assert.equal(shown()?.id, other.id, 'the one that is open stays')
+  assert.equal(await store.deleteArtifact(mine), true, 'it was gone already')
+
+  server.broken = { request: 'DELETE', status: 500, message: 'Out of order' }
+  assert.equal(await store.deleteArtifact(other), false)
+  assert.equal(shown()?.id, other.id)
+  server.broken = null
+  server.user.role = 'admin'
+  store.getState().app!.user!.role = 'admin'
+  assert.equal(may(other), true)
+  assert.equal(await store.deleteArtifact(other), true)
+  assert.equal(shown(), null)
 })

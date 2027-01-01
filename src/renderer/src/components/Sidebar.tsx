@@ -1,6 +1,6 @@
 import { AppWindow, ArrowLeft, CodeXml, PanelLeft, Search, Settings, SquarePen, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { currentChat, loadMoreChats, loadMoreInSection, refreshChats, searchChats, showCode, startNewChat, useStore, type ChatItem } from '../lib/store'
+import { codeChats, currentChat, loadMoreChats, loadMoreInCode, refreshChats, searchChats, showCode, startNewChat, useStore, type ChatItem } from '../lib/store'
 import { hasShortcutKey, shortcut } from '../lib/platform'
 import { ArtifactList } from './ArtifactList'
 import { Item } from './ChatItem'
@@ -26,7 +26,7 @@ function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
 }
 
 export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings: () => void }) {
-  const { pinned, chats, moreChats, chatsError, folders, codeFolder, folderChats } = useStore((s) => s)
+  const { pinned, chats, moreChats, chatsError, folders, codeFolders, folderChats } = useStore((s) => s)
   const code = useStore((s) => !!currentChat(s).code)
   const user = useStore((s) => s.app?.user)
   const serverName = useStore((s) => s.app?.server?.config.name)
@@ -63,7 +63,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const pins = useMemo(() => new Set(pinned.map((c) => c.id)), [pinned])
   const groups = useMemo(() => groupByDate(chats.filter((c) => !pins.has(c.id))), [chats, pins])
 
-  const inCode = codeFolder ? folderChats[codeFolder.id] : undefined
+  const inCode = useMemo(() => codeChats({ codeFolders, folderChats }), [codeFolders, folderChats])
 
   return (
     <nav className="sidebar" aria-label={artifacts ? 'Artifacts' : code ? 'Code' : 'Chats'}>
@@ -87,10 +87,10 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
           if (!results && !code && el.scrollHeight - el.scrollTop - el.clientHeight < 300) void loadMoreChats()
         }}>
           {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : code ? <>
-            {groupByDate(inCode?.items ?? []).map(([label, items]) => <Group key={label} label={label} items={items} />)}
-            {!inCode?.items.length && !inCode?.error && !chatsError && <p className="hint">Chats with the coding agent on your machine will show up here.</p>}
-            {(inCode?.error || chatsError) && <p className="hint">Couldn't load your chats. {inCode?.error || chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
-            {inCode?.more && !inCode.error && <button className="link more" onClick={() => loadMoreInSection(codeFolder!.id)}>Show older chats</button>}
+            {groupByDate(inCode.items).map(([label, items]) => <Group key={label} label={label} items={items} />)}
+            {!inCode.items.length && !inCode.error && !chatsError && <p className="hint">Chats with the coding agent on your machine will show up here.</p>}
+            {(inCode.error || chatsError) && <p className="hint">Couldn't load your chats. {inCode.error || chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
+            {inCode.more && !inCode.error && <button className="link more" onClick={() => loadMoreInCode()}>Show older chats</button>}
           </> : <DragArea>
             {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
             {folders && <Sections folders={folders} pins={pins} />}

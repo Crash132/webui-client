@@ -27,6 +27,12 @@ class Redirected extends HttpError {
   }
 }
 
+/** The address of a server, from that of its config. */
+const baseOf = ({ origin, pathname }: URL): string | undefined => {
+  const path = /^(.*)\/api\/config\/?$/.exec(pathname)?.[1]
+  return path === undefined ? undefined : origin + path
+}
+
 interface TokenReply {
   token?: string
   expires_at?: number | null
@@ -76,6 +82,8 @@ export class Client {
    */
   private era = 0
   private refreshing: { era: number; done: Promise<void> } | null = null
+  /** For each `probe` that is on its way, every address the server has sent it on to. Chromium doesn't say where it ended up. */
+  private trails = new Set<string[]>()
   private challenge = ''
   private cancelBrowser: (() => void) | null = null
   private streams = new Map<string, AbortController>()
@@ -100,7 +108,10 @@ export class Client {
       const location = Object.entries(responseHeaders).find(([key]) => key.toLowerCase() === 'location')?.[1][0]
       if (location === undefined || statusCode < 300 || statusCode > 399) return callback({})
       const to = URL.parse(location, url)
-      if (to?.origin === new URL(url).origin) return callback({})
+      if (to?.origin === new URL(url).origin) {
+        for (const trail of this.trails) if (trail.at(-1) === url) trail.push(to.href)
+        return callback({})
+      }
       const others = Object.entries(responseHeaders).filter(([key]) => key.toLowerCase() !== 'location')
       callback({ responseHeaders: { ...Object.fromEntries(others), ...(to ? { [REFUSED]: [to.href] } : {}) } })
     })
@@ -366,7 +377,12 @@ export class Client {
     if (!candidates.length) return { status: 'error', message: "That doesn't look like a server address. Try something like http://192.168.1.20:3000." }
     const found = await this.find(candidates)
     if (!('url' in found)) return found
-    if (found.url !== this.store.serverUrl) {
+    const saved = this.store.serverUrl
+    // The sign-in stays if it is the saved address that leads there.
+    if (found.url !== saved && candidates.includes(saved) && new URL(found.url).origin === new URL(saved).origin) {
+      this.live.stop()
+      this.store.serverUrl = found.url
+    } else if (found.url !== saved) {
       this.era++
       this.cancelBrowserSignIn()
       this.live.stop()
@@ -414,6 +430,8 @@ export class Client {
 
   private async probe(url: string, stop: AbortSignal): Promise<Server> {
     let response: Response
+    const trail = [new URL(`${url}/api/config`).href]
+    this.trails.add(trail)
     try {
       response = await this.send('/api/config', { signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]) }, url)
     } catch (e) {
@@ -424,17 +442,20 @@ export class Client {
         throw new HttpError(0, 'That address redirects to an unencrypted one. If you trust it, type it out with http://.')
       }
       // http → https on the same host, so sign-in goes there encrypted. Any other address could be anyone's.
-      const base = /^(.*)\/api\/config\/?$/.exec(to.pathname)?.[1]
+      const base = baseOf(to)
       if (from.protocol === 'http:' && to.protocol === 'https:' && to.hostname === from.hostname && base !== undefined) {
-        return this.probe(to.origin + base, stop)
+        return this.probe(base, stop)
       }
       throw e
+    } finally {
+      this.trails.delete(trail)
     }
     const config = await this.json<ServerConfig>(response).catch(() => null)
     if (!config || typeof config !== 'object' || !config.features) {
       throw new HttpError(response.status, "Something answered there, but it isn't an Open WebUI server.")
     }
-    return { url, config }
+    // It may have moved to another path. Going there by way of the redirect would turn a sign-in into an ordinary GET.
+    return { url: baseOf(new URL(trail.at(-1)!)) ?? url, config }
   }
 
   /** Picks up where the last run left off. */

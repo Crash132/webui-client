@@ -512,3 +512,35 @@ test('the tasks of a reply are above the message box, fold into one line, and go
   await until('it to be gone', () => !list())
   server.instant = true
 })
+
+test('an artifact can be deleted from the list, after a question', async () => {
+  const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+  const doomed = server.addArtifact('Doomed page')
+  if (!document.querySelector('.sidebar')) click(document.querySelector('[aria-label="Show sidebar"]'))
+  const button = (label: string, within = '.sidebar') => [...document.querySelectorAll(`${within} button`)].find((b) => b.textContent!.trim() === label)
+  await until('the button', () => button('Artifacts'))
+  click(button('Artifacts'))
+  const options = (title: string) => document.querySelector(`.sidebar [aria-label="Options for ${title}"]`)
+  await until('the list', () => options('Doomed page'))
+  assert.ok(texts('.sidebar .chat-title').includes('Team calendar · Ann'))
+  assert.equal(options('Team calendar'), null, "someone else's has no menu")
+  await store.openArtifact(doomed.id, doomed.title)
+
+  const choose = async (): Promise<void> => {
+    click(options('Doomed page'))
+    await until('the menu', () => button('Delete'))
+    click(button('Delete'))
+    await until('the question', () => button('Delete artifact', 'dialog'))
+  }
+  await choose()
+  assert.match(document.querySelector('dialog')!.textContent!, /"Doomed page" and everything saved in it.*can't be undone/)
+  click(button('Cancel', 'dialog'))
+  await until('it to close', () => !document.querySelector('dialog'))
+  assert.ok(server.artifacts.has(doomed.id))
+
+  await choose()
+  click(button('Delete artifact', 'dialog'))
+  await until('it to go', () => !options('Doomed page') && !document.querySelector('.artifact'))
+  assert.equal(server.artifacts.has(doomed.id), false)
+  click(button('Back to chats'))
+})

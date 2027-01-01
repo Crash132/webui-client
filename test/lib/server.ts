@@ -254,6 +254,9 @@ export class FakeServer {
     if (!artifact) throw new Refusal(404, "We could not find what you're looking for :/")
     switch (`${method} ${action.join('/')}`) {
       case 'GET ': return artifact
+      case 'DELETE delete':
+        if (this.user.role !== 'admin' && artifact.user.id !== 'me') throw new Refusal(403, 'You do not have permission to access this resource.')
+        return this.artifacts.delete(id)
       case 'POST view': return { path: `/api/v1/artifacts/view/token-${id}/`, closed: !!artifact.tools.length, tools: artifact.tools, state: artifact.state }
       case 'GET state': return artifact.state
       case 'POST state/update':
