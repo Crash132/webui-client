@@ -291,6 +291,43 @@ test('a server that moves HTTP to HTTPS is used and saved with HTTPS', async () 
   }
 })
 
+test('a server that moves to another path is used and saved with that path', async () => {
+  const moved = ({ pathname }: URL): string | undefined => (pathname.startsWith('/sub/') ? undefined : `/sub${pathname}`)
+  for (const [typed, from, url] of [
+    [A, moved, `${A}/sub`],
+    // More than one step, and along with the move to HTTPS.
+    [A, ({ pathname }: URL) => ({ '/api/config': '/old/api/config', '/old/api/config': '/sub/api/config' })[pathname], `${A}/sub`],
+    ['http://a.example', (at: URL) => (at.protocol === 'http:' ? A + at.pathname : moved(at)), `${A}/sub`],
+    // Neither of these says that the server is anywhere else.
+    [A, ({ pathname }: URL) => (pathname === '/api/config' ? '/api/config/' : undefined), A],
+    [A, ({ pathname }: URL) => (pathname === '/api/config' ? '/config.json' : undefined), A]
+  ] as const) {
+    redirect = from
+    instant = { '/sub/api/config': CONFIG, '/api/config/': CONFIG, '/config.json': CONFIG }
+    const { client, store } = signedIn(null, '')
+    const result = await client.connect(typed)
+    assert.equal(result.status === 'ok' && result.server.url, url)
+    assert.equal(store.serverUrl, url)
+  }
+})
+
+test('a saved address that leads to another path is put right, and the sign-in stays', async () => {
+  redirect = ({ pathname }) => (pathname.startsWith('/sub/') ? undefined : `/sub${pathname}`)
+  instant = { '/sub/api/config': CONFIG, '/sub/api/v1/auths/': { id: '1', name: 'Me', role: 'user' } }
+  const { client, store } = signedIn(session('mine'))
+  await client.resume()
+  assert.equal(store.serverUrl, `${A}/sub`)
+  assert.equal(store.auth?.token, 'mine')
+  assert.equal(client.user?.name, 'Me')
+  assert.ok(sent.every((s) => !s.token || s.url.startsWith(`${A}/sub/`)))
+
+  // Typing another address is still a change of server.
+  redirect = null
+  instant['/api/config'] = CONFIG
+  await client.connect(A)
+  assert.deepEqual([store.serverUrl, store.auth], [A, null])
+})
+
 test('any other move is left to the person to decide', async () => {
   for (const [typed, lands, message] of [
     [A, `${B}/api/config`, /redirects to https:\/\/b\.example\./],
