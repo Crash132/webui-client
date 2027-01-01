@@ -1032,6 +1032,28 @@ export async function searchArtifacts(query: string, page: number): Promise<{ it
   return api('GET', `/api/v1/artifacts/search?query=${encodeURIComponent(query)}&page=${page}`)
 }
 
+/** Only its owner or an administrator may. The server doesn't tell API keys who they are, so there it has to say no itself. */
+export const mayDelete = (artifact: Artifact, s: State): boolean => {
+  const user = s.app?.user
+  return !user?.id || user.role === 'admin' || artifact.user_id === user.id
+}
+
+/** Deletes an artifact for everyone. Returns whether it is gone. */
+export async function deleteArtifact({ id, title }: Artifact): Promise<boolean> {
+  try {
+    await api('DELETE', `/api/v1/artifacts/${id}/delete`)
+  } catch (e) {
+    // Someone else may have been quicker.
+    if (!(e instanceof RequestError) || e.status !== 404) {
+      toast(`Couldn't delete "${title}". ${e instanceof RequestError && e.status === 403 ? 'Only its owner or an administrator can.' : message(e)}`)
+      return false
+    }
+  }
+  chatOf.delete(id)
+  if (state.artifact?.id === id) closeArtifact()
+  return true
+}
+
 /** By artifact, the chat it was found in. */
 const chatOf = new Map<string, string>()
 /** How far to look for one: pages of chats, and chats to read. */

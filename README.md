@@ -145,6 +145,9 @@ a list. **Artifacts** in the sidebar lists those of all chats. Choosing one ther
 server doesn't save which chat that is, so the app looks through your chats from that time. It can't find one that was
 archived or deleted, or that is someone else's.
 
+To delete an artifact, point at it in that list and choose **Delete** in its menu. It is then gone from the server, for
+everyone, along with what was saved in it. Only its owner or an administrator can do that. The chat it is from stays.
+
 The panel can print an artifact, or save it as a PDF, without the app around it. A print button in the artifact
 does the same. A dark artifact turns light while it prints.
 
