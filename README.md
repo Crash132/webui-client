@@ -25,22 +25,10 @@ The files are not code-signed, so Windows SmartScreen may warn you the first tim
 
 The Mac app needs Apple Silicon (M1 or newer) and macOS 13 or newer. Download
 `Yavlo-Mac-….dmg` from the [latest release](https://github.com/Crash132/yavlo/releases/latest),
-open it, and drag Yavlo to Applications.
-
-If the release has no Mac file, signing isn't set up yet (see
-[docs/mac-signing.md](docs/mac-signing.md)). Until then you can use a test build:
-
-1. Open the newest successful run of the
-   [Build workflow](https://github.com/Crash132/yavlo/actions/workflows/build.yml), and download
-   `Yavlo-Mac-test-build` under **Artifacts**. You have to be signed in to GitHub.
-2. Unzip it, open the `.dmg`, and drag Yavlo to Applications.
-3. macOS blocks it the first time you open it. Go to **System Settings** → **Privacy & Security**, scroll
-   down, and choose **Open Anyway**.
+open it, and drag Yavlo to Applications. The app is signed, and notarized by Apple, so macOS
+doesn't block it.
 
 If your server is on your own network, macOS asks whether Yavlo may find devices there. Choose **Allow**.
-
-Test builds don't update themselves. When you replace one with a newer test build or with the first signed
-release, you have to sign in once more. Your settings stay.
 
 ## Updates
 
@@ -50,7 +38,7 @@ can turn this off in Settings. Versions before 1.1.0 can't do this and have to b
 
 The portable app can't replace itself, so it only tells you when a newer version is out.
 
-The signed Mac app updates itself in the same way. It has to be in the Applications folder for that, and
+The Mac app updates itself in the same way. It has to be in the Applications folder for that, and
 offers to move itself there.
 
 ### Updating from WebUI Client
@@ -263,9 +251,8 @@ Installed apps update once that has finished. There is nothing to upload by hand
 If you leave the title or description blank, they are filled in with the version and the first line
 of each commit since the last release. Anything you write yourself is kept.
 
-The Mac app is part of a release only once its signing secrets are there.
-[docs/mac-signing.md](docs/mac-signing.md) has the steps. From then on, nothing is attached until both
-platforms have passed.
+Nothing is attached until both Windows and Mac have passed. The Mac app is signed with a certificate that runs out
+after a year. [docs/mac-signing.md](docs/mac-signing.md) has the steps to replace it.
 
 ### Code
 
