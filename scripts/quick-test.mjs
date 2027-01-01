@@ -110,5 +110,22 @@ await until('the chat in the main window', 15, async () => (await app.evaluate('
 await until('it to be put away', 5, async () => !(await visible(quick)))
 check('the chat goes on in the main window', !(await has(quick, '.answer')))
 await app.screenshot(join(shots, 'quick-moved.png'))
+
+ask()
+await until('it to come back', 15, () => visible(quick))
+const write = async (text) => {
+  await quick.evaluate(`document.querySelector('.composer textarea').focus()`)
+  await quick.send('Input.insertText', { text })
+}
+await write('And by day?')
+await enter(quick)
+await until('the second reply', 15, async () => (await quick.evaluate('document.body.innerText')).includes('otter --help'))
+await write('Not sent yet')
+await click(quick, '[aria-label="New question"]')
+await until('an empty chat', 5, async () => !(await has(quick, '.answer')))
+check('the main window stays as it is', (await app.evaluate('document.body.innerText')).includes('What do otters do at night?') && await visible(quick))
+await app.evaluate(`document.querySelector('.chat-title').click()`)
+await until('the unsent message in its chat', 10, () => app.evaluate(`document.body.innerText.includes('And by day?') && document.querySelector('.composer textarea').value === 'Not sent yet'`))
+check('an unsent message waits in its chat in the main window', true)
 await app.close()
 process.exit(0)

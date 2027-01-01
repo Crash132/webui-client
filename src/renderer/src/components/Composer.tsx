@@ -2,12 +2,12 @@ import { ArrowUp, FileText, Globe, Image, KeyRound, LoaderCircle, Paperclip, Squ
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
-import { readImage, uploadDocument, uploadImage } from '../lib/files'
-import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, seesPictures, send, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { keepHere, readImage, uploadDocument, uploadImage } from '../lib/files'
+import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, seesPictures, sendUnsent, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
 import { ModelControls } from './ModelControls'
 
 export function Composer({ chatKey }: { chatKey: string }) {
-  const { text, files } = useStore((s) => unsentIn(chatKey, s))
+  const { text, files, sending } = useStore((s) => unsentIn(chatKey, s))
   const streaming = useStore((s) => !!s.open[chatKey]?.streaming)
   const stopping = useStore((s) => !!s.open[chatKey]?.streaming?.stopping)
   const loading = useStore((s) => !!s.open[chatKey]?.loading)
@@ -79,22 +79,21 @@ export function Composer({ chatKey }: { chatKey: string }) {
     if (!reply.ok) return toast(reply.message)
     // By now the chat may be gone, as after signing out.
     if (!reply.data || !getState().open[chatKey]) return
-    attach([new File([reply.data], `Screenshot ${new Date().toLocaleString('sv').replace(/:/g, '.')}.png`, { type: 'image/png' })])
+    const ready = keepHere(`Screenshot ${new Date().toLocaleString('sv').replace(/:/g, '.')}.png`, reply.data)
+    setUnsent(chatKey, ({ files }) => ({ files: [...files, { key: crypto.randomUUID(), name: ready.name!, image: true, ready }] }))
     box.current?.focus()
   }
 
   const uploading = files.find((f) => !f.ready)
   // The server can take long to read a document, or never finish, so say what the message is waiting for.
   const waiting = uploading && `${uploading.name} isn't ready yet. Remove it to send without it.`
-  const ready = !streaming && !loading && usable && !uploading && (!!text.trim() || files.length > 0)
+  const ready = !streaming && !sending && !loading && usable && !uploading && (!!text.trim() || files.length > 0)
   function submit(): void {
     if (!ready) {
       if (waiting && !streaming) toast(waiting)
       return
     }
-    const attachments = files.map((f) => f.ready!)
-    setUnsent(chatKey, { text: '', files: [] })
-    void send(chatKey, text.trim(), attachments)
+    void sendUnsent(chatKey)
   }
 
   return (
@@ -105,11 +104,11 @@ export function Composer({ chatKey }: { chatKey: string }) {
           <span key={f.key} className={`file ${f.image && f.ready ? 'picture' : ''}`}>
             {!f.ready ? <LoaderCircle className="spin" size={16} /> : f.image ? <Picture file={f.ready} /> : <FileText size={16} />}
             {!(f.image && f.ready) && <span>{f.name}</span>}
-            <button className="icon small" aria-label={`Remove ${f.name}`} onClick={() => setUnsent(chatKey, { files: files.filter((other) => other.key !== f.key) })}><X size={13} /></button>
+            <button className="icon small" aria-label={`Remove ${f.name}`} disabled={sending} onClick={() => setUnsent(chatKey, { files: files.filter((other) => other.key !== f.key) })}><X size={13} /></button>
           </span>
         ))}
       </div>}
-      <textarea ref={box} rows={1} value={text} onChange={(e) => setUnsent(chatKey, { text: e.target.value })} aria-label="Message"
+      <textarea ref={box} rows={1} value={text} readOnly={sending} onChange={(e) => setUnsent(chatKey, { text: e.target.value })} aria-label="Message"
         placeholder={dragging ? 'Drop files to attach them' : code ? 'Describe a task' : modelName ? `Message ${modelName}` : 'Write a message'}
         onPaste={(e) => {
           const pasted = [...e.clipboardData.files]
@@ -134,7 +133,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
         <span className="grow" />
         {streaming
           ? <button className="send" aria-label="Stop" title="Stop (Esc)" disabled={stopping} onClick={() => stop(chatKey)}><Square size={14} fill="currentColor" /></button>
-          : <button className="send" aria-label="Send" title={waiting || 'Send'} disabled={!ready} onClick={submit}><ArrowUp size={19} /></button>}
+          : <button className="send" aria-label="Send" title={waiting || 'Send'} disabled={!ready} onClick={submit}>{sending ? <LoaderCircle className="spin" size={18} /> : <ArrowUp size={19} />}</button>}
       </div>
     </div>
   )

@@ -17,6 +17,7 @@ import * as preferences from '../../../shared/preferences'
 import type { WebSettings } from '../../../shared/preferences'
 import type { AppState, ChatEvent, HandOver, Live, ServerConfig, Settings, User } from '../../../shared/types'
 import { artifactPanel, type OpenArtifact } from './artifacts'
+import { anyOnlyHere, makeReady } from './files'
 
 export interface Model {
   id: string
@@ -64,8 +65,8 @@ export interface OpenChat {
 
 /** A file in the message box. It is `ready` once it has been read or uploaded. */
 export interface Pending { key: string; name: string; image: boolean; ready: Attachment | null }
-/** What is in a chat's message box. */
-export interface Unsent { text: string; files: Pending[] }
+/** What is in a chat's message box. While it is `sending`, pictures that were only on this computer are on their way. */
+export interface Unsent { text: string; files: Pending[]; sending?: boolean }
 
 /** The chats in a section, as far as they have been loaded. */
 export interface SectionChats { items: ChatItem[]; pages: number; more: boolean; error?: string }
@@ -1274,8 +1275,9 @@ export async function openChat(id: string, inCode = !!currentChat(state).code, k
 export function canHandOver(chat: OpenChat, s: State): boolean {
   const { id, streaming } = chat
   const underWay = !streaming || (!!runs.get(streaming.messageId)?.started && !streaming.stopping && streaming.question?.ack === undefined)
-  return !!id && underWay && !chat.loading && !chat.saveError && !saving.has(chat.key) && unsentIn(chat.key, s).files.every((f) => f.ready)
+  return !!id && underWay && !chat.loading && !chat.saveError && !saving.has(chat.key) && canMove(unsentIn(chat.key, s))
 }
+const canMove = ({ files, sending }: Unsent): boolean => !sending && files.every((f) => f.ready)
 
 /** From the small window: the chat goes on in the main one, and here the next question starts a new one. */
 export function handOver(artifact?: HandOver['artifact']): void {
@@ -1286,14 +1288,35 @@ export function handOver(artifact?: HandOver['artifact']): void {
   forget(chat.id)
 }
 
+/**
+ * In the small window, which has no list to go back to a chat: what someone was still writing there waits for them in
+ * the main one.
+ */
+export function startNewQuestion(): void {
+  const chat = currentChat(state)
+  const unsent = unsentIn(chat.key, state)
+  if (!isBlank(chat) && (unsent.text || unsent.files.length)) {
+    if (!chat.id || !canMove(unsent)) return toast("Your message in this chat isn't sent yet, and can't be put aside right now. Try again in a moment.")
+    window.app.handOver({ id: chat.id, text: unsent.text, files: unsent.files.map((f) => f.ready!), waiting: true })
+    setUnsent(chat.key, { text: '', files: [] })
+    toast("Your unsent message is in that chat in the main window.")
+  }
+  startNewChat()
+}
+
 /** In the main window: goes on with a chat from the small one. */
-function takeOver({ id, text, files, artifact }: HandOver): void {
+function takeOver({ id, text, files, artifact, waiting }: HandOver): void {
   if (state.phase !== 'ready') return
-  const from = currentChat(state)
-  if (from.code) otherView = { key: from.key, id: from.id }
-  void openChat(id, false)
+  if (!waiting) {
+    const from = currentChat(state)
+    if (from.code) otherView = { key: from.key, id: from.id }
+    void openChat(id, false)
+  } else if (!keyOf(id)) {
+    const chat = { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true }
+    set({ open: { ...state.open, [chat.key]: chat } })
+  }
   // There may be something in its message box already, from an earlier visit.
-  setUnsent(state.current, (now) => ({
+  setUnsent(keyOf(id)!, (now) => ({
     text: [now.text, text].filter(Boolean).join('\n\n'),
     files: [...now.files, ...files.map((ready) => ({ key: crypto.randomUUID(), name: ready.name ?? 'File', image: tree.isImage(ready), ready }))]
   }))
@@ -1424,6 +1447,30 @@ function payload(chat: OpenChat, history: History) {
 const seconds = (): number => Math.floor(Date.now() / 1000)
 
 /** Sends a message after `parentId`; editing an earlier message sends a sibling of it. */
+/** Sends what is in a chat's message box. If that fails, it is still there. */
+export async function sendUnsent(key: string): Promise<void> {
+  const { text, files, sending } = unsentIn(key, state)
+  const sent = new Set(files.map((f) => f.key))
+  let attachments = files.map((f) => f.ready!)
+  if (sending) return
+  if (anyOnlyHere(attachments)) {
+    setUnsent(key, { sending: true })
+    try {
+      const chat = state.open[key]!
+      attachments = await makeReady(attachments, uploadsPictures(chat, state), !!chat.code)
+    } catch (e) {
+      setUnsent(key, { sending: false })
+      return toast(`Couldn't upload the picture, so nothing was sent. ${message(e)}`)
+    }
+    // So that it isn't uploaded again if the message has to wait after all.
+    setUnsent(key, (now) => ({ sending: false, files: now.files.map((f) => (sent.has(f.key) ? { ...f, ready: attachments[files.findIndex((g) => g.key === f.key)]! } : f)) }))
+    const chat = state.open[key]
+    if (!chat || chat.streaming || !usable(chat, state)) return
+  }
+  setUnsent(key, (now) => ({ text: '', files: now.files.filter((f) => !sent.has(f.key)) }))
+  await send(key, text.trim(), attachments)
+}
+
 export async function send(key: string, text: string, files: Attachment[], parentId?: string | null): Promise<void> {
   const chat = state.open[key]
   if (!chat || chat.streaming || !ready(chat) || !chat.model) return

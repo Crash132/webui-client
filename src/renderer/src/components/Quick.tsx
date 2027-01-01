@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Broken, usePage } from '../App'
 import { useAnyCover } from '../lib/covers'
 import { shortcut } from '../lib/platform'
-import { canHandOver, catchUp, currentChat, getState, handOver, startNewChat, unsentIn, useStore } from '../lib/store'
+import { canHandOver, catchUp, currentChat, getState, handOver, startNewChat, startNewQuestion, unsentIn, useStore } from '../lib/store'
 import { Boundary } from './Boundary'
 import { ChatView } from './ChatView'
 import { ModelPicker } from './ModelPicker'
@@ -38,7 +38,8 @@ export function Quick() {
     const { text, files } = unsentIn(now.key, getState())
     // It was out of sight for a while. What isn't finished yet stays all the same.
     const done = !now.streaming && !now.saveError && !text && !files.length
-    if (command === 'new-chat' || (command === 'start-over' && done)) startNewChat()
+    if (command === 'new-chat') startNewQuestion()
+    if (command === 'start-over' && done) startNewChat()
     dispatchEvent(new Event('composer:focus'))
   }), [])
   useEffect(() => {
@@ -58,7 +59,7 @@ export function Quick() {
           <ModelPicker />
           <span className="grow" />
           {started && <>
-            <button className="icon" aria-label="New question" title={`New question (${shortcut('N')})`} onClick={() => startNewChat()}><SquarePen size={17} /></button>
+            <button className="icon" aria-label="New question" title={`New question (${shortcut('N')})`} onClick={startNewQuestion}><SquarePen size={17} /></button>
             <button className="icon" aria-label="Open in the main window" title="Open in the main window" disabled={!movable} onClick={() => handOver()}><Maximize2 size={16} /></button>
           </>}
           <button className="icon" aria-label="Close" title="Close (Esc)" onClick={() => window.app.hideQuick()}><X size={18} /></button>

@@ -28,6 +28,28 @@ export async function readImage(file: File): Promise<Attachment> {
   return { type: 'image', url, name: file.name || 'Pasted image' }
 }
 
+const isOnlyHere = ({ type, url }: Attachment): boolean => type === 'image' && !!url?.startsWith('data:')
+
+/** A picture of the screen, which stays on this computer until the message is sent. See `makeReady`. */
+export function keepHere(name: string, png: Uint8Array): Attachment {
+  let text = ''
+  // All at once would be too many arguments.
+  for (let i = 0; i < png.length; i += 0x8000) text += String.fromCharCode(...png.subarray(i, i + 0x8000))
+  return { type: 'image', url: `data:image/png;base64,${btoa(text)}`, name }
+}
+
+/** Gets pictures that are only on this computer ready to be sent, by uploading them if that is how the chat has them. */
+export async function makeReady(files: Attachment[], uploads: boolean, asIs: boolean): Promise<Attachment[]> {
+  return Promise.all(files.map((file) => {
+    if (!isOnlyHere(file)) return file
+    const [head, data] = file.url!.split(',') as [string, string]
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+    const picture = new File([bytes], file.name ?? '', { type: /^data:([^;]+)/.exec(head)?.[1] ?? 'image/png' })
+    return uploads ? uploadImage(picture, asIs) : readImage(picture)
+  }))
+}
+export const anyOnlyHere = (files: Attachment[]): boolean => files.some(isOnlyHere)
+
 /**
  * A picture as a file on the server, like the web page sends it. Only then does the model get an ID to hand to its
  * tools, such as the one that edits images. An agent gets it whole (`asIs`), as a file on its machine.

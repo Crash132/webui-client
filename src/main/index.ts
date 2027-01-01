@@ -435,8 +435,10 @@ function registerIpc(resumed: Promise<void>): void {
   quickIpc.on('quick-size', (_e, height: number | null) => quick.size(height))
   quickIpc.on('quick-hide', () => quick.hide())
   quickIpc.on('quick-hand-over', (_e, chat: HandOver) => {
-    quick.hide()
-    show()
+    if (!chat.waiting) {
+      quick.hide()
+      show()
+    }
     window?.webContents.send('hand-over', chat)
   })
   ipc.handle('save-text', (_e, name: string, text: string) => saveFile(window, name, { name: 'Markdown', extensions: ['md'] }, text))
