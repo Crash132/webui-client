@@ -44,8 +44,10 @@ final class AppTests: XCTestCase {
     /// Types once the keyboard is there, as people do. To a test, a box is ready as soon as the page has its cursor in it.
     /// WebKit only asks for the keyboard after that, and until then what is typed gets lost. On a slow machine that takes a while.
     @MainActor private func type(_ text: String, into box: XCUIElement) {
+        let keyboard = XCUIApplication().keyboards.firstMatch
         box.tap()
-        _ = wait(for: XCUIApplication().keyboards.firstMatch)
+        if !keyboard.waitForExistence(timeout: 20) { box.tap() } // As people would.
+        _ = wait(for: keyboard)
         box.typeText(text)
         check(box, has: text)
     }
@@ -311,9 +313,11 @@ final class AppTests: XCTestCase {
         allow.tap()
     }
 
-    /// Ends something that iOS has put on top of the app.
+    /// Ends something that iOS has put on top of an artifact. Its sheet for sharing has no button for that in iOS 26, where a tap next to it does.
     @MainActor private func close(in app: XCUIApplication) {
-        wait(for: app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch).tap()
+        let button = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
+        if button.waitForExistence(timeout: 20) { button.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+        XCTAssertTrue(app.buttons["Back to chat"].wait(for: \.isHittable, toEqual: true, timeout: 60), "It is still there.")
     }
 
     @MainActor func testArtifact() throws {
@@ -377,6 +381,8 @@ final class AppTests: XCTestCase {
         let report = try XCTUnwrap(URL(string: String(ProcessInfo.processInfo.environment["YAVLO_SERVERS"]!.split(separator: " ")[5])))
         func escape() throws {
             wait(for: app.buttons["Get out"]).tap()
+            // Right after a tap it gets as far as a question about one of its links.
+            if app.buttons["Cancel"].waitForExistence(timeout: 20) { app.buttons["Cancel"].tap() }
             _ = wait(for: button("Tried", in: app))
             _ = wait(for: text("This artifact wants to connect to", in: app))
             sleep(8) // Calls take a while to give up.

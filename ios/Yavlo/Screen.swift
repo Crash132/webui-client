@@ -24,6 +24,8 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
     private let web: Page
     /// Hears about a tap on the clock. iOS only tells something that scrolls, and only if nothing else does that wants to know.
     private let clock = UIScrollView()
+    /// Someone waits to hear what came of a file that is being shared.
+    private var sharing: CheckedContinuation<Bool, Never>?
     private lazy var endAtKeyboard = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
 
     init() {
@@ -170,11 +172,21 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
     /// Offers a file to other apps, or to be saved. Returns whether anything came of it.
     @discardableResult
     func share(_ file: URL) async -> Bool {
-        await withCheckedContinuation { done in
-            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            sheet.completionWithItemsHandler = { _, isDone, _, _ in done.resume(returning: isDone) }
+        endSharing(false)
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        // By what Apple says, this can come for a mail that someone began and dropped, and again when the sheet closes.
+        sheet.completionWithItemsHandler = { [weak self] _, isDone, _, _ in self?.endSharing(isDone) }
+        return await withCheckedContinuation {
+            sharing = $0
             front.present(sheet, animated: true)
+            // iOS shows nothing while something else is coming or going, and then says nothing either.
+            if sheet.presentingViewController == nil { endSharing(false) }
         }
+    }
+
+    private func endSharing(_ isDone: Bool) {
+        sharing?.resume(returning: isDone)
+        sharing = nil
     }
 
     func open(_ url: URL) {
