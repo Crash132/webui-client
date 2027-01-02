@@ -6,6 +6,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let store: Store
     private let bridge: Bridge
     private let web: WKWebView
+    private lazy var endAtKeyboard = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
 
     init() {
         // Lets tests keep their own settings and sign-in.
@@ -36,21 +37,31 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         // Keeps the page clear of the notch and the keyboard, so it needs to know about neither.
+        let end = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        end.priority = .defaultHigh // The keyboard comes first.
         NSLayoutConstraint.activate([
             web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+            end
         ])
         applyTheme()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(leaveScreen), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(moveKeyboard), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(moveKeyboard), name: UIResponder.keyboardWillHideNotification, object: nil)
         web.load(URLRequest(url: PageFiles.start))
     }
 
     @objc private func leaveScreen() { bridge.leaveScreen() }
     @objc private func comeBack() { bridge.comeBack() }
+
+    /// Once the keyboard is gone, its guide still leaves room for the bar with the ✓ that was on top of it. So it only counts until then.
+    @objc private func moveKeyboard(_ news: Notification) {
+        endAtKeyboard.isActive = news.name == UIResponder.keyboardWillShowNotification
+        UIView.animate(withDuration: news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0) { self.view.layoutIfNeeded() }
+    }
 
     /// The page goes by `prefers-color-scheme`, which follows this.
     func applyTheme() {
