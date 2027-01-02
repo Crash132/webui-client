@@ -17,6 +17,8 @@ TestFlight.
 - **Artifacts** have no 3D graphics and no sound. On iOS, only WebKit's Lockdown Mode keeps a page from making calls, which
   could carry something off without any request, and it takes those along. **Open in browser** in an artifact's menu shows
   it with everything.
+- **Pulling things.** A finger pulls the list of chats in from the side, an artifact away from the left edge, and whatever
+  came up from below back down.
 - **Left to computers**: the window for quick questions, keyboard shortcuts, pictures of the screen, and updating itself.
   Chats get to another section through their menu instead of by dragging.
 
