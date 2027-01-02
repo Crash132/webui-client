@@ -42,10 +42,10 @@ final class Wire: NSObject, URLSessionTaskDelegate {
         return URLSession(configuration: configuration)
     }
 
-    /// With `once`, the request gets a connection of its own. One that was used before may have been closed by the server
-    /// in the meantime. Then there is no telling whether the server got the request, so it can't just be sent again.
-    func send(_ request: URLRequest, once: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        let own = once ? makeSession() : nil
+    /// Open WebUI closes a connection that nothing has used for five seconds. When that crosses with the next request, iOS
+    /// sends a GET again by itself. Anything else might then happen twice, so it would fail. It gets a new connection instead.
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let own = request.httpMethod == "GET" ? nil : makeSession()
         defer { own?.finishTasksAndInvalidate() }
         return try await explained(request) {
             let (data, response) = try await (own ?? session).data(for: request, delegate: self)

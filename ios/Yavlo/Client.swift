@@ -84,9 +84,7 @@ final class Client {
     private func send(
         _ path: String, method: String = "GET", json: Data? = nil, token: String? = nil, timeout: TimeInterval = 30, base: String? = nil
     ) async throws -> (Data, HTTPURLResponse) {
-        // Sent twice, these would start two replies or chats.
-        let once = method == "POST" && [Self.chatPath, "/api/v1/chats/new"].contains(path)
-        return try await wire.send(prepare(path, method: method, json: json, token: token, timeout: timeout, base: base), once: once)
+        try await wire.send(prepare(path, method: method, json: json, token: token, timeout: timeout, base: base))
     }
 
     /// The body of an answer, if it is a good one.

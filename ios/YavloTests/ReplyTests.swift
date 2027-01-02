@@ -134,6 +134,19 @@ struct ReplyTests {
         #expect(sent.allSatisfy { !used.contains($0.connection) })
     }
 
+    /// A server closes connections that it hasn't heard from in a while. That can be just when the app sends something.
+    @Test func nothingIsLostWithAnOldConnection() async throws {
+        var used: Set<Int> = []
+        let (client, server) = try await signedIn(version: "0.9.0") { request in
+            used.insert(request.connection).inserted ? .json("[]") : .init(isMissing: true)
+        }
+        server.keepsConnections = true
+        for method in ["GET", "GET", "POST", "GET", "DELETE", "GET"] {
+            #expect(try await client.request(method, "/api/one", body: nil) == "[]", "\(method)")
+        }
+        #expect(server.asked.filter { ["POST", "DELETE"].contains($0.method) && $0.path == "/api/one" }.count == 2)
+    }
+
     // MARK: - The live connection
 
     @Test func newsComesInAndQuestionsAreAnswered() async throws {
