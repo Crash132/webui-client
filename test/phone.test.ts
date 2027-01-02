@@ -141,6 +141,21 @@ test('the open chat has a menu, which a tap beside it only closes', async () => 
   document.querySelector<HTMLDialogElement>('dialog')?.close()
 })
 
+test('what someone is about to type into stays in sight above the keyboard', async () => {
+  const shown: Element[] = []
+  window.Element.prototype.scrollIntoView = function () { shown.push(this) }
+  dispatchEvent(new Event('resize'))
+  assert.deepEqual(shown, [])
+  press('main [aria-label="Edit message"]')
+  await until('the box', () => document.activeElement?.matches('.edit textarea'))
+  const box = document.activeElement as HTMLTextAreaElement
+  assert.equal(box.value.slice(0, box.selectionStart), 'text of q1', 'the cursor is at the end')
+  dispatchEvent(new Event('resize'))
+  assert.deepEqual(shown, [box])
+  press('.edit button', 'Cancel')
+  await until('the message', () => !document.querySelector('.edit'))
+})
+
 test('an address that did not answer is tried again when someone comes back', async () => {
   const { state } = window.app as AppBridge
   const signedIn = await state()

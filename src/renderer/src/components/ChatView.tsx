@@ -38,7 +38,8 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
   useLayoutEffect(() => {
     if (!column.current) return
     // Catches everything that makes the page longer, such as new words or pictures that finish loading, or the room for it smaller.
-    const observer = new ResizeObserver(() => { if (following.current && !held.current) toBottom() })
+    // A message that is being changed stays where it is.
+    const observer = new ResizeObserver(() => { if (following.current && !held.current && !column.current?.querySelector('textarea:focus')) toBottom() })
     observer.observe(column.current)
     if (scroller.current) observer.observe(scroller.current)
     return () => observer.disconnect()

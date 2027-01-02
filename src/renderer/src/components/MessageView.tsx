@@ -28,6 +28,13 @@ export const MessageView = memo((props: Props) =>
   props.message.role === 'user' ? <Question {...props} /> : <Answer {...props} />,
 (a, b) => a.message === b.message && a.live === b.live && a.busy === b.busy && a.last === b.last && a.versions.join() === b.versions.join())
 
+/** A browser puts it at the start, and on a phone it takes a while to get it away from there. */
+function cursorToEnd(box: HTMLTextAreaElement | null): void {
+  if (!box) return
+  box.setSelectionRange(box.value.length, box.value.length)
+  box.scrollTop = box.scrollHeight
+}
+
 function Question({ chatKey, message, versions, busy, last }: Props) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(message.content)
@@ -42,7 +49,7 @@ function Question({ chatKey, message, versions, busy, last }: Props) {
       {files.length > 0 && <div className="attachments">{files.map((file, i) => <FileView key={i} file={file} />)}</div>}
       {editing ? (
         <div className="edit">
-          <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit message" rows={Math.min(12, text.split('\n').length + 1)}
+          <textarea autoFocus ref={isPhone ? cursorToEnd : undefined} value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit message" rows={Math.min(12, text.split('\n').length + 1)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') { e.preventDefault(); setEditing(false) }
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()

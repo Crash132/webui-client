@@ -31,6 +31,13 @@ export function usePage(): void {
     addEventListener('contextmenu', point)
     return () => removeEventListener('contextmenu', point)
   }, [])
+  // The keyboard of a phone makes the page shorter. What someone is about to type into has to stay in sight.
+  useEffect(() => {
+    if (!isPhone) return
+    const show = (): void => { if (document.activeElement?.matches('input, textarea')) document.activeElement.scrollIntoView({ block: 'nearest' }) }
+    addEventListener('resize', show)
+    return () => removeEventListener('resize', show)
+  }, [])
 }
 
 export function App() {

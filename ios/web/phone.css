@@ -47,6 +47,7 @@ input, textarea, .column, .markdown, .dialog p, .dialog dd, .dialog blockquote, 
 .actions { flex-wrap: wrap; }
 svg { flex: none; }
 input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select { border-radius: 12px; padding: 11px 14px; }
+input, textarea { scroll-margin-block: 12px; } /* To the keyboard. */
 input:not([type='checkbox'], [type='radio'], [type='range'], [hidden]) { width: 100%; }
 .link { min-height: 32px; }
 .markdown .link, .banner .link, .hint .link, .unanswered .link { min-height: 0; padding-block: 6px; margin-block: -6px; }
@@ -96,6 +97,9 @@ input:not([type='checkbox'], [type='radio'], [type='range'], [hidden]) { width: 
 .tools { margin: 0 0 0 -11px; }
 .question .tools { margin: -6px -11px 0 0; }
 .question .attachments { justify-content: flex-end; }
+/* While someone changes a message, its buttons stay in sight above the keyboard too, and nothing covers them. */
+.edit textarea { max-height: min(12em, 38vh); scroll-margin-bottom: 64px; }
+.chat:has(.edit textarea:focus) .to-bottom { display: none; }
 /* A long message scrolls before it pushes the buttons below it off the screen. */
 .dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, calc(var(--safe-bottom) - 12px)); }
 .dock > .fine { padding-top: 6px; }
