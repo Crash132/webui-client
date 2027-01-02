@@ -1,6 +1,7 @@
 import { ChevronRight, Ellipsis, Pencil, Plus, SquarePen, Trash2 } from 'lucide-react'
 import { createContext, useContext, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { mayDelete, sectionsOf, type Folder, type Section } from '../../../shared/folders'
+import { isPhone } from '../lib/platform'
 import { createSection, deleteSection, loadMoreInSection, moveChat, renameSection, startNewChat, toggleSection, useStore } from '../lib/store'
 import { Item, NameInput } from './ChatItem'
 import { Confirm, Popup } from './ui'
@@ -118,7 +119,7 @@ function SectionView({ section, pins }: { section: Section; pins: Set<string> })
         {list?.error
           ? <p className="hint">Couldn't load these chats. {list.error} <button className="link" onClick={() => loadMoreInSection(id)}>Try again</button></p>
           : list?.more ? <button className="link more" onClick={() => loadMoreInSection(id)}>Show more</button>
-          : list && !list.items.length && !sections.length && <p className="hint">{writable ? 'No chats yet. Drag one here.' : 'No chats yet.'}</p>}
+          : list && !list.items.length && !sections.length && <p className="hint">{writable && !isPhone ? 'No chats yet. Drag one here.' : 'No chats yet.'}</p>}
       </div>}
       {doing === 'delete' && <Confirm title={`Delete "${name}"?`} action="Delete section" onConfirm={() => deleteSection(id)} onClose={done}
         text={sections.length

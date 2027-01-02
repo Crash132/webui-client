@@ -3,7 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Attachment } from '../../../shared/chat'
 import { signInsFor } from '../../../shared/extras'
 import { keepHere, readImage, uploadDocument, uploadImage } from '../lib/files'
+import { isPhone, offerCursor } from '../lib/platform'
 import { currentChat, getState, imageData, imagesFor, imagesOn, modelOf, notNow, seesPictures, sendUnsent, setImages, setUnsent, setWebSearch, signInToTool, stop, toast, unsentIn, uploadsPictures, usable as canAnswer, useStore, webSearchFor, withoutTools } from '../lib/store'
+import { leaveText } from '../lib/touch'
 import { ModelControls } from './ModelControls'
 
 export function Composer({ chatKey }: { chatKey: string }) {
@@ -22,7 +24,9 @@ export function Composer({ chatKey }: { chatKey: string }) {
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const canCapture = useStore((s) => seesPictures(currentChat(s), s))
+  // A phone makes its own pictures of the screen, and its apps can't.
+  const canCapture = useStore((s) => !isPhone && seesPictures(currentChat(s), s))
+  const withEnter = useStore((s) => s.app?.settings.sendWithEnter ?? true)
   const [capturing, setCapturing] = useState(false)
 
   useLayoutEffect(() => {
@@ -31,9 +35,9 @@ export function Composer({ chatKey }: { chatKey: string }) {
     el.style.height = `${el.scrollHeight}px` // The style sheet has the limit.
   }, [text])
   useEffect(() => {
-    box.current?.focus()
+    offerCursor(box.current)
     const use = (e: Event): void => { setUnsent(chatKey, { text: (e as CustomEvent<string>).detail }); box.current?.focus() }
-    const focus = (): void => box.current?.focus()
+    const focus = (): void => offerCursor(box.current)
     addEventListener('composer:use', use)
     addEventListener('composer:focus', focus)
     return () => { removeEventListener('composer:use', use); removeEventListener('composer:focus', focus) }
@@ -93,11 +97,17 @@ export function Composer({ chatKey }: { chatKey: string }) {
       if (waiting && !streaming) toast(waiting)
       return
     }
+    if (isPhone) leaveText() // Makes room for the reply.
     void sendUnsent(chatKey)
   }
 
   return (
-    <div className={`composer ${dragging ? 'dragging' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); box.current?.focus() } }}>
+    <div className={`composer ${dragging ? 'dragging' : ''}`} onMouseDown={(e) => {
+      const beside = e.target === e.currentTarget
+      // On a phone, its buttons leave the keyboard as it is.
+      if (beside || (isPhone && !(e.target as Element).closest('textarea, input'))) e.preventDefault()
+      if (beside) box.current?.focus()
+    }}>
       <ToolSignIns />
       {files.length > 0 && <div className="attachments">
         {files.map((f) => (
@@ -108,7 +118,7 @@ export function Composer({ chatKey }: { chatKey: string }) {
           </span>
         ))}
       </div>}
-      <textarea ref={box} rows={1} value={text} readOnly={sending} onChange={(e) => setUnsent(chatKey, { text: e.target.value })} aria-label="Message"
+      <textarea ref={box} rows={1} value={text} readOnly={sending} enterKeyHint={withEnter ? 'send' : 'enter'} onChange={(e) => setUnsent(chatKey, { text: e.target.value })} aria-label="Message"
         placeholder={dragging ? 'Drop files to attach them' : code ? 'Describe a task' : modelName ? `Message ${modelName}` : 'Write a message'}
         onPaste={(e) => {
           const pasted = [...e.clipboardData.files]
@@ -120,7 +130,6 @@ export function Composer({ chatKey }: { chatKey: string }) {
             void stop(chatKey)
           }
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-          const withEnter = getState().app?.settings.sendWithEnter ?? true
           if (withEnter ? !e.shiftKey : e.ctrlKey || e.metaKey) { e.preventDefault(); submit() }
         }} />
       <div className="composer-bar">

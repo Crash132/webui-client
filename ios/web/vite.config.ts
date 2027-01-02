@@ -1,9 +1,12 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+
+/** Nothing is under a finger until it presses. So that is when things look the way the desktop app's do under the pointer. */
+const pressed: Plugin = { name: 'pressed', enforce: 'pre', transform: (code, id) => (id.endsWith('.css') ? code.replaceAll(':hover', ':active') : undefined) }
 
 // `npx vite build ios/web`, from the top of the repository. Xcode copies the result into the app.
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [pressed, react()],
   build: { outDir: '../dist', emptyOutDir: true, target: 'safari18' }
 })

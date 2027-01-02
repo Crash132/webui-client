@@ -1,0 +1,185 @@
+/* On a phone, on top of the desktop app's style sheet: room for fingers, for the edges of the screen, and sheets. */
+:root {
+  /* What iOS keeps for itself: the camera and the clock, the bar at the bottom, and the rounded sides when it lies down. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --left: max(16px, var(--safe-left));
+  --right: max(16px, var(--safe-right));
+  --easing: cubic-bezier(.32, .72, 0, 1);
+  --list: calc(min(312px, 82vw) + var(--safe-left));
+  /* 17px, unless someone has made all text on their iPhone larger or smaller. */
+  font: 17px / 1.5 system-ui, sans-serif;
+  font: -apple-system-body;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+:root, :root[data-text='medium'] { --text: clamp(14px, .941rem, 27px); }
+:root[data-text='small'] { --text: clamp(13px, .882rem, 25px); }
+:root[data-text='large'] { --text: clamp(16px, 1.06rem, 30px); }
+
+body { font: var(--text) / 1.5 system-ui, sans-serif; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, .column, .markdown, .dialog p, .dialog dd, .dialog blockquote, .access b, .access small { -webkit-user-select: text; user-select: text; }
+.tools, .code-bar, .column button:not(.thumb), .model-name { -webkit-user-select: none; user-select: none; }
+.column, .dialog.image { -webkit-touch-callout: default; }
+:focus-visible:not(input, textarea, select) { outline: none; }
+.hint { font-size: .93em; }
+.fine { font-size: .75em; }
+
+/* ----------------------------------------------------- what fingers can hit */
+.icon { width: 44px; height: 44px; border-radius: 12px; }
+.icon svg { width: 22px; height: 22px; }
+.icon.small { width: 40px; height: 40px; border-radius: 10px; }
+.icon.small svg { width: 17px; height: 17px; }
+.button { min-height: 44px; border-radius: 12px; padding: 8px 18px; }
+.button.wide { min-height: 50px; border-radius: 14px; }
+input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select { border-radius: 12px; padding: 11px 14px; }
+.link { min-height: 32px; }
+.markdown .link, .banner .link, .hint .link, .unanswered .link { min-height: 0; padding-block: 6px; margin-block: -6px; }
+
+/* ------------------------------------------------------------- the two sides */
+.workspace, .workspace.no-sidebar, .workspace.covered { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.sidebar { position: fixed; inset: 0 auto 0 0; width: var(--list); z-index: 15; box-shadow: none; padding-left: var(--safe-left); font-size: 1em; border-right: 1px solid var(--line); }
+.scrim { display: block; position: fixed; inset: 0; z-index: 14; background: #0c10105c; }
+.sidebar, .scrim, .workspace > main { transition: transform .35s var(--easing), opacity .35s var(--easing), visibility .35s; }
+.workspace:not(.no-sidebar) > main { transform: translateX(var(--list)); }
+.no-sidebar > .sidebar { transform: translateX(-100%); visibility: hidden; }
+.no-sidebar > .scrim { opacity: 0; visibility: hidden; }
+.pulled > :is(.sidebar, .scrim, main) { transition: none; visibility: visible; }
+
+.top, .workspace.no-sidebar .top, .workspace.covered .artifact .top {
+  height: calc(48px + var(--safe-top)); padding: var(--safe-top) max(6px, var(--safe-right)) 0 max(6px, var(--safe-left)); gap: 0; }
+.top .model-picker { min-width: 0; }
+.model-picker > button { max-width: 100%; min-height: 44px; font-size: 1.06em; }
+
+.sidebar-top { height: calc(48px + var(--safe-top)); padding: var(--safe-top) 6px 0; }
+.new-chat { margin: 0 8px; padding: 11px 12px; gap: 14px; border-radius: 12px; }
+.new-chat svg { width: 20px; height: 20px; }
+.search { margin: 8px 12px; }
+.search input { border-radius: 12px; padding: 10px 40px; }
+.chat-list { padding: 0 8px 16px; scrollbar-gutter: auto; }
+.chat-list h3 { font-size: .81em; font-weight: 600; padding: 16px 12px 6px; }
+.chat-item { border-radius: 12px; }
+.chat-title { padding: 11px 4px 11px 12px; border-radius: 12px; }
+.section-head .chat-title { gap: 10px; }
+.section-body { margin-left: 18px; padding-left: 4px; }
+.sections-head .icon { margin-top: 10px; }
+.item-menu, .reveal { opacity: 1; }
+.item-menu > button, .item-menu > button:active { width: 44px; height: 44px; margin: 0; background: none; color: color-mix(in srgb, var(--soft) 65%, transparent); }
+.chat-menu > button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); }
+.chat-menu > button svg { width: 22px; height: 22px; }
+.rename { padding: 11px 12px !important; }
+.more { padding: 12px; }
+.account { padding: 12px 16px calc(12px + max(0px, var(--safe-bottom) - 12px)); gap: 12px; }
+.account .avatar { width: 34px; height: 34px; }
+
+/* -------------------------------------------------------------------- chat */
+.scroller, .chat.empty { scrollbar-gutter: auto; }
+.column, .dock { padding-left: var(--left); padding-right: var(--right); }
+.column { padding-top: 8px; }
+.bubble { max-width: 86%; padding: 10px 16px; border-radius: 20px 20px 6px 20px; }
+.tools, .sent-at { opacity: 1; }
+.tools { margin: 0 0 0 -11px; }
+.question .tools { margin: -6px -11px 0 0; }
+.dock { padding-bottom: max(8px, calc(var(--safe-bottom) - 12px)); }
+.dock > .fine { padding-top: 6px; }
+.composer { border-radius: 26px; padding: 8px; }
+.composer textarea:is(*, :focus-visible) { padding: 7px 10px; }
+.composer-bar { gap: 0; }
+.send { width: 40px; height: 40px; margin: 2px; }
+.send svg { width: 22px; height: 22px; }
+/* Only the picture of each: there is no room for more. */
+.toggle { width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+.toggle svg { width: 21px; height: 21px; }
+.control-picker > button { height: 44px; font-size: .94em; }
+.to-bottom { width: 44px; height: 44px; top: -54px; }
+.find { left: max(8px, var(--safe-left)); right: max(8px, var(--safe-right)); max-width: none; padding: 2px; }
+.find input:is(*, :focus-visible) { padding: 8px 10px; }
+.code-bar { padding: 2px 2px 0 14px; }
+.code-bar button { padding: 9px 12px; }
+.ask label { padding-block: 6px; }
+.artifact-card { padding: 13px 16px; border-radius: 16px; width: 100%; }
+
+/* An empty chat: a greeting in the middle, and everything for a start where the thumbs are. */
+.chat.empty { padding: 0; overflow: hidden; }
+.chat.empty .dock { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, var(--safe-bottom)); }
+.greeting { margin: auto; padding: 0 0 4vh; }
+.greeting h1 { font-size: 1.9em; }
+.suggestions { order: -1; display: flex; gap: 8px; min-height: 0; flex: none; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
+  margin: 0 calc(-1 * var(--right)) 12px calc(-1 * var(--left)); padding: 0 var(--right) 0 var(--left); }
+.suggestions button { flex: none; width: min(230px, 62vw); padding: 11px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); line-height: 1.35; }
+.chat.empty .dock > .greeting { order: -2; }
+
+/* ------------------------------------------------------- menus and questions */
+.shade { position: fixed; inset: 0; z-index: 19; }
+.panel { border-radius: 16px; padding: 6px; font-size: 1em; animation: appear .18s var(--easing); }
+@keyframes appear { from { opacity: 0; scale: .94; } }
+.menu { min-width: 220px; }
+.menu button { padding: 11px 12px; gap: 14px; border-radius: 11px; }
+.menu button svg { width: 19px; height: 19px; }
+.options button { padding: 12px; border-radius: 12px; }
+
+.dialog { border: 0; border-radius: 24px; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 24px); }
+.dialog::backdrop { background: #0c101073; animation: fade .25s; }
+.dialog.leaving::backdrop { opacity: 0; transition: opacity .25s; }
+@keyframes fade { from { opacity: 0; } }
+.dialog-body { overscroll-behavior: contain; }
+.dialog.confirm { width: min(360px, calc(100vw - 40px)); animation: appear .2s var(--easing); }
+.dialog .actions .button { flex: 1; }
+.dialog form { display: grid; gap: 16px; }
+.dialog .icon { margin-right: -12px; }
+.dialog.sheet { width: min(600px, 100vw - var(--safe-left) - var(--safe-right)); max-width: none; margin: auto auto 0; border-radius: 24px 24px 0 0;
+  max-height: calc(100vh - var(--safe-top) - 8px); animation: rise .35s var(--easing); }
+@keyframes rise { from { transform: translateY(100%); } }
+.sheet .dialog-body { padding: 10px 20px calc(16px + var(--safe-bottom)); }
+/* The handle at the top says that it can be pulled. */
+.sheet::before { content: ''; position: absolute; top: 6px; left: 50%; translate: -50%; width: 36px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--soft) 40%, transparent); z-index: 1; }
+.sheet header { position: sticky; top: -10px; margin: -10px -20px 0; padding: 14px 20px 4px; background: var(--page); z-index: 1; }
+.models .dialog-body { gap: 8px; }
+.models > input, .models input { width: 100%; }
+.models .options { max-height: none; margin: 0 -8px; }
+.models .panel-foot { position: sticky; bottom: calc(-16px - var(--safe-bottom)); margin: 0 -20px calc(-16px - var(--safe-bottom)); padding: 4px 8px calc(4px + var(--safe-bottom)); background: var(--page); }
+.panel-foot button { min-height: 44px; padding: 8px 12px; }
+
+/* ---------------------------------------------------------------- settings */
+.dialog.settings { height: calc(100vh - var(--safe-top) - 8px); }
+.settings section { gap: 4px; padding-bottom: 12px; }
+.settings h3 { font-size: .81em; padding-bottom: 8px; }
+.row { min-height: 52px; gap: 16px; }
+.row small, .stacked small { font-size: .81em; }
+.row:has(.choice, select) { display: grid; justify-content: stretch; gap: 8px; padding-block: 8px; }
+.row:has(.choice, select) .control, .control select { max-width: none; flex: 1; }
+.choice { flex: 1; border-radius: 12px; }
+.choice button { flex: 1; min-height: 38px; padding: 4px; border-radius: 9px; }
+.switch input { width: 51px; height: 31px; border-radius: 16px; }
+.switch input::after { width: 27px; height: 27px; top: 2px; left: 2px; box-shadow: 0 2px 5px #0003; }
+.switch input:checked::after { left: 22px; }
+.stacked { padding-block: 8px; }
+.stacked textarea { resize: none; }
+
+/* ----------------------------------------------------------------- sign in */
+.sign-in { padding: calc(24px + var(--safe-top)) max(24px, var(--safe-right)) calc(8px + var(--safe-bottom)) max(24px, var(--safe-left)); }
+.sign-in > .drag { display: none; }
+.sign-in form { gap: 16px; }
+.sign-in label input { padding: 13px 14px; }
+.sign-in .alternatives .link { min-height: 44px; }
+
+.toast-area { top: calc(56px + var(--safe-top)); bottom: auto; width: max-content; }
+.toast { border-radius: 14px; padding: 11px 18px; font-size: .94em; animation: appear .2s var(--easing); }
+
+/* With the keyboard there is no room to spare. Going by the height and not by where the cursor is: otherwise a tap on
+   "Send" would bring this line back, which moves the button away before the finger has left it. */
+@media (max-height: 620px) {
+  .dock > .fine { display: none; }
+}
+/* Lying down there is hardly any height, and with the keyboard almost none. */
+@media (max-height: 480px) {
+  .suggestions { display: none; }
+  .dock { padding-bottom: max(8px, calc(var(--safe-bottom) - 4px)); }
+  .greeting h1 { font-size: 1.4em; }
+  .top, .workspace.no-sidebar .top, .workspace.covered .artifact .top, .sidebar-top { height: calc(44px + var(--safe-top)); }
+}
+@media (max-height: 260px) {
+  .workspace > main > .top, .greeting { display: none; }
+}

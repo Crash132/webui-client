@@ -25,7 +25,8 @@ function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
   return [...groups]
 }
 
-export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings: () => void }) {
+/** On a phone it stays where it was while it is `away`, out of sight. */
+export function Sidebar({ away, onHide, onSettings }: { away: boolean; onHide: () => void; onSettings: () => void }) {
   const { pinned, chats, moreChats, chatsError, folders, codeFolders, folderChats } = useStore((s) => s)
   const code = useStore((s) => !!currentChat(s).code)
   const user = useStore((s) => s.app?.user)
@@ -66,7 +67,7 @@ export function Sidebar({ onHide, onSettings }: { onHide: () => void; onSettings
   const inCode = useMemo(() => codeChats({ codeFolders, folderChats }), [codeFolders, folderChats])
 
   return (
-    <nav className="sidebar" aria-label={artifacts ? 'Artifacts' : code ? 'Code' : 'Chats'}>
+    <nav className="sidebar" inert={away} aria-label={artifacts ? 'Artifacts' : code ? 'Code' : 'Chats'}>
       <div className="sidebar-top drag">
         <button className="icon" aria-label="Hide sidebar" title={`Hide sidebar (${shortcut('B')})`} onClick={onHide}><PanelLeft size={18} /></button>
       </div>

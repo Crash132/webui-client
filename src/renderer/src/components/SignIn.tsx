@@ -2,7 +2,7 @@ import { ArrowLeft, Globe, KeyRound, LoaderCircle, ShieldAlert } from 'lucide-re
 import { useEffect, useState, type FormEvent } from 'react'
 import { isUnencrypted } from '../../../shared/url'
 import type { CertificateProblem, Credentials, Server, SignInResult } from '../../../shared/types'
-import { systemName } from '../lib/platform'
+import { isPhone, systemName } from '../lib/platform'
 import { getState, signedIn, useStore } from '../lib/store'
 import { Logo } from './Logo'
 
@@ -74,7 +74,7 @@ export function SignIn() {
           <h1>Connect to your server</h1>
           <p>Enter the address you use to open Open WebUI in a browser.</p>
           <label>Server address
-            <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.20:3000" spellCheck={false} />
+            <input autoFocus={!isPhone} {...AS_TYPED} inputMode="url" enterKeyHint="go" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.20:3000" />
           </label>
           <ErrorText text={error} />
           <Submit busy={busy === 'form'} disabled={!url.trim()}>Connect</Submit>
@@ -108,15 +108,15 @@ export function SignIn() {
           {isUnencrypted(server.url) && <p className="note">This server uses HTTP, so others on the network could read what you send.</p>}
 
           {method === 'password' && passwords && <>
-            <label>Email<input autoFocus type="email" autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <label>Email<input autoFocus={!isPhone} type="email" autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label>Password<input type="password" autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value)} /></label>
           </>}
           {method === 'ldap' && <>
-            <label>Username<input autoFocus autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <label>Username<input autoFocus={!isPhone} {...AS_TYPED} autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label>Password<input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} /></label>
           </>}
           {method === 'apikey' && <label>API key
-            <input autoFocus type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="sk-…" />
+            <input autoFocus={!isPhone} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="sk-…" />
             <small>Make one on the web page under Settings → Account.</small>
           </label>}
           <ErrorText text={error} />
@@ -140,7 +140,7 @@ export function SignIn() {
           <h1>Two-step verification</h1>
           <p>{recovery ? 'Enter one of the recovery codes you saved.' : 'Enter the code from your authenticator app.'}</p>
           <label>{recovery ? 'Recovery code' : 'Code'}
-            <input key={String(recovery)} autoFocus value={secret} inputMode={recovery ? 'text' : 'numeric'} autoComplete="one-time-code" onChange={(e) => setSecret(e.target.value)} />
+            <input key={String(recovery)} autoFocus={!isPhone} {...AS_TYPED} value={secret} inputMode={recovery ? 'text' : 'numeric'} autoComplete="one-time-code" onChange={(e) => setSecret(e.target.value)} />
           </label>
           <ErrorText text={error} />
           <Submit busy={busy === 'form'} disabled={!secret.trim()}>Verify</Submit>
@@ -154,6 +154,9 @@ export function SignIn() {
     </main>
   )
 }
+
+/** A phone would take these for words, and correct them. */
+const AS_TYPED = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }
 
 const ErrorText = ({ text }: { text: string }) => text ? <p className="error" role="alert">{text}</p> : null
 

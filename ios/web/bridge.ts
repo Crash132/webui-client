@@ -113,7 +113,8 @@ const readLive = ({ id, events }: LiveNews): Live => ({
 
 /** What was changed from the defaults. Swift only keeps it. */
 let changed: Partial<Settings> = {}
-const settings = (): Settings => ({ ...DEFAULT_SETTINGS, ...changed })
+/** On this keyboard, the return key makes a new line in every other app too. */
+const settings = (): Settings => ({ ...DEFAULT_SETTINGS, sendWithEnter: false, ...changed })
 
 // ------------------------------------------------------------- not yet here
 

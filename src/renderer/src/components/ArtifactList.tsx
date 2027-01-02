@@ -1,6 +1,7 @@
 import { ArrowLeft, Ellipsis, Search, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts'
+import { isPhone } from '../lib/platform'
 import { deleteArtifact, mayDelete, openWithChat, searchArtifacts, useStore } from '../lib/store'
 import { Confirm, Popup } from './ui'
 
@@ -42,7 +43,7 @@ export function ArtifactList({ onBack }: { onBack: () => void }) {
     <button className="new-chat" onClick={onBack}><ArrowLeft size={17} /> Back to chats</button>
     <div className="search">
       <Search size={15} />
-      <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts" aria-label="Search artifacts"
+      <input autoFocus={!isPhone} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts" aria-label="Search artifacts"
         onKeyDown={(e) => { if (e.key === 'Escape') setQuery('') }} />
       {query && <button className="icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
     </div>

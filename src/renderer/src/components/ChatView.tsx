@@ -1,7 +1,9 @@
 import { ArrowDown, LoaderCircle } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
+import { isPhone } from '../lib/platform'
 import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat } from '../lib/store'
+import { leaveText } from '../lib/touch'
 import { Boundary } from './Boundary'
 import { CodeGreeting, CodeNotice } from './Code'
 import { Composer } from './Composer'
@@ -18,6 +20,12 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null)
   const column = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  /** A finger moves the messages, or they still glide from that. Then nothing else does. */
+  const held = useRef<{ from: number; gliding?: ReturnType<typeof setTimeout> } | null>(null)
+  const glide = (): void => {
+    clearTimeout(held.current!.gliding)
+    held.current!.gliding = setTimeout(() => { held.current = null }, 150)
+  }
   const [away, setAway] = useState(false)
 
   const toBottom = (smooth = false): void => {
@@ -30,21 +38,24 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
   useLayoutEffect(() => {
     if (!column.current) return
     // Catches everything that makes the page longer, such as new words or pictures that finish loading, or the room for it smaller.
-    const observer = new ResizeObserver(() => { if (following.current) toBottom() })
+    const observer = new ResizeObserver(() => { if (following.current && !held.current) toBottom() })
     observer.observe(column.current)
     if (scroller.current) observer.observe(scroller.current)
     return () => observer.disconnect()
   }, [empty])
 
   return (
-    <div className={`chat ${empty ? 'empty' : ''}`}>
+    <div className={`chat ${empty ? 'empty' : ''}`} onClick={isPhone ? (e) => { if (!(e.target as Element).closest('.composer, button, a, input, textarea')) leaveText() } : undefined}>
       <Find key={chat.key} scroller={scroller} column={column} />
       {!empty && <div className="scroller" ref={scroller} onScroll={(e) => {
         const el = e.currentTarget
         const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         following.current = atBottom
         setAway(!atBottom)
-      }}>
+        if (held.current?.gliding) glide()
+      }} onTouchStart={(e) => { clearTimeout(held.current?.gliding); held.current = { from: e.touches[0]!.clientY } }}
+        onTouchMove={(e) => { if (isPhone && held.current && Math.abs(e.touches[0]!.clientY - held.current.from) > 16) leaveText() }}
+        onTouchEnd={() => { if (held.current) glide() }} onTouchCancel={() => { if (held.current) glide() }}>
         <div className="column" ref={column}>
           {chat.loading && <div className="center"><LoaderCircle className="spin" /></div>}
           {chat.loadError && <div className="center">Couldn't open this chat. {chat.loadError} <button className="link" onClick={() => openChat(chat.id!)}>Try again</button></div>}

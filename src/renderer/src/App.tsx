@@ -5,12 +5,14 @@ import { Boundary } from './components/Boundary'
 import { ArtifactsButton } from './components/ChatArtifacts'
 import { ChatView } from './components/ChatView'
 import { ModelPicker } from './components/ModelPicker'
+import { OpenChatMenu } from './components/OpenChatMenu'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
 import { SignIn } from './components/SignIn'
 import { cover } from './lib/covers'
-import { hasShortcutKey, shortcut } from './lib/platform'
+import { hasShortcutKey, isPhone, shortcut } from './lib/platform'
 import { catchUp, currentChat, startNewChat, useStore } from './lib/store'
+import { leaveText, pullList } from './lib/touch'
 
 const NARROW = 760
 const SIDEBAR = 268
@@ -72,14 +74,16 @@ function Divider({ width, most, onChange }: { width: number; most: number; onCha
 }
 
 function Workspace() {
-  const [sidebar, setSidebar] = useState(() => innerWidth >= NARROW && localStorage.getItem('sidebar') !== 'hidden')
+  const [sidebar, setSidebar] = useState(() => !isPhone && innerWidth >= NARROW && localStorage.getItem('sidebar') !== 'hidden')
   const [settings, setSettings] = useState(false)
   const chat = useStore(currentChat)
   const toast = useStore((s) => s.toast)
   const artifact = useStore((s) => !!s.artifact || s.artifactList)
   const windowWidth = useWidth()
-  const room = windowWidth - (sidebar && windowWidth >= NARROW ? SIDEBAR : 0)
-  const over = artifact && room < CHAT + ARTIFACT
+  // Then the list covers the chat. On a phone it does so on its side too.
+  const narrow = isPhone || windowWidth < NARROW
+  const room = windowWidth - (sidebar && !narrow ? SIDEBAR : 0)
+  const over = artifact && (isPhone || room < CHAT + ARTIFACT)
   const [wanted, setWanted] = useState(() => Number(localStorage.getItem('artifact-width')) || 0)
   const width = Math.max(ARTIFACT, Math.min(wanted || room / 2, room - CHAT))
   const started = Object.keys(chat.history.messages).length > 0 || !!chat.id
@@ -87,7 +91,11 @@ function Workspace() {
   useEffect(() => localStorage.setItem('sidebar', sidebar ? 'shown' : 'hidden'), [sidebar])
   useEffect(() => { if (wanted) localStorage.setItem('artifact-width', String(Math.round(wanted))) }, [wanted])
   // There the list of chats is in front of everything.
-  useEffect(() => { if (artifact && sidebar && windowWidth < NARROW) return cover() }, [artifact, sidebar, windowWidth < NARROW])
+  useEffect(() => { if (artifact && sidebar && narrow) return cover() }, [artifact, sidebar, narrow])
+  // On a phone it is always there, out of sight, so that a finger can pull it in.
+  const workspace = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (isPhone && !over) return pullList(workspace.current!, sidebar, setSidebar) }, [over, sidebar])
+  useEffect(() => { if (isPhone && sidebar) leaveText() }, [sidebar])
   useEffect(() => window.app.onCommand((command) => {
     if (command === 'new-chat') startNewChat()
     if (command === 'settings') setSettings(true)
@@ -120,6 +128,7 @@ function Workspace() {
     }
   }, [])
   useEffect(() => {
+    if (isPhone) return
     const narrow = matchMedia(`(max-width: ${NARROW - 1}px)`)
     const change = (): void => { if (narrow.matches) setSidebar(false) }
     narrow.addEventListener('change', change)
@@ -132,24 +141,33 @@ function Workspace() {
   useEffect(() => {
     const switched = inCode.current !== !!chat.code
     inCode.current = !!chat.code
-    if (innerWidth < NARROW && !switched) setSidebar(false)
+    if (narrow && !switched) setSidebar(false)
   }, [chat.key, opened])
+  const hideList = (): void => setSidebar(false)
+  // Also for the chat that is there already.
+  useEffect(() => {
+    if (!narrow) return
+    addEventListener('composer:focus', hideList)
+    return () => removeEventListener('composer:focus', hideList)
+  }, [narrow])
+  const startNew = <button className="icon" aria-label="New chat" title={`New chat (${shortcut('N')})`} onClick={() => startNewChat()}><SquarePen size={18} /></button>
 
   return (
-    <div className={`workspace ${sidebar ? '' : 'no-sidebar'} ${over ? 'covered' : artifact ? 'split' : ''}`} style={{ '--artifact': `${width}px` } as CSSProperties}>
-      {sidebar && <Sidebar onHide={() => setSidebar(false)} onSettings={() => setSettings(true)} />}
-      {sidebar && <div className="scrim" onClick={() => setSidebar(false)} />}
-      <main inert={over}>
+    <div ref={workspace} className={`workspace ${sidebar ? '' : 'no-sidebar'} ${over ? 'covered' : artifact ? 'split' : ''}`} style={{ '--artifact': `${width}px` } as CSSProperties}>
+      {(sidebar || isPhone) && <Sidebar away={!sidebar} onHide={hideList} onSettings={() => setSettings(true)} />}
+      {(sidebar || isPhone) && <div className="scrim" onClick={hideList} />}
+      <main inert={over || (isPhone && sidebar)}>
         <header className="top drag">
-          {!sidebar && <>
+          {(!sidebar || isPhone) && <>
             <button className="icon" aria-label="Show sidebar" title={`Show sidebar (${shortcut('B')})`} onClick={() => setSidebar(true)}><PanelLeft size={18} /></button>
-            <button className="icon" aria-label="New chat" title={`New chat (${shortcut('N')})`} onClick={() => startNewChat()}><SquarePen size={18} /></button>
+            {!isPhone && startNew}
           </>}
           <ModelPicker />
           <span className="grow" />
           {!chat.code && (!started || chat.temporary) && <button className="icon" aria-label="Temporary chat" aria-pressed={chat.temporary}
             title={chat.temporary ? 'Leave temporary chat' : 'Temporary chat: not saved'} onClick={() => startNewChat(!chat.temporary)}><Ghost size={18} /></button>}
           <Boundary resetOn={[chat]} fallback={null}><ArtifactsButton /></Boundary>
+          {isPhone && started && <>{startNew}<OpenChatMenu /></>}
         </header>
         <Boundary resetOn={[chat.key]} fallback={<Broken className="center" />}><ChatView /></Boundary>
       </main>

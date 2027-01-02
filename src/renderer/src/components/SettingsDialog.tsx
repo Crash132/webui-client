@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { systemPrompt } from '../../../shared/preferences'
 import { APP_NAME, type Settings } from '../../../shared/types'
-import { isMac, systemName } from '../lib/platform'
+import { isMac, isPhone, systemName } from '../lib/platform'
 import { signOut, updateSettings, useStore } from '../lib/store'
 import { Dialog } from './ui'
 import { UpdateControl, updateHint } from './Updates'
@@ -11,6 +11,7 @@ const KEYS: Record<string, string> = { ' ': 'Space', '\u00a0': 'Space', ArrowUp:
 
 const tray = isMac ? 'Show in the menu bar' : 'Keep running in the tray when closed'
 const login = isMac ? 'Open at login' : 'Open when I sign in to Windows'
+const enter = isPhone ? 'Send with the return key' : 'Send with Enter'
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const app = useStore((s) => s.app)!
@@ -21,6 +22,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { settings, server, user, updates } = app
   const [error, setError] = useState('')
   const change = async (patch: Partial<Settings>): Promise<void> => setError((await updateSettings(patch)) ?? '')
+  const problem = error && <p className="error" role="alert">{error}</p>
 
   return (
     <Dialog title="Settings" onClose={onClose} className="settings">
@@ -53,14 +55,15 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <output>{settings.temperature.toFixed(1)}</output>
           </>}
         </Row>
-        <Row label="Send with Enter" hint={settings.sendWithEnter ? 'Shift+Enter starts a new line.' : `${isMac ? '⌘' : 'Ctrl+'}Enter sends.`}>
-          <Check checked={settings.sendWithEnter} onChange={(sendWithEnter) => change({ sendWithEnter })} label="Send with Enter" />
+        <Row label={enter} hint={isPhone ? 'Otherwise it starts a new line.' : settings.sendWithEnter ? 'Shift+Enter starts a new line.' : `${isMac ? '⌘' : 'Ctrl+'}Enter sends.`}>
+          <Check checked={settings.sendWithEnter} onChange={(sendWithEnter) => change({ sendWithEnter })} label={enter} />
         </Row>
-        <Row label="Notify me when a reply is ready" hint="Only when the window is in the background.">
+        <Row label="Notify me when a reply is ready" hint={isPhone ? 'Only while you use another app.' : 'Only when the window is in the background.'}>
           <Check checked={settings.notifyWhenDone} onChange={(notifyWhenDone) => change({ notifyWhenDone })} label="Notify me when a reply is ready" />
         </Row>
+        {isPhone && problem}
       </section>
-      <section>
+      {!isPhone && <section>
         <h3>{systemName}</h3>
         <Row label={tray}>
           <Check checked={settings.closeToTray} onChange={(closeToTray) => change({ closeToTray })} label={tray} />
@@ -74,8 +77,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Row label="Shortcut for a quick question" hint="Opens a small window on top of any app. It works as long as this one is running.">
           <Hotkey value={settings.quickHotkey} onChange={(quickHotkey) => change({ quickHotkey })} />
         </Row>
-        {error && <p className="error" role="alert">{error}</p>}
-      </section>
+        {problem}
+      </section>}
       <section>
         <h3>Account</h3>
         <Row label={user?.name ?? ''} hint={user?.email}><button className="button" onClick={() => { onClose(); void signOut() }}>Sign out</button></Row>
@@ -83,13 +86,13 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <button className="button" onClick={() => window.app.openExternal(server!.url)}>Open web page</button>
         </Row>
       </section>
-      <section>
+      {isPhone ? <p className="fine">Version {app.version}</p> : <section>
         <h3>Updates</h3>
         {updates.state !== 'unsupported' && <Row label="Update automatically" hint="Downloads new versions and installs them when you close the app.">
           <Check checked={settings.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} label="Update automatically" />
         </Row>}
         <Row label={`Version ${app.version}`} hint={updateHint(updates)}><UpdateControl status={updates} /></Row>
-      </section>
+      </section>}
       <p className="fine">{APP_NAME} is an independent app and is not affiliated with Open WebUI.</p>
     </Dialog>
   )

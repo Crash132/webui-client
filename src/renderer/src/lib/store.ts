@@ -640,8 +640,8 @@ const inLists = (change: (items: ChatItem[]) => ChatItem[]): Pick<State, 'chats'
   chats: change(state.chats), pinned: change(state.pinned),
   folderChats: Object.fromEntries(Object.entries(state.folderChats).map(([id, list]) => [id, { ...list, items: change(list.items) }]))
 })
-const listed = (id: string): ChatItem | undefined =>
-  [state.pinned, state.chats, ...Object.values(state.folderChats).map((list) => list.items)].flat().find((item) => item.id === id)
+export const listed = (id: string, s = state): ChatItem | undefined =>
+  [s.pinned, s.chats, ...Object.values(s.folderChats).map((list) => list.items)].flat().find((item) => item.id === id)
 
 const keyOf = (id: string): string | undefined => Object.values(state.open).find((chat) => chat.id === id)?.key
 
@@ -1266,7 +1266,8 @@ const fromServer = (saved: any): Pick<OpenChat, 'id' | 'title' | 'history' | 'mo
 export async function openChat(id: string, inCode = !!currentChat(state).code, keepArtifact = false): Promise<void> {
   const existing = keyOf(id)
   const chat = existing ? state.open[existing]! : { ...newChat(''), id, title: listed(id)?.title ?? 'Chat', loading: true, ...(inCode ? { code: code.NOWHERE } : {}) }
-  if (chat.key !== state.current && !keepArtifact) closeArtifact()
+  if (chat.key === state.current) globalThis.dispatchEvent?.(new Event('composer:focus')) // As in `beginChat`.
+  else if (!keepArtifact) closeArtifact()
   show(chat, (c) => c.id)
   await reloadChat(chat.key)
 }
