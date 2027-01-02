@@ -1,4 +1,4 @@
-# Temporary: how long a simulator needs to settle on these machines. To be deleted again; see the commit that removes it.
+# Temporary: does the iPhone app's new code compile, and what keeps a simulator busy after its start? To be deleted again.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,45 +9,73 @@ permissions:
   contents: read
 
 jobs:
-  experiment:
-    name: ${{ matrix.way }}
+  compile:
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npx vite build ios/web
+      - name: Compile
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/release" 2>&1
+          echo "RELEASE ended with $?"
+          grep -E "(error|warning):" "$RUNNER_TEMP/release" | sort -u | head -60
+          xcodebuild build-for-testing -quiet -project Yavlo.xcodeproj -scheme Yavlo -destination 'generic/platform=iOS Simulator' > "$RUNNER_TEMP/test" 2>&1
+          echo "TESTS ended with $?"
+          grep -E "(error|warning):" "$RUNNER_TEMP/test" | sort -u | head -60
+          true
+  calm:
+    name: ${{ matrix.way }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [alone, building] }
+      matrix:
+        include:
+          - { way: less, on: macos-26 }
+          - { way: ios18, on: macos-15 }
     steps:
-      - uses: actions/checkout@v7
-      - run: |
-          id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
-          xcrun simctl list devices available | head -60
-          sysctl hw.ncpu hw.memsize
-          echo "BOOT $(date -u +%T)"
-          xcrun simctl boot "$id"
-          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
       - name: Watch
         env: { WAY: '${{ matrix.way }}' }
         run: |
           set +e
-          if [ "$WAY" = building ]; then
-            (
-              export ELECTRON_SKIP_BINARY_DOWNLOAD=1
-              npm ci > /dev/null 2>&1 && npx vite build ios/web > /dev/null 2>&1
-              cd ios && xcodebuild build-for-testing -project Yavlo.xcodeproj -scheme Yavlo -destination "id=$SIMULATOR" > "$RUNNER_TEMP/build" 2>&1
-              echo "BUILD ended with $? at $(date -u +%T)"
-            ) &
+          ls -d /Applications/Xcode*.app; xcodebuild -version
+          xcrun simctl list runtimes
+          if [ "$WAY" = ios18 ]; then
+            id=$(xcrun simctl list devices available | awk '/^-- iOS 18/ {on=1; next} /^--/ {on=0} on' | sed -nE 's/^ +iPhone 16 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
+          else
+            id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
           fi
-          (xcrun simctl bootstatus "$SIMULATOR" > /dev/null; echo "BOOTED at $(date -u +%T)") &
-          for ((i = 0; i < 70; i++)); do
+          xcrun simctl list devices available | grep -B30 "$id" | grep -E "^--|$id" | tail -2
+          echo "BOOT $(date -u +%T)"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" > /dev/null
+          echo "BOOTED $(date -u +%T)"
+          ps -axo pcpu,comm | sort -nr | head -30 | sed 's/^/PS /'
+          if [ "$WAY" = less ]; then
+            xcrun simctl spawn "$id" launchctl print system 2>/dev/null | grep -E "com.apple.(apsd|chronod|healthd|softwareupdate|assistantd|mobileassetd|siri|triald|diagnosticd|Spotlight|duet)" | head -40 | sed 's/^/PRINT /'
+            for s in apsd chronod healthd softwareupdateservicesd mobileassetd assistantd siriinferenced triald duetexpertd amsengagementd BackgroundShortcutRunner modelcatalogd spotlightknowledged; do
+              for d in system user/$(id -u) gui/$(id -u); do
+                xcrun simctl spawn "$id" launchctl bootout "$d/com.apple.$s" > out 2>&1; echo "BOOTOUT $d/com.apple.$s $? $(head -c 120 out)"
+              done
+            done
+          fi
+          for ((i = 0; i < 28; i++)); do
             begin=$(date +%s)
-            top -l 2 -s 4 -n 9 -o cpu -stats command,cpu,threads,state > "$RUNNER_TEMP/top"
-            # The first sample only has averages since the start.
+            top -l 2 -s 3 -n 8 -o cpu -stats command,cpu > "$RUNNER_TEMP/top"
             last=$(awk '/^Processes:/ {n++} n == 2' "$RUNNER_TEMP/top")
             before=$(date +%s)
-            xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null 2>&1
+            xcrun simctl spawn "$id" launchctl version > /dev/null 2>&1
             took=$(($(date +%s) - before))
-            echo "SAMPLE $(date -u +%T) $(grep '^CPU usage' <<< "$last") $(grep '^Load Avg' <<< "$last") spawn ${took}s $(grep '^PhysMem' <<< "$last")"
-            tail -n 9 <<< "$last" | awk '{printf "   TOP %s", $0; print ""}'
-            sleep $((20 - ($(date +%s) - begin) > 0 ? 20 - ($(date +%s) - begin) : 1))
+            echo "SAMPLE $(date -u +%T) $(grep '^CPU usage' <<< "$last") spawn ${took}s | $(tail -n 8 <<< "$last" | awk '{printf "%s %s, ", $1, $NF}')"
+            sleep $((15 - ($(date +%s) - begin) > 0 ? 15 - ($(date +%s) - begin) : 1))
           done
+          ps -axo pcpu,args | sort -nr | head -12 | cut -c1-200 | sed 's/^/PS /'
