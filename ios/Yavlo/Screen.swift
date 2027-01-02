@@ -26,6 +26,8 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(PageFiles(), forURLScheme: PageFiles.scheme)
         configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "yavlo")
+        // The page finds out from this that it is on a phone, also in this app on an iPad.
+        configuration.applicationNameForUserAgent = "iPhone"
         web = Page(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         bridge.screen = self

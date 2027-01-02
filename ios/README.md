@@ -8,7 +8,8 @@ TestFlight.
 
 - **Leaving the app.** iOS stops an app about half a minute after it leaves the screen. Open WebUI 0.14 and newer finishes
   a reply by itself, and the app catches up when it comes back. A reply from an older server, or one that was asked for
-  with an API key, ends there, with what had come in until then.
+  with an API key, ends there, with what had come in until then. If iOS needs the room, it ends the app altogether. The
+  next start then goes on in the same chat, with what was written there.
 - **Notifications** only come for replies that end within that half minute. Later than that it would take a push server,
   which is not planned. iOS asks whether they are wanted the first time that there was something to say.
 - **Your own network.** When the app looks for a server there for the first time, iOS asks whether it may. Choose

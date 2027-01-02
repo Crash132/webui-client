@@ -17,7 +17,8 @@ import * as preferences from '../../../shared/preferences'
 import type { WebSettings } from '../../../shared/preferences'
 import type { AppState, ChatEvent, HandOver, Live, ServerConfig, Settings, User } from '../../../shared/types'
 import { artifactPanel, type OpenArtifact } from './artifacts'
-import { anyOnlyHere, makeReady } from './files'
+import { anyOnlyHere, isOnlyHere, makeReady } from './files'
+import { isPhone } from './platform'
 
 export interface Model {
   id: string
@@ -210,6 +211,7 @@ export async function start(quick = false): Promise<void> {
   window.app.onArtifact((news) => void artifacts.news(news))
   window.app.onUpdates((updates) => { if (state.app) set({ app: { ...state.app, updates } }) })
   const app = await window.app.state()
+  if (isPhone && !app.serverUrl) localStorage.removeItem(IN_VIEW) // Nobody has been here before.
   set({ app, phase: app.user ? 'ready' : 'sign-in', notice: app.problem })
   if (app.user) await enter()
 }
@@ -222,6 +224,7 @@ export async function signedIn(): Promise<void> {
 }
 
 async function enter(): Promise<void> {
+  if (isPhone) goBack()
   await Promise.all([checkServer(), refreshChats()])
 }
 
@@ -1317,12 +1320,49 @@ function takeOver({ id, text, files, artifact, waiting }: HandOver): void {
     set({ open: { ...state.open, [chat.key]: chat } })
   }
   // There may be something in its message box already, from an earlier visit.
-  setUnsent(keyOf(id)!, (now) => ({
-    text: [now.text, text].filter(Boolean).join('\n\n'),
-    files: [...now.files, ...files.map((ready) => ({ key: crypto.randomUUID(), name: ready.name ?? 'File', image: tree.isImage(ready), ready }))]
-  }))
+  setUnsent(keyOf(id)!, (now) => ({ text: [now.text, text].filter(Boolean).join('\n\n'), files: [...now.files, ...files.map(attached)] }))
   if (artifact) void openArtifact(artifact.id, artifact.title)
   void refreshChats()
+}
+const attached = (ready: Attachment): Pending => ({ key: crypto.randomUUID(), name: ready.name ?? 'File', image: tree.isImage(ready), ready })
+
+/** What someone had in front of them, with what they hadn't sent yet. */
+interface InView extends Omit<HandOver, 'id' | 'waiting'> { who: string; id: string | null; code: boolean; folderId?: string; model: string }
+const IN_VIEW = 'in-view'
+const who = (): string => [state.app?.server?.url, state.app?.user?.id].join(' ')
+
+/**
+ * iOS ends an app that is out of sight whenever it needs the room, and people don't get to know. So on a phone, what is
+ * in view is kept while they are away, and the next start goes on there.
+ */
+function keepView(): void {
+  const { phase, artifact } = state
+  const chat = currentChat(state)
+  if (document.hasFocus() || phase !== 'ready' || chat.temporary) return localStorage.removeItem(IN_VIEW)
+  const { text, files } = unsentIn(chat.key, state)
+  const view: InView = {
+    who: who(), id: chat.id, code: !!chat.code, folderId: chat.folderId, model: chat.model, text,
+    // There may not be room for whole pictures.
+    files: files.flatMap(({ ready }) => (ready && !isOnlyHere(ready) ? ready : [])),
+    ...(artifact && { artifact: { id: artifact.id, title: artifact.title } })
+  }
+  localStorage.setItem(IN_VIEW, JSON.stringify(view))
+}
+
+function goBack(): void {
+  const last: InView | null = JSON.parse(localStorage.getItem(IN_VIEW) ?? 'null')
+  localStorage.removeItem(IN_VIEW) // If this is what ended the page, then it does so only once.
+  listeners.add(keepView)
+  addEventListener('blur', keepView)
+  if (last?.who !== who()) return
+  const { id, folderId, model, text, files, artifact } = last
+  if (id) void openChat(id, last.code)
+  else {
+    show({ ...newChat(model), ...(folderId ? { folderId } : {}), ...(last.code ? { code: code.NOWHERE } : {}) }, () => false)
+    if (last.code) void loadCode()
+  }
+  setUnsent(state.current, { text, files: files.map(attached) })
+  if (artifact) void openArtifact(artifact.id, artifact.title)
 }
 
 /** When the window comes back: catch up with other devices, and finish saves that failed. */

@@ -28,7 +28,7 @@ export async function readImage(file: File): Promise<Attachment> {
   return { type: 'image', url, name: file.name || 'Pasted image' }
 }
 
-const isOnlyHere = ({ type, url }: Attachment): boolean => type === 'image' && !!url?.startsWith('data:')
+export const isOnlyHere = ({ type, url }: Attachment): boolean => type === 'image' && !!url?.startsWith('data:')
 
 /** A picture of the screen, which stays on this computer until the message is sent. See `makeReady`. */
 export function keepHere(name: string, png: Uint8Array): Attachment {

@@ -20,8 +20,9 @@ import { explain, isAway, listen, native, NativeError, parse, reply, request, ty
 const orError = <T>(result: Promise<T>): Promise<T | { status: 'error'; message: string }> =>
   result.catch((e: Error) => ({ status: 'error', message: e.message }))
 
-/** What the interface goes by before it sends a notification. To WebKit, a page without a cursor in it isn't in use. */
+// The interface goes by these to tell whether someone is here. To WebKit, they are about whether the page has a cursor in it.
 document.hasFocus = () => !isAway()
+for (const type of ['focus', 'blur']) addEventListener(type, (e) => { if (e.isTrusted && e.target === window) e.stopImmediatePropagation() }, true)
 
 /** For news that iOS has no source of. */
 const never = () => () => {}

@@ -69,7 +69,10 @@ let comeBack: (() => void) | undefined
 window.hearNative = (channel, value) => {
   handlers.get(channel)?.forEach((handler) => handler(value))
   // Until this is answered, iOS lets the page go on; see `tell` in ios/Yavlo/Screen.swift.
-  if (channel === 'away') return new Promise((resolve) => { comeBack = resolve })
+  if (channel !== 'away') return
+  const isBack = new Promise<void>((resolve) => { comeBack = resolve })
+  window.dispatchEvent(new Event('blur')) // As when someone goes to another window.
+  return isBack
 }
 
 listen('back')(() => {

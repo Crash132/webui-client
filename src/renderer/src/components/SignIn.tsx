@@ -31,13 +31,9 @@ export function SignIn() {
   // A phone gets to a server again once someone is back home, or has turned on a VPN in another app.
   useEffect(() => {
     if (!isPhone || step !== 'server' || busy || !url || url !== unreachable) return
-    const again = (): void => { if (!document.hidden) void connect() }
-    document.addEventListener('visibilitychange', again)
-    addEventListener('online', again)
-    return () => {
-      document.removeEventListener('visibilitychange', again)
-      removeEventListener('online', again)
-    }
+    const again = (): void => void connect()
+    for (const sign of ['focus', 'online']) addEventListener(sign, again)
+    return () => { for (const sign of ['focus', 'online']) removeEventListener(sign, again) }
   }, [step, busy, url, unreachable])
 
   async function connect(): Promise<void> {

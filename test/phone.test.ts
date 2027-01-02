@@ -152,7 +152,7 @@ test('an address that did not answer is tried again when someone comes back', as
       return isHome ? { status: 'ok', server: signedIn.server, user: signedIn.user } : { status: 'error', message: 'Still nothing.' }
     }
   })
-  const comeBack = (): void => { document.dispatchEvent(new Event('visibilitychange')) }
+  const comeBack = (): void => { dispatchEvent(new Event('focus')) }
   await store.start()
   await until('the address', () => document.querySelector('.sign-in .error')?.textContent === 'Nothing is answering.')
   await wait(20)
@@ -188,4 +188,49 @@ test('an artifact covers the chat, with everything about it in one menu', async 
   press('[aria-label="Back to chat"]')
   await until('the chat', () => !document.querySelector('.artifact'))
   assert.equal(server.artifactView.shown, null)
+})
+
+test('someone who comes back after iOS ended the app goes on where they were', async () => {
+  const startAgain = async (): Promise<typeof store> => {
+    const next: typeof store = await import(new URL(`../src/renderer/src/lib/store.ts?${crypto.randomUUID()}`, import.meta.url).href)
+    document.hasFocus = () => false
+    dispatchEvent(new Event('blur'))
+    document.hasFocus = () => true
+    await next.start()
+    return next
+  }
+  const seen = ({ getState, currentChat, unsentIn }: typeof store): unknown[] => {
+    const chat = currentChat(getState())
+    const { text, files } = unsentIn(chat.key, getState())
+    return [chat.title, text, files.map(({ name, image, ready }) => [name, image, ready?.id]), getState().artifact?.title]
+  }
+  const file = (id: string, name: string, type: string, url?: string) => ({ key: id, name, image: type === 'image', ready: { type, id, name, url } })
+
+  press('.chat-title', 'Trip')
+  await until('the chat', () => document.querySelector('.artifact-card'))
+  store.setUnsent(store.getState().current, { text: 'Not yet', files: [
+    file('1', 'Tickets.pdf', 'file'), { ...file('2', 'Map.png', 'image'), ready: null }, file('3', 'Here.png', 'image', 'data:image/png;base64,AA==')
+  ] })
+  await store.openArtifact(list.id, list.title)
+  let now = await startAgain()
+  await until('the chat', () => !now.currentChat(now.getState()).loading)
+  assert.deepEqual(seen(now), ['Trip', 'Not yet', [['Tickets.pdf', false, '1']], 'Packing list'])
+  assert.equal(now.currentChat(now.getState()).history.currentId, 'a2')
+  assert.equal(localStorage.getItem('in-view'), null, 'not for a page that stopped in front of someone')
+
+  now.startNewChat()
+  now.setUnsent(now.getState().current, { text: 'A new one' })
+  now = await startAgain()
+  assert.deepEqual(seen(now), ['New chat', 'A new one', [], undefined])
+
+  now.startNewChat(true)
+  now.setUnsent(now.getState().current, { text: 'Just between us' })
+  now = await startAgain()
+  assert.deepEqual(seen(now), ['New chat', '', [], undefined])
+
+  now.setUnsent(now.getState().current, { text: 'Goodbye' })
+  Object.assign(window.app, { signOut: async () => {} })
+  await now.signOut()
+  now = await startAgain()
+  assert.deepEqual(seen(now), ['New chat', '', [], undefined])
 })
