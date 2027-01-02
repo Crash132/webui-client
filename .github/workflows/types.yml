@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# The same on iOS 18.5.
+# A finger on a reply that is being written, on iOS 18.5
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [finger18] }
+      matrix: { way: [grow18] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -463,6 +463,59 @@ jobs:
               }
           }
           END
+          cat > /tmp/grow.swift <<'END'
+
+              /// A finger on a reply that is being written: its words are replaced all the time.
+              @MainActor func testGrowing() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  continueAfterFailure = true
+                  func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)) }
+                  let lines = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Line 1 of'")).firstMatch
+                  let (stop, hide) = (page.buttons["Stop"], page.buttons["Hide sidebar"])
+                  func ask() {
+                      send("Long", in: page)
+                      _ = wait(for: lines)
+                      sleep(3)
+                  }
+                  func again() {
+                      if stop.exists { stop.tap() }
+                      sleep(1)
+                      page.buttons["New chat"].firstMatch.tap()
+                      sleep(2)
+                  }
+                  let tries: [(String, TimeInterval, XCUIGestureVelocity, TimeInterval)] = [("at once", 0, .default, 0), ("slowly", 0.1, .slow, 0.3), ("quickly", 0, .fast, 0)]
+                  for (name, hold, speed, rest) in tries {
+                      ask()
+                      at(60, 400).press(forDuration: hold, thenDragTo: at(330, 405), withVelocity: speed, thenHoldForDuration: rest)
+                      let writing = stop.exists
+                      sleep(1)
+                      let isOpen = hide.exists && hide.isHittable
+                      print("NOTE \(name): the list is open \(isOpen), still writing \(writing), which is \(isOpen ? "right" : "WRONG")")
+                      picture(name)
+                      if isOpen { hide.tap() } else { XCTFail("\(name): the list didn't open.") }
+                      sleep(1)
+                      again()
+                  }
+
+                  ask()
+                  at(60, 400).press(forDuration: 0.4)
+                  sleep(4)
+                  let (end, box) = (lines.frame.maxY, page.textViews["Message"].frame.minY)
+                  print("NOTE after a rest: the reply reaches down to \(end), the message box begins at \(box), still writing \(stop.exists), which is \(end < box + 40 ? "right" : "WRONG")")
+                  picture("after a rest")
+                  XCTAssertTrue(end < box + 40, "The chat no longer goes along with the reply.")
+
+                  at(200, 300).press(forDuration: 0, thenDragTo: at(200, 650))
+                  sleep(2)
+                  let before = lines.frame.minY
+                  sleep(2)
+                  let after = lines.frame.minY
+                  print("NOTE after scrolling up: the reply begins at \(before), then at \(after), still writing \(stop.exists), which is \(abs(after - before) < 2 ? "right" : "WRONG")")
+                  picture("scrolled up")
+                  XCTAssertTrue(abs(after - before) < 2, "The chat moves although somebody reads further up.")
+              }
+          }
+          END
           cat > /tmp/shared.swift <<'END'
 
               /// What the app makes of iOS's answer once someone has shared something, or has thought better of it.
@@ -486,7 +539,8 @@ jobs:
                   choose("Save as PDF…", in: app)
                   sleep(8)
                   picture("dropped")
-                  close(in: app)
+                  app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+                  XCTAssertTrue(app.buttons["Back to chat"].wait(for: \.isHittable, toEqual: true, timeout: 60))
                   sleep(3)
                   picture("after dropped")
                   choose("Save as PDF…", in: app)
@@ -534,6 +588,9 @@ jobs:
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
           if way.startswith('finger'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/finger.swift').read()
+          if 'grow' in way:
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/grow.swift').read()
+              edit('ios/test/server.mjs',('    const words = `You said:',"    const words = content === 'Long' ? Array.from({ length: 200 }, (_, i) => `Line ${i + 1} of a long reply that goes on and on. `) : `You said:"))
           if way.startswith('edit'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/edit.swift').read()
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/shared.swift').read()
@@ -580,7 +637,7 @@ jobs:
                   guard place.x <= 24 else { return false }
           '''),
             ('        // One that rests first is about to select text.\n','''        // One that rests first is about to select text.
-                  NSLog("YAVLO finger at %.0f, %.0f after %.3f", place.x, place.y, ProcessInfo.processInfo.systemUptime - fingerDown.at)
+                  NSLog("YAVLO finger at %.0f, %.0f after %.3f, heard after %.3f", place.x, place.y, finger.moved - fingerDown.at, ProcessInfo.processInfo.systemUptime - fingerDown.at)
           '''))
           END
           python3 -I /tmp/patch.py "$WAY" && git diff --stat
@@ -941,7 +998,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          finger18) only="-only-testing:YavloUITests/AppTests/testFingers -only-testing:YavloUITests/AppTests/testArtifact";;
+          grow18) only="-only-testing:YavloUITests/AppTests/testGrowing";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
