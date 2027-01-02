@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Artifacts for the first time
+# Round e8: what the page hears of a tap
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [artifacts, rest] }
+      matrix: { way: [taps1, taps2, taps3, artifacts] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -31,6 +31,65 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npm ci --prefix ios/test
+      - if: startsWith(matrix.way, 'taps')
+        run: |
+          sed -i '' -e '$ d' ios/YavloUITests/AppTests.swift
+          cat >> ios/YavloUITests/AppTests.swift <<'END'
+
+              @MainActor func testTaps() throws {
+                  let app = try connectToArtifacts()
+                  var lost = 0
+                  for round in 1...10 {
+                      if round > 1 {
+                          app.terminate()
+                          app.launch()
+                          wait(for: app.buttons["Show sidebar"]).tap()
+                      }
+                      for (step, chat) in ["Make me a packing list", "Plan the team trip", "Make me a packing list"].enumerated() {
+                          wait(for: app.buttons[chat]).tap()
+                          let card = wait(for: button("Packing list", in: app))
+                          card.tap()
+                          let item = app.staticTexts["Item 1 on the list"]
+                          let there = item.waitForExistence(timeout: 12)
+                          print("NOTE round \(round) step \(step) \(there ? "opened" : "LOST")")
+                          if !there {
+                              lost += 1
+                              sleep(2)
+                              print("NOTE heard \(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'LOG '")).firstMatch.label)")
+                              picture("lost")
+                              card.tap()
+                              print("NOTE a second tap \(item.waitForExistence(timeout: 12) ? "opened it" : "did nothing either")")
+                          }
+                          wait(for: app.buttons["Back to chat"]).tap()
+                          wait(for: app.buttons["Show sidebar"]).tap()
+                      }
+                  }
+                  print("NOTE \(lost) taps were lost")
+              }
+          }
+          END
+          cat >> ios/web/main.ts <<'END'
+
+          // --- temporary: what the page gets to hear of each tap
+          const heard: string[] = []
+          const note = (text: string): void => { heard.push(`${Math.round(performance.now())} ${text}`); if (heard.length > 500) heard.shift() }
+          const of = (node: unknown): string => node instanceof Element ? `${node.tagName.toLowerCase()}.${(node.getAttribute('class') ?? '').slice(0, 24)}` : node === window ? 'window' : node === document ? 'document' : '?'
+          for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointercancel', 'mouseover', 'mousemove', 'mousedown', 'mouseup', 'click', 'focus', 'blur', 'transitionrun', 'transitionend', 'scroll', 'resize'])
+            window.addEventListener(type, (e) => note(`${type} ${of(e.target)}${'clientX' in e ? ` ${Math.round(e.clientX as number)},${Math.round(e.clientY as number)}` : ''}${e instanceof TransitionEvent ? ` ${e.propertyName}` : ''}`), { capture: true, passive: true })
+          const can = 'button, a, input, textarea, [role=button]'
+          new MutationObserver((all) => {
+            for (const { type, target, addedNodes, attributeName } of all) {
+              if (type === 'attributes') note(`~ ${of(target)} ${attributeName}`)
+              for (const node of addedNodes) if (node instanceof Element) note(`+ ${of(node)}${node.matches(can) || node.querySelector(can) ? ' CLICKABLE' : ''} in ${of(target)}`)
+            }
+          }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'inert', 'style', 'hidden', 'disabled'] })
+          const board = document.createElement('div')
+          board.setAttribute('role', 'img')
+          board.style.cssText = 'position:fixed;left:0;top:0;width:3px;height:3px;pointer-events:none;z-index:99'
+          document.body.append(board)
+          setInterval(() => board.setAttribute('aria-label', 'LOG ' + heard.join(' | ')), 1000)
+          END
+          git diff --stat
       - run: npx vite build ios/web
       - name: Try
         working-directory: ios
@@ -77,15 +136,18 @@ jobs:
           calm
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
+          taps1) only="-only-testing:YavloUITests/AppTests/testTaps";;
+          taps2) only="-only-testing:YavloUITests/AppTests/testTaps";;
+          taps3) only="-only-testing:YavloUITests/AppTests/testTaps";;
           artifacts) only="-only-testing:YavloTests/ArtifactTests -only-testing:YavloUITests/AppTests/testArtifact -only-testing:YavloUITests/AppTests/testArtifactWithTools -only-testing:YavloUITests/AppTests/testHostileArtifact";;
-          rest) only="-skip-testing:YavloTests/ArtifactTests -skip-testing:YavloUITests/AppTests/testArtifact -skip-testing:YavloUITests/AppTests/testArtifactWithTools -skip-testing:YavloUITests/AppTests/testHostileArtifact";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 \
             -resultBundlePath "$RUNNER_TEMP/round1.xcresult" > "$RUNNER_TEMP/round1.log" 2>&1
           code=$?
           echo "ROUND 1 ended with $code at $(date -u +%T)"
+          grep "^NOTE heard" "$RUNNER_TEMP/round1.log" | cut -c1-30000
           grep -E "^(NOTE|Test Case)|error:|✘|✔|Test run with|skipped" "$RUNNER_TEMP/round1.log" | cut -c1-700
           echo "NAMES LOOKED UP: $(grep -oE '(A|AAAA|HTTPS|Type65)[?] [^ ]+' "$RUNNER_TEMP/names" | awk '{print $2}' | sort | uniq -c | sort -rn | head -60 | tr '\n' ' ')"
           echo "NAMES OF THE ARTIFACT: $(grep -c 'example[.]com' "$RUNNER_TEMP/names")"
