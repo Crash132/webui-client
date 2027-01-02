@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Large text, Xcode's audit, a photo that lies on its side, and all unit tests.
+# The app set to Dark on a light iPhone, and what people do every day.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [large, audit, photo] }
+      matrix: { way: [dark] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -292,6 +292,37 @@ jobs:
               }
           }
           END
+          cat > /tmp/dark.swift <<'END'
+              /// The app is set to Dark on an iPhone that isn't: what does everything that belongs to iOS look like?
+              @MainActor func testDark() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch).tap()
+                  wait(for: app.buttons["Dark"]).tap()
+                  sleep(2)
+                  picture("dark settings")
+                  app.buttons["Close"].firstMatch.tap()
+                  wait(for: app.buttons["Plan the team trip"]).tap()
+                  _ = wait(for: button("Team calendar", in: app))
+                  sleep(2)
+                  picture("dark chat")
+                  wait(for: app.descendants(matching: .any)["Options for Plan the team trip"].firstMatch).tap()
+                  wait(for: app.buttons["Export"]).tap()
+                  sleep(6)
+                  picture("dark share sheet")
+                  app.terminate()
+                  app.launch()
+                  _ = wait(for: app.textViews["Message"])
+                  picture("dark after a start")
+                  // Its cursor and what is selected are in the app's own color.
+                  let message = app.textViews["Message"]
+                  type("Some words", into: message)
+                  picture("dark cursor")
+                  message.doubleTap()
+                  sleep(2)
+                  picture("dark selection")
+              }
+          }
+          END
           cat > /tmp/patch.py <<'END'
           # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
           import sys
@@ -312,6 +343,8 @@ jobs:
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/polish.swift').read()
           if way.startswith('caret') or way.startswith('everyday'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
+          if way.startswith('dark'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
           if way.startswith('later'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/later.swift').read()
           if way.startswith('artifact'):
@@ -720,9 +753,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          large) only="-only-testing:YavloUITests/AppTests/testTour";;
-          audit) only="-only-testing:YavloUITests/AppTests/testAudit";;
-          photo) only="-only-testing:YavloUITests/AppTests/testPhoto -only-testing:YavloTests/ArtifactTests -only-testing:YavloTests/ClientTests -only-testing:YavloTests/ReplyTests -only-testing:YavloTests/SignInTests";;
+          dark) only="-only-testing:YavloUITests/AppTests/testDark -only-testing:YavloUITests/AppTests/testEveryday";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
