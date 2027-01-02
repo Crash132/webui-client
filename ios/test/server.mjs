@@ -20,20 +20,29 @@ import { FakeServer } from '../../test/lib/server.ts'
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
+/** How wide and high a picture is. A PNG says so at its start, a JPEG in its first part with a number from C0 to C2. */
+function sizeOf(picture) {
+  if (picture.toString('latin1', 1, 4) === 'PNG') return [picture.readUInt32BE(16), picture.readUInt32BE(20)]
+  let at = 2
+  while (picture[at + 1] < 0xc0 || picture[at + 1] > 0xc2) at += 2 + picture.readUInt16BE(at + 2)
+  return [picture.readUInt16BE(at + 7), picture.readUInt16BE(at + 5)]
+}
+
 /**
- * The server of the desktop app's tests, over HTTP. It answers word by word. Asked to wait, it does so until /finish is
- * requested. Then it breaks every live connection, and takes no new one until the reply is finished. This returns once the
- * app is connected again. With /finish/unseen nobody reaches it at all from then on until /return, as if the network was gone.
+ * The server of the desktop app's tests, over HTTP. It answers word by word, and says how large the pictures are that came
+ * along. Asked to wait, it does so until /finish is requested. Then it breaks every live connection, and takes no new one
+ * until the reply is finished. This returns once the app is connected again. With /finish/unseen nobody reaches it at all
+ * from then on until /return, as if the network was gone.
  */
 export async function startNewServer({ accounts = false } = {}) {
   const fake = new FakeServer()
   fake.instant = false
   fake.config.features = accounts ? { auth: true, auth_sessions: true } : { auth: false }
+  const pictures = []
   let isOpen = true, isGone = false, waiting, signIn
   const http = createServer(async (request, response) => {
     const send = (status, body) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-    let text = ''
-    for await (const part of request) text += part
+    const bytes = Buffer.concat(await Array.fromAsync(request))
     if (request.url.startsWith('/finish')) {
       while (!waiting) await pause(100)
       isOpen = false
@@ -52,17 +61,24 @@ export async function startNewServer({ accounts = false } = {}) {
     if (isGone) return response.destroy()
     if (request.url === '/api/v1/auths/signin') return send(200, { token: 'secret' })
     if (request.url === '/api/v1/auths/sessions/requests') {
-      signIn = JSON.parse(text)
+      signIn = JSON.parse(bytes)
       return send(200, { session_id: 'one' })
     }
     // Its sign-in page, for someone who has already signed in there.
     if (request.url === '/auth/sessions/one') return response.writeHead(302, { location: `${signIn.redirect_uri}?code=once&state=${signIn.state}` }).end()
     if (request.url === '/api/v1/auths/sessions/exchange') {
-      if (JSON.parse(text).code !== 'once') return send(403, { detail: 'Wrong code' })
+      if (JSON.parse(bytes).code !== 'once') return send(403, { detail: 'Wrong code' })
       return send(200, { token: 'secret', refresh_token: 'again', expires_at: Date.now() / 1000 + 3600 })
     }
     if (request.url !== '/api/config' && request.headers.authorization !== 'Bearer secret') return send(401, { detail: 'Not signed in' })
-    const body = text ? JSON.parse(text) : undefined
+    if (request.method === 'POST' && request.url.startsWith('/api/v1/files/')) {
+      const start = bytes.indexOf('\r\n\r\n') + 4
+      const [, type] = /Content-Type: (\S+)/.exec(bytes.toString('latin1', 0, start))
+      return send(200, { id: String(pictures.push({ type, picture: bytes.subarray(start, bytes.lastIndexOf('\r\n--')) }) - 1) })
+    }
+    const wanted = pictures[/^\/api\/v1\/files\/(\d+)\/content/.exec(request.url)?.[1]]
+    if (wanted) return response.writeHead(200, { 'content-type': wanted.type }).end(wanted.picture)
+    const body = bytes.length ? JSON.parse(bytes) : undefined
     const answer = await fake.request(request.method, request.url, body)
     send(answer.ok ? 200 : answer.status, answer.ok ? answer.data : { detail: answer.message })
     if (answer.ok && request.url === '/api/chat/completions') {
@@ -78,8 +94,9 @@ export async function startNewServer({ accounts = false } = {}) {
   })
   fake.emit = ({ events }) => { for (const event of events) live.emit('events', event) }
 
-  async function write(chat_id, { id: message_id, user_message: { content } }) {
-    const words = `You said: ${content}. That is all.`.split(/(?<= )/)
+  async function write(chat_id, { id: message_id, user_message: { content, files = [] } }) {
+    const sizes = files.map(({ id }) => sizeOf(pictures[id].picture).join(' × ')).join(' and ')
+    const words = `You said: ${content}${sizes && `, with ${sizes}`}. That is all.`.split(/(?<= )/)
     for (const [index, delta] of words.entries()) {
       await pause(100)
       fake.emit({ events: [{ chat_id, message_id, data: { type: 'response:completion', data: { type: 'response.output_text.delta', item_id: 'text', output_index: 0, delta, sequence: index + 1 } } }] })

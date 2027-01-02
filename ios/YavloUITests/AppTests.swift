@@ -44,10 +44,13 @@ final class AppTests: XCTestCase {
         box.tap()
         _ = wait(for: XCUIApplication().keyboards.firstMatch)
         box.typeText(text)
-        // The page may take a moment to keep up. It shows a key as dots.
+        check(box, has: text)
+    }
+
+    /// The page may take a moment to keep up with the keyboard. It shows a key as dots.
+    @MainActor private func check(_ box: XCUIElement, has text: String) {
         let whole = NSPredicate(format: "value == %@ OR value == %@", text, String(repeating: "•", count: text.count))
-        let typed = expectation(for: whole, evaluatedWith: box)
-        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {
+        if XCTWaiter().wait(for: [expectation(for: whole, evaluatedWith: box)], timeout: 60) != .completed {
             picture("instead")
             XCTFail("\(box) has \(String(describing: box.value)) instead of \(text)")
         }
@@ -129,6 +132,82 @@ final class AppTests: XCTestCase {
         picture("notification")
         app.activate()
         _ = wait(for: text("You said: Wait once more. That is all.", in: page))
+    }
+
+    /// What people do with any chat: copy from it, go on with a message that they had begun, and keep the list in order.
+    @MainActor func testEveryday() throws {
+        let (app, page, _) = try connect(to: 1)
+        send("Hi there", in: page)
+        _ = wait(for: text("You said: Hi there. That is all.", in: page))
+        func menu(of chat: String, _ item: String) {
+            // To a test, a button with a menu isn't a button.
+            wait(for: app.descendants(matching: .any)["Options for \(chat)"].firstMatch).tap()
+            wait(for: page.buttons[item]).tap()
+        }
+
+        // The first thing that can be copied is the question.
+        page.buttons["Copy"].firstMatch.tap()
+        let message = page.textViews["Message"]
+        message.tap()
+        _ = wait(for: app.keyboards.firstMatch)
+        message.press(forDuration: 1.5)
+        wait(for: app.descendants(matching: .any)["Paste"].firstMatch).tap()
+        check(message, has: "Hi there")
+        text("You said", in: page).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 60))
+        message.tap()
+        _ = wait(for: app.keyboards.firstMatch)
+        message.typeText(" again")
+        check(message, has: "Hi there again")
+        page.buttons["Send"].tap()
+        _ = wait(for: text("You said: Hi there again. That is all.", in: page))
+
+        menu(of: "New Chat", "Rename")
+        // Its name is selected, so typing replaces it.
+        let name = wait(for: page.textFields["Chat name"])
+        _ = wait(for: app.keyboards.firstMatch)
+        name.typeText("Holiday")
+        picture("new name")
+        page.buttons["Rename"].tap()
+        wait(for: page.buttons["Show sidebar"]).tap()
+        _ = wait(for: page.buttons["Holiday"])
+
+        wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me '")).firstMatch).tap()
+        wait(for: page.buttons["Dark"]).tap()
+        picture("settings")
+        page.buttons["Close"].tap()
+        wait(for: page.buttons["Hide sidebar"]).tap()
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(page.wait(for: \.frame.width, toEqual: app.frame.width, timeout: 60))
+        sleep(2)
+        picture("lying down")
+        XCUIDevice.shared.orientation = .portrait
+
+        menu(of: "Holiday", "Delete")
+        wait(for: page.buttons["Delete chat"]).tap()
+        wait(for: page.buttons["Show sidebar"]).tap()
+        _ = wait(for: text("Your chats will show up here", in: page))
+        picture("empty list")
+    }
+
+    /// A photo arrives no larger than models look at, and can be passed on from the chat.
+    @MainActor func testPhoto() throws {
+        let (app, page, _) = try connect(to: 1)
+        wait(for: page.buttons["Attach files"]).tap()
+        wait(for: app.buttons["Photo Library"]).tap()
+        wait(for: app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch).tap()
+        picture("photos")
+        wait(for: app.buttons["Add"]).tap()
+        _ = wait(for: button("Remove ", in: app))
+        send("Look", in: page)
+        _ = wait(for: text("2048", in: page))
+        picture("photo in a chat")
+        wait(for: button("View ", in: app)).tap()
+        wait(for: page.buttons["Share"]).tap()
+        _ = wait(for: app.descendants(matching: .any)["ActivityListView"].firstMatch)
+        sleep(2)
+        picture("share")
     }
 
     /// A server whose certificate nobody knows, and the sign-in page of an older server.

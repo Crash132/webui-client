@@ -28,6 +28,7 @@ const token = `${claim}.${sign('sha256', Buffer.from(claim), { key: secret, dsaE
 const answer = await fetch(`https://api.appstoreconnect.apple.com/v1/bundleIds?filter[identifier]=${APP}&limit=200`, { headers: { authorization: `Bearer ${token}` } })
 const { data = [], errors = [] } = await answer.json().catch(() => ({}))
 if (answer.status === 401) fail("App Store Connect doesn't accept the key. The key ID or the issuer ID may belong to another one.")
+if (answer.status === 403) fail('The key may not do this. It needs the Admin role.')
 if (!answer.ok) fail(`App Store Connect says: ${errors[0]?.detail ?? `error ${answer.status}`}`)
 // The server also finds longer ones that start like this.
 const team = data.find(({ attributes }) => attributes.identifier === APP)?.attributes.seedId

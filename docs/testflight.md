@@ -64,8 +64,12 @@ open ios/Yavlo.xcodeproj
 
 - **Missing secrets**: some of the three are missing or have another name. The error says which.
 - **App Store Connect doesn't accept the key**: the Key ID or the Issuer ID is wrong, or the key was revoked.
-- **"Cloud signing permission error"** or **"No profiles for 'app.yavlo.ios' were found"**: the key doesn't have the
-  Admin role. Make a new one that has it, and replace the first two secrets.
+- **The key may not do this**, **"Cloud signing permission error"**, **"No Accounts with App Store Connect Access"** or
+  **"No profiles for 'app.yavlo.ios' were found"**: most likely the key doesn't have the Admin role. Make a new one that
+  has it, and replace the first two secrets.
+- **"No suitable application records were found"**: App Store Connect has no iOS app with the bundle ID `app.yavlo.ios`.
+- **"The bundle version must be higher than the previously uploaded version"**: run the workflow again. Every run has a
+  higher number than the one before.
 - **"A required agreement is missing or has expired"**: sign in at <https://developer.apple.com/account> and accept the
   new agreement.
 - **A key may have leaked**: revoke it on the page where you made it, and make a new one.

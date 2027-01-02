@@ -3,6 +3,7 @@ import { createSocket } from 'node:dgram'
 import { get } from 'node:https'
 import test, { type TestContext } from 'node:test'
 import { io } from 'socket.io-client'
+import { formAround } from '../../src/shared/form.ts'
 // @ts-expect-error It has no types.
 import { setTrap, startNewServer, startSecretServer } from './server.mjs'
 
@@ -15,8 +16,8 @@ async function connect(t: TestContext) {
   return {
     url, socket,
     next: (event: string) => new Promise<void>((resolve) => { socket.once(event, () => resolve()) }),
-    send: async (content: string): Promise<string> => (await ask('POST', '/api/chat/completions', {
-      id: 'reply', model: 'plain', parent_id: null, params: {}, user_message: { id: 'question', content, models: ['plain'] }
+    send: async (content: string, files: object[] = []): Promise<string> => (await ask('POST', '/api/chat/completions', {
+      id: 'reply', model: 'plain', parent_id: null, params: {}, user_message: { id: 'question', content, files, models: ['plain'] }
     })).chat_id,
     saved: async (chatId: string): Promise<string> => (await ask('GET', `/api/v1/chats/${chatId}`)).chat.history.messages.reply.content
   }
@@ -62,6 +63,22 @@ test('it can also finish it without anyone noticing', async (t) => {
   await fetch(url + '/return')
   await back
   assert.equal(await saved(chatId), 'You said: Wait. That is all.')
+})
+
+test('it gives back a picture that it got, and says how large it is', async (t) => {
+  const { url, send, saved, next } = await connect(t)
+  await next('connect')
+  const headers = { authorization: 'Bearer secret' }
+  const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAAAAAC4HznGAAAAC0lEQVR42mNggAAAAAgAAST8BHIAAAAASUVORK5CYII=', 'base64')
+  const form = formAround('dot.png', 'image/png')
+  const body = new Blob([form.before, picture, form.after])
+  const { id } = await (await fetch(`${url}/api/v1/files/?process=false`, { method: 'POST', headers: { ...headers, 'content-type': form.type }, body })).json() as { id: string }
+  const again = await fetch(`${url}/api/v1/files/${id}/content`, { headers })
+  assert.equal(again.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await again.arrayBuffer()), picture)
+  const chatId = await send('Look', [{ type: 'image', id, url: id }])
+  while (!(await saved(chatId))) await new Promise((resolve) => { setTimeout(resolve, 10) })
+  assert.equal(await saved(chatId), 'You said: Look, with 3 × 2. That is all.')
 })
 
 test('a server with accounts sends the browser back with a code, and takes it for a sign-in', async (t) => {
