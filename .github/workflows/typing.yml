@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Photos, everyday use, the new server, and all tests without the interface.
+# Photos, everyday use, a server out of reach, the new server, and all tests without the interface.
 name: iPhone experiment (temporary)
 
 on:
@@ -34,6 +34,7 @@ jobs:
       - run: npx vite build ios/web
       - name: A photo that is stored lying on its side
         if: startsWith(matrix.way, 'photo')
+        env: { WAY: '${{ matrix.way }}' }
         run: |
           base64 -d > photo.jpg <<'E'
           /9j/4AAQSkZJRgABAQAAAQABAAD/4QCGRXhpZgAATU0AKgAAAAgABAEPAAIAAAAGAAAAPgESAAMAAAABAAYAAAEyAAIAAAAUAAAARIdpAAQAAAABAAAAWAAAAABBcHBsZQAyMDAxOjAxOjAxIDEyOj
@@ -363,7 +364,7 @@ jobs:
           E
           xcrun simctl bootstatus "$SIMULATOR" > /dev/null
           until xcrun simctl addmedia "$SIMULATOR" photo.jpg; do sleep 10; done
-          [ '${{ matrix.way }}' != photo1 ] || sed -i '' "s/label BEGINSWITH 'Photo, '/label CONTAINS '2001'/" ios/YavloUITests/AppTests.swift
+          [ "$WAY" != photo1 ] || sed -i '' "s/label BEGINSWITH 'Photo, '/label CONTAINS '2001'/" ios/YavloUITests/AppTests.swift
           grep -n "2001" ios/YavloUITests/AppTests.swift || true
       - name: Try
         working-directory: ios
@@ -412,7 +413,7 @@ jobs:
           case "$WAY" in
           photo1) only="-only-testing:YavloUITests/AppTests/testPhoto";;
           photo2) only="-only-testing:YavloUITests/AppTests/testPhoto";;
-          everyday) only="-only-testing:YavloUITests/AppTests/testEveryday";;
+          everyday) only="-only-testing:YavloUITests/AppTests/testEveryday -only-testing:YavloUITests/AppTests/testOutOfReach";;
           new) only="-only-testing:YavloUITests/AppTests/testNewServer";;
           unit) only="-skip-testing:YavloUITests";;
           esac
