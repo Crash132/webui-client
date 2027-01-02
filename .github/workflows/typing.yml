@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Typing above the keyboard, and what comes of sharing.
+# Which fingers pull an artifact away, and the whole artifact test.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [edit26] }
+      matrix: { way: [finger26] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -324,59 +324,52 @@ jobs:
               }
           }
           END
-          cat > /tmp/swipes.swift <<'END'
+          cat > /tmp/finger.swift <<'END'
 
-              nonisolated(unsafe) static var edge = "web"
-
-              /// Which finger from the edge of the screen is noticed: as it was, when nothing may get in its way, and on the screen instead.
-              @MainActor func testSwipesAsBefore() throws { try swipes("web") }
-              @MainActor func testSwipesForSure() throws { try swipes("sure") }
-              @MainActor func testSwipesOnTheScreen() throws { try swipes("screen") }
-
-              @MainActor private func swipes(_ way: String) throws {
-                  Self.edge = way
-                  continueAfterFailure = false
+              /// Which fingers pull an artifact away, back to the chat, and which ones don't.
+              @MainActor func testFingers() throws {
                   let app = try connectToArtifacts()
                   wait(for: app.buttons["Make me a packing list"]).tap()
                   continueAfterFailure = true
-                  let tries: [(CGFloat, TimeInterval, Bool)] = [(0, 0.1, false), (0, 0, false), (0, 0.1, true), (0, 0.5, false), (0.005, 0.1, false), (0.02, 0.1, false)]
-                  for (x, hold, isSlow) in tries {
-                      let name = "\(way) from \(x) after \(hold) slow \(isSlow)"
-                      wait(for: button("Packing list", in: app)).tap()
+                  func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)) }
+                  let tries: [(String, CGFloat, TimeInterval, CGFloat, CGFloat, XCUIGestureVelocity, TimeInterval, Bool)] = [
+                      ("at once", 1, 0, 350, 430, .default, 0, true),
+                      ("after a tenth", 1, 0.1, 350, 430, .default, 0, true),
+                      ("after a quarter", 1, 0.25, 350, 430, .default, 0, true),
+                      ("slowly", 1, 0.1, 350, 430, .slow, 0, true),
+                      ("quickly", 1, 0, 350, 430, .fast, 0, true),
+                      ("a short flick", 1, 0, 110, 430, .fast, 0, true),
+                      ("from 10", 10, 0.1, 350, 430, .default, 0, true),
+                      ("from 20", 20, 0, 350, 440, .default, 0, true),
+                      ("from 40", 40, 0, 350, 430, .default, 0, false),
+                      ("after a rest", 1, 0.9, 350, 430, .default, 0, false),
+                      ("not far enough", 1, 0.1, 70, 430, .slow, 1, false),
+                      ("steep", 1, 0, 90, 700, .default, 0, false)
+                  ]
+                  var isOpen = false
+                  for (name, x, hold, toX, toY, speed, rest, expected) in tries {
+                      if !isOpen { wait(for: button("Packing list", in: app)).tap() }
                       _ = wait(for: app.staticTexts["Item 1 on the list"])
                       sleep(2)
-                      print("NOTE \(name) begins")
-                      app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
-                          .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: isSlow ? .slow : .default, thenHoldForDuration: 0)
-                      let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 8)
-                      print("NOTE \(name): gone \(gone)")
-                      if !gone {
-                          picture(name)
-                          app.buttons["Back to chat"].tap()
-                      }
-                      sleep(1)
+                      at(x, 430).press(forDuration: hold, thenDragTo: at(toX, toY), withVelocity: speed, thenHoldForDuration: rest)
+                      let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 6)
+                      isOpen = !gone
+                      print("NOTE \(name): gone \(gone), which is \(gone == expected ? "right" : "WRONG")")
+                      if gone != expected { picture(name); XCTFail("\(name): gone \(gone)") }
                   }
-                  // On the app's own part of the same screen.
-                  wait(for: button("Packing list", in: app)).tap()
-                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  if !isOpen { wait(for: button("Packing list", in: app)).tap() }
+                  let first = wait(for: app.staticTexts["Item 1 on the list"])
                   sleep(2)
-                  let bar = app.buttons["Back to chat"].frame.midY
-                  app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 1, dy: bar))
-                      .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 360, dy: bar)))
-                  let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 8)
-                  print("NOTE \(way) in the bar: gone \(gone)")
-                  if gone { wait(for: button("Packing list", in: app)).tap() }
-
-                  choose("Save as PDF…", in: app)
-                  sleep(8)
-                  picture("PDF")
-                  print("NOTE a way to close it: \(app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).count)")
-                  app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-                  sleep(3)
-                  picture("after a tap above it")
-                  print("NOTE the sheet is there: \(app.descendants(matching: .any)["ActivityListView"].firstMatch.exists)")
-                  app.buttons["Back to chat"].tap()
-                  print("NOTE back in the chat: \(app.textViews["Message"].waitForExistence(timeout: 20))")
+                  for x: CGFloat in [6, 200] {
+                      at(x, 600).press(forDuration: 0, thenDragTo: at(x, 150))
+                      sleep(3)
+                      print("NOTE scrolling from \(x): item 1 is at \(first.frame.minY), to be seen \(first.isHittable)")
+                      if first.isHittable { picture("no scrolling from \(x)"); XCTFail("It doesn't scroll from \(x).") } else { goToTop(toSee: first) }
+                  }
+                  // A tap so close to the edge is for the artifact.
+                  at(20, 197).tap()
+                  sleep(2)
+                  picture("the end")
               }
           }
           END
@@ -536,15 +529,13 @@ jobs:
               s=s.replace(old,old+"""        print("NOTE the server got: \\(text("2048", in: page).label)")\n""")
           if way.startswith('dark'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
+          if way.startswith('finger'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/finger.swift').read()
           if way.startswith('edit'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/edit.swift').read()
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/shared.swift').read()
           if way.startswith('share'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/share.swift').read()
-          if way.startswith('swipe'):
-              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/swipes.swift').read()
-              old='        app.launch()\n        let page = app.webViews.firstMatch\n'; assert s.count(old)==1
-              s=s.replace(old,'        app.launchEnvironment["YAVLO_EDGE"] = Self.edge\n'+old)
           if way.startswith('later'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/later.swift').read()
           if way.startswith('artifact'):
@@ -576,70 +567,18 @@ jobs:
           '''),
                 ('        guard message.webView === web, let news = message.body as? Object else { return }\n','''        guard message.webView === web, let news = message.body as? Object else { return }
                   NSLog("YAVLO message %@ by %@ main %d", String(describing: news["type"]), String(describing: news["by"]), message.frameInfo.isMainFrame ? 1 : 0)
-          '''),
-                ('    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {\n','''    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
-                  NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
           '''))
           edit('ios/Yavlo/Screen.swift',('{ [weak self] _, isDone, _, _ in self?.endSharing(isDone) }','{ [weak self] what, isDone, _, error in\n            NSLog("YAVLO shared %@ %d, somebody waits %d, error %@", what?.rawValue ?? "nothing", isDone ? 1 : 0, self?.sharing == nil ? 0 : 1, String(describing: error))\n            self?.endSharing(isDone)\n        }'))
-          if way.startswith('swipe'):
-              edit('ios/Yavlo/Artifact.swift',
-                ('import UIKit\n','import UIKit\nimport UIKit.UIGestureRecognizerSubclass\n'),
-                ('final class Artifact: NSObject','''final class LoggedEdge: UIScreenEdgePanGestureRecognizer {
-              private var last = -1, moves = 0
-              private func log(_ what: String, _ touches: Set<UITouch>) {
-                  moves = what == "moved" ? moves + 1 : 0
-                  if what == "moved", moves > 3, last == state.rawValue { return }
-                  last = state.rawValue
-                  NSLog("YAVLO edge %@ at %@ state %d", what, touches.first.map { NSCoder.string(for: $0.location(in: nil)) } ?? "?", state.rawValue)
-              }
-              override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesBegan(touches, with: event); log("began", touches) }
-              override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesMoved(touches, with: event); log("moved", touches) }
-              override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesEnded(touches, with: event); log("ended", touches) }
-              override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesCancelled(touches, with: event); log("cancelled", touches) }
-              override func reset() { NSLog("YAVLO edge reset in state %d", state.rawValue); super.reset() }
-              override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
-                  let can = ProcessInfo.processInfo.environment["YAVLO_EDGE"] == "web" && super.canBePrevented(by: other)
-                  NSLog("YAVLO edge can be prevented by %@: %d", String(describing: type(of: other)), can ? 1 : 0)
-                  return can
-              }
-          }
-
-          final class Artifact: NSObject'''),
-                ('let edge = UIScreenEdgePanGestureRecognizer(','let edge = LoggedEdge('),
-                ('        web.addGestureRecognizer(edge)\n','''        self.edge = edge
-                  if ProcessInfo.processInfo.environment["YAVLO_EDGE"] != "screen" { web.addGestureRecognizer(edge) }
-          '''),
-                ('    weak var screen: Screen?\n','''    weak var screen: Screen? { didSet { if let edge, edge.view == nil { screen?.view.addGestureRecognizer(edge) } } }
-              private var edge: UIGestureRecognizer?
-              func gestureRecognizer(_ pull: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-                  let isMine = touch.view?.isDescendant(of: web) == true
-                  NSLog("YAVLO edge on %@ may have a touch on %@: %d", String(describing: type(of: pull.view!)), String(describing: type(of: touch.view!)), isMine ? 1 : 0)
-                  return isMine
-              }
-              func gestureRecognizerShouldBegin(_ pull: UIGestureRecognizer) -> Bool { NSLog("YAVLO edge may begin"); return true }
-          '''),
-                ('        isClosed = true\n','        isClosed = true\n        if let edge { edge.view?.removeGestureRecognizer(edge) }\n'),
-                ('    func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {\n        other is UIPanGestureRecognizer\n','''    func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-                  NSLog("YAVLO edge must %@ fail for %@ on %@", other is UIPanGestureRecognizer ? "" : "not", String(describing: type(of: other)), String(describing: type(of: other.view)))
-                  return other is UIPanGestureRecognizer
-          '''),
-                ('    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {\n','''    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
+          edit('ios/Yavlo/Artifact.swift',
+            ('    @objc private func pull(_ finger: Pull) {\n','''    @objc private func pull(_ finger: Pull) {
                   NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
+          '''),
+            ('        guard place.x <= 24 else { return false }\n','''        NSLog("YAVLO finger down at %.0f, %.0f", place.x, place.y)
+                  guard place.x <= 24 else { return false }
+          '''),
+            ('        // One that rests first is about to select text.\n','''        // One that rests first is about to select text.
+                  NSLog("YAVLO finger at %.0f, %.0f after %.3f", place.x, place.y, ProcessInfo.processInfo.systemUptime - fingerDown.at)
           '''))
-          edit('ios/Yavlo/Screen.swift',('        if web.gap == nil { web.evaluateJavaScript(Self.goToTop)','        NSLog("YAVLO clock, gap %d", web.gap == nil ? 0 : 1)\n        if web.gap == nil { web.evaluateJavaScript(Self.goToTop)'))
-          edit('ios/Yavlo/Screen.swift',('        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }\n','''        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }
-                  let name = news.name.rawValue, focus = web.hasFocus
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                      let scroll = self.web.scrollView
-                      NSLog("YAVLO keyboard %@ for the page %d: page %@ guide %@ inset %@ offset %@ size %@", name, focus ? 1 : 0, NSCoder.string(for: self.web.frame), NSCoder.string(for: self.view.keyboardLayoutGuide.layoutFrame),
-                            NSCoder.string(for: scroll.adjustedContentInset), NSCoder.string(for: scroll.contentOffset), NSCoder.string(for: scroll.contentSize))
-                  }
-          '''))
-
-          if way.startswith(('artifact', 'later')):
-              edit('scripts/lib/artifacts.mjs',("`<p>Item ${i + 1} on the list</p>`).join('\\n')}\n","`<p>Item ${i + 1} on the list</p>`).join('\\n')}<input aria-label=\"Note\" style=\"font-size:16px\">\n"))
-          if way.startswith(('artifact', 'later')):
-              edit('ios/web/artifact.ts',("if (isTrusted) post({ type: 'touch' })","if (isTrusted) post({ type: 'touch', by: type })"))
           END
           python3 -I /tmp/patch.py "$WAY" && git diff --stat
       - run: npx vite build ios/web
@@ -999,7 +938,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          edit26) only="-only-testing:YavloUITests/AppTests/testEditing -only-testing:YavloUITests/AppTests/testShared";;
+          finger26) only="-only-testing:YavloUITests/AppTests/testFingers -only-testing:YavloUITests/AppTests/testArtifact";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
