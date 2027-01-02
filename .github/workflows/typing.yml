@@ -1,4 +1,4 @@
-# Temporary: a dress rehearsal of the next change to the iPhone app, which is to be deleted again. See the commit that removes it.
+# Temporary: experiments with the iPhone app and its test, which are to be deleted again. See the commit that removes them.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,50 +9,20 @@ permissions:
   contents: read
 
 jobs:
-  rehearsal:
+  experiment:
     name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 70
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [calm, busy, swamped, unfixed, iphone] }
+      matrix: { way: [layout, old-1, new-1, old-2, new-2] }
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.way != 'iphone'
-        run: |
+      - run: |
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
           xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
-      - name: Apply the change
-        run: |
-          base64 -d > "$RUNNER_TEMP/change" <<'CHANGE'
-          ZGlmZiAtLWdpdCBhL2lvcy9ZYXZsby9TY3JlZW4uc3dpZnQgYi9pb3MvWWF2bG8vU2NyZWVuLnN3aWZ0CmluZGV4IDRlNzE0MjAuLmVjZjk4NGUgMTAwNjQ0Ci0tLSBhL2lvcy9ZYXZsby9TY3JlZW
-          4uc3dpZnQKKysrIGIvaW9zL1lhdmxvL1NjcmVlbi5zd2lmdApAQCAtMzYsMTEgKzM2LDE3IEBAIGZpbmFsIGNsYXNzIFNjcmVlbjogVUlWaWV3Q29udHJvbGxlciwgV0tOYXZpZ2F0aW9uRGVsZWdh
-          dGUsIFdLVUlEZWxlZ2F0ZSB7CiAgICAgICAgIHdlYi50cmFuc2xhdGVzQXV0b3Jlc2l6aW5nTWFza0ludG9Db25zdHJhaW50cyA9IGZhbHNlCiAgICAgICAgIHZpZXcuYWRkU3Vidmlldyh3ZWIpCi
-          AgICAgICAgIC8vIEtlZXBzIHRoZSBwYWdlIGNsZWFyIG9mIHRoZSBub3RjaCBhbmQgdGhlIGtleWJvYXJkLCBzbyBpdCBuZWVkcyB0byBrbm93IGFib3V0IG5laXRoZXIuCisgICAgICAgIGxldCBz
-          YWZlID0gdmlldy5zYWZlQXJlYUxheW91dEd1aWRlLCBrZXlib2FyZCA9IHZpZXcua2V5Ym9hcmRMYXlvdXRHdWlkZQorICAgICAgICAvLyBPciBlbHNlIGl0IGNvdW50cyB0aGUgc3RyaXAgYXQgdG
-          hlIGJvdHRvbSBvZiB0aGUgc2NyZWVuIHR3aWNlLCBvbmNlIGEga2V5Ym9hcmQgaGFzIGNvbWUgYW5kIGdvbmUuCisgICAgICAgIGtleWJvYXJkLnVzZXNCb3R0b21TYWZlQXJlYSA9IGZhbHNlCisg
-          ICAgICAgIGxldCBib3R0b20gPSB3ZWIuYm90dG9tQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogc2FmZS5ib3R0b21BbmNob3IpCisgICAgICAgIGJvdHRvbS5wcmlvcml0eSA9IC5kZWZhdWx0SG
-          lnaCAvLyBUaGUga2V5Ym9hcmQgZ29lcyBmaXJzdC4KICAgICAgICAgTlNMYXlvdXRDb25zdHJhaW50LmFjdGl2YXRlKFsKLSAgICAgICAgICAgIHdlYi50b3BBbmNob3IuY29uc3RyYWludChlcXVh
-          bFRvOiB2aWV3LnNhZmVBcmVhTGF5b3V0R3VpZGUudG9wQW5jaG9yKSwKLSAgICAgICAgICAgIHdlYi5sZWFkaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogdmlldy5zYWZlQXJlYUxheW91dE
-          d1aWRlLmxlYWRpbmdBbmNob3IpLAotICAgICAgICAgICAgd2ViLnRyYWlsaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogdmlldy5zYWZlQXJlYUxheW91dEd1aWRlLnRyYWlsaW5nQW5jaG9y
-          KSwKLSAgICAgICAgICAgIHdlYi5ib3R0b21BbmNob3IuY29uc3RyYWludChlcXVhbFRvOiB2aWV3LmtleWJvYXJkTGF5b3V0R3VpZGUudG9wQW5jaG9yKQorICAgICAgICAgICAgd2ViLnRvcEFuY2
-          hvci5jb25zdHJhaW50KGVxdWFsVG86IHNhZmUudG9wQW5jaG9yKSwKKyAgICAgICAgICAgIHdlYi5sZWFkaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogc2FmZS5sZWFkaW5nQW5jaG9yKSwK
-          KyAgICAgICAgICAgIHdlYi50cmFpbGluZ0FuY2hvci5jb25zdHJhaW50KGVxdWFsVG86IHNhZmUudHJhaWxpbmdBbmNob3IpLAorICAgICAgICAgICAgYm90dG9tLAorICAgICAgICAgICAgd2ViLm
-          JvdHRvbUFuY2hvci5jb25zdHJhaW50KGxlc3NUaGFuT3JFcXVhbFRvOiBrZXlib2FyZC50b3BBbmNob3IpCiAgICAgICAgIF0pCiAgICAgICAgIGFwcGx5VGhlbWUoKQogICAgICAgICBsZXQgY2Vu
-          dGVyID0gTm90aWZpY2F0aW9uQ2VudGVyLmRlZmF1bHQKZGlmZiAtLWdpdCBhL2lvcy9ZYXZsb1VJVGVzdHMvQXBwVGVzdHMuc3dpZnQgYi9pb3MvWWF2bG9VSVRlc3RzL0FwcFRlc3RzLnN3aWZ0Cm
-          luZGV4IDg2ZWZmNTAuLjgyNmE0MTIgMTAwNjQ0Ci0tLSBhL2lvcy9ZYXZsb1VJVGVzdHMvQXBwVGVzdHMuc3dpZnQKKysrIGIvaW9zL1lhdmxvVUlUZXN0cy9BcHBUZXN0cy5zd2lmdApAQCAtODMs
-          NiArODMsOCBAQCBmaW5hbCBjbGFzcyBBcHBUZXN0czogWENUZXN0Q2FzZSB7CiAgICAgICAgIHNlbmQoIkhpIHRoZXJlIiwgaW46IHBhZ2UpCiAgICAgICAgIF8gPSB3YWl0KGZvcjogdGV4dCgiWW
-          91IHNhaWQ6IEhpIHRoZXJlLiBUaGF0IGlzIGFsbC4iLCBpbjogcGFnZSkpCiAgICAgICAgIHBpY3R1cmUoImxpdmUgcmVwbHkiKQorICAgICAgICAvLyBXaXRoIHRoZSBrZXlib2FyZCBnb25lLCB0
-          aGVyZSBpcyBvbmx5IHRoZSBzdHJpcCBiZWxvdyB0aGUgcGFnZSB0aGF0IGlPUyBrZWVwcyBmb3IgaXRzZWxmLgorICAgICAgICBYQ1RBc3NlcnRUcnVlKHBhZ2Uud2FpdChmb3I6IFwuZnJhbWUubW
-          F4WSwgdG9FcXVhbDogYXBwLmZyYW1lLm1heFkgLSAzNCwgdGltZW91dDogNjApLCAiVGhlIHBhZ2UgZW5kcyBhdCBcKHBhZ2UuZnJhbWUubWF4WSkuIikKIAogICAgICAgICBzZW5kKCJXYWl0IGZv
-          ciBtZSIsIGluOiBwYWdlKQogICAgICAgICBfID0gd2FpdChmb3I6IHBhZ2UuYnV0dG9uc1siU3RvcCJdKQo=
-          CHANGE
-          git apply "$RUNNER_TEMP/change"
-          # Does the test notice what the app did wrong before?
-          if [ ${{ matrix.way }} = unfixed ]; then git checkout HEAD -- ios/Yavlo/Screen.swift; fi
-          git status --short
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -60,67 +30,249 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npm ci --prefix ios/test
-      - run: npx tsc -p ios/web
-      - run: node --test ios/test/*.test.ts
       - run: npx vite build ios/web
-      - name: Build for a real iPhone
-        if: matrix.way == 'iphone'
+      - name: Change the app and the test
         working-directory: ios
         run: |
-          set +e
-          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
-          echo "RELEASE BUILD ended with $?"
+          cat > "$RUNNER_TEMP/patch.py" <<'PATCH'
+          import sys
+          way=sys.argv[1]
+          def edit(path,*pairs):
+              t=open(path).read()
+              for a,b in pairs:
+                  assert t.count(a)==1,(path,t.count(a),a)
+                  t=t.replace(a,b)
+              open(path,'w').write(t)
+
+          open('Yavlo/Note.swift','w').write(r'''import os
+          import UIKit
+          import WebKit
+
+          func note(_ what: String) {
+              Logger(subsystem: "app.yavlo.ios", category: "experiment").notice("NOTE \(what, privacy: .public)")
+          }
+
+          /// Writes down what happens in the page.
+          final class Noter: NSObject, WKScriptMessageHandler {
+              static let script = """
+              (() => {
+                const say = (what) => webkit.messageHandlers.note.postMessage(what)
+                const name = (e) => !e ? '-' : e === document ? 'document' : e === window ? 'window' : e.tagName + (e.ariaLabel ? '[' + e.ariaLabel + ']' : typeof e.className === 'string' && e.className ? '.' + e.className : '')
+                for (const type of ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'focusin', 'focusout', 'keydown', 'beforeinput', 'input', 'resize'])
+                  addEventListener(type, (e) => {
+                    const at = e.changedTouches ? e.changedTouches[0] : e
+                    say(Math.round(performance.now()) + ' ' + type + ' ' + name(e.target) + (at && at.clientX !== undefined ? ' at ' + Math.round(at.clientX) + ',' + Math.round(at.clientY) : '') + (e.data ? ' <' + e.data + '>' : '') + ' active ' + name(document.activeElement) + ' height ' + innerHeight)
+                  }, { capture: true, passive: true })
+              })()
+              """
+              func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { note("PAGE \(message.body)") }
+          }
+
+          final class Barless: WKWebView {
+              override var inputAccessoryView: UIView? { nil }
+          }
+          ''')
+          edit('Yavlo/Screen.swift',
+            ('        web = WKWebView(frame: .zero, configuration: configuration)\n','''        configuration.userContentController.addUserScript(WKUserScript(source: Noter.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                  configuration.userContentController.add(Noter(), name: "note")
+                  web = layout == "nobar" ? Barless(frame: .zero, configuration: configuration) : WKWebView(frame: .zero, configuration: configuration)
+          '''),
+            ('    private let web: WKWebView\n','''    private let web: WKWebView
+              private let layout = ProcessInfo.processInfo.environment["YAVLO_LAYOUT"] ?? "old"
+              private var above: NSLayoutConstraint!, rest: NSLayoutConstraint!
+          '''),
+            ('            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),\n            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)\n        ])\n','''            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
+                  ])
+                  above = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
+                  rest = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+                  switch layout {
+                  case "toggle":
+                      rest.priority = .defaultHigh
+                      rest.isActive = true
+                  case "notify": rest.isActive = true
+                  default: web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor).isActive = true
+                  }
+          '''),
+            ('        applyTheme()\n        let center = NotificationCenter.default\n','''        applyTheme()
+                  let center = NotificationCenter.default
+                  for name in [
+                      UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification,
+                      UIResponder.keyboardDidHideNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
+                      UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification
+                  ] { center.addObserver(self, selector: #selector(measure), name: name, object: nil) }
+          '''),
+            ('    @objc private func leaveScreen() {','''    @objc private func measure(_ news: Notification) {
+                  let end = news.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                  let time = news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+                  let shows = news.name == UIResponder.keyboardWillShowNotification, hides = news.name == UIResponder.keyboardWillHideNotification
+                  let guide = view.keyboardLayoutGuide.layoutFrame
+                  note("KEYBOARD \\(news.name.rawValue) to \\(end.map { "\\($0.minY) high \\($0.height)" } ?? "-") in \\(time) guide \\(guide.minY) high \\(guide.height) web \\(web.frame.maxY) bar \\(web.inputAccessoryView.map { "\\($0.frame)" } ?? "-")")
+                  if layout == "toggle", shows || hides { above.isActive = shows }
+                  if layout == "notify", shows || hides || news.name == UIResponder.keyboardWillChangeFrameNotification, let end {
+                      let top = hides ? CGFloat.infinity : view.convert(end, from: nil).minY
+                      rest.constant = min(0, top - view.safeAreaLayoutGuide.layoutFrame.maxY)
+                      UIView.animate(withDuration: time) { self.view.layoutIfNeeded() }
+                  }
+                  guard shows || hides else { return }
+                  Task {
+                      var path: [String] = []
+                      for _ in 0..<18 {
+                          path.append(String(Int((web.layer.presentation() ?? web.layer).frame.maxY)))
+                          try? await Task.sleep(for: .milliseconds(40))
+                      }
+                      try? await Task.sleep(for: .seconds(1))
+                      note("MOVE \\(shows ? "shows" : "hides") \\(path.joined(separator: " ")) then \\(web.frame.maxY) guide \\(view.keyboardLayoutGuide.layoutFrame.minY)")
+                  }
+              }
+
+              @objc private func leaveScreen() {'''))
+
+          old_typing='''        box.tap()
+                  _ = wait(for: XCUIApplication().keyboards.firstMatch)
+                  box.typeText(text)
+          '''
+          say='''        func say(_ what: String) { print("TYPED \\(String(format: "%.3f", Date().timeIntervalSince1970)) \\(text.prefix(11)): \\(what)") }
+          '''
+          new={'old':say+'''        say("tap")
+                  box.tap()
+                  say("type")
+                  box.typeText(text)
+                  say("typed")
+          ''','new':say+'''        let keyboard = XCUIApplication().keyboards.firstMatch
+                  var taps = 0
+                  repeat {
+                      say("tap, keyboard \\(keyboard.exists)")
+                      box.tap()
+                      taps += 1
+                  } while !keyboard.waitForExistence(timeout: 10) && taps < 6
+                  say("keyboard after \\(taps) \\(taps == 1 ? "tap" : "TAPS")")
+                  box.typeText(text)
+                  say("typed")
+          '''}
+          kind='old' if way.startswith('old') else 'new'
+          edit('YavloUITests/AppTests.swift',
+            (old_typing,new[kind]),
+            ('        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {\n            picture("instead")\n','''        if XCTWaiter().wait(for: [typed], timeout: 20) == .completed { say("whole") } else {
+                      say("LOST, has \\(String(describing: box.value))")
+                      picture("instead")
+          '''))
+          PATCH
+          cat > YavloUITests/Layout.swift <<'TEST'
+          import XCTest
+
+          final class Layout: XCTestCase {
+              @MainActor func testLayout() throws {
+                  let environment = ProcessInfo.processInfo.environment
+                  guard let layout = environment["YAVLO_LAYOUT"], let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
+                  continueAfterFailure = true
+                  let app = XCUIApplication(), page = app.webViews.firstMatch, keyboard = app.keyboards.firstMatch, bar = app.toolbars.firstMatch
+                  app.launchEnvironment["YAVLO_PROFILE"] = "layout-\(UUID().uuidString)"
+                  app.launchEnvironment["YAVLO_LAYOUT"] = layout
+                  app.launch()
+
+                  func measure(_ when: String) {
+                      Thread.sleep(forTimeInterval: 2)
+                      print("LAYOUT \(layout) \(when): page ends at \(page.frame.maxY), keyboard \(keyboard.exists ? "from \(keyboard.frame.minY)" : "-"), bar \(bar.exists ? "\(bar.frame)" : "-")")
+                      let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                      picture.name = "\(layout) \(when)"
+                      picture.lifetime = .keepAlways
+                      add(picture)
+                  }
+                  func type(_ text: String, into box: XCUIElement) {
+                      for _ in 0..<6 {
+                          box.tap()
+                          if keyboard.waitForExistence(timeout: 10) { break }
+                      }
+                      box.typeText(text)
+                  }
+
+                  let address = page.textFields["Server address"], box = page.textViews["Message"]
+                  _ = address.waitForExistence(timeout: 120)
+                  measure("start")
+                  type(String(server), into: address)
+                  measure("address")
+                  page.buttons["Connect"].tap()
+                  _ = box.waitForExistence(timeout: 60)
+                  for n in 1...2 {
+                      type("Message \(n)", into: box)
+                      measure("typing \(n)")
+                      page.buttons["Send"].tap()
+                      _ = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: Message \(n). That is all.")).firstMatch.waitForExistence(timeout: 60)
+                      measure("sent \(n)")
+                  }
+                  XCUIDevice.shared.press(.home)
+                  Thread.sleep(forTimeInterval: 3)
+                  app.activate()
+                  _ = box.waitForExistence(timeout: 60)
+                  measure("back")
+              }
+          }
+          TEST
+          python3 "$RUNNER_TEMP/patch.py" ${{ matrix.way }}
+          git diff --stat
       - name: Try
-        if: matrix.way != 'iphone'
         working-directory: ios
         env: { WAY: '${{ matrix.way }}' }
         run: |
           set +e
           node test/server.mjs > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
-          xcrun simctl bootstatus "$SIMULATOR"
           export TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers")
-          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR"
+          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
           xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
           echo "TEST BUILD ended with $?"
-          grep -E "(error|warning):" "$RUNNER_TEMP/build" | sort -u | head -40
-          only=()
-          case $WAY in
-            calm) hogs=0 rounds=8;;
-            busy) hogs=6 rounds=8;;
-            swamped) hogs=18 rounds=4;;
-            unfixed) hogs=0 rounds=1 only=(-only-testing:YavloUITests/AppTests/testNewServer);;
-          esac
-          for ((n = 0; n < hogs; n++)); do yes > /dev/null & done
-          try() {
-            echo "MACHINE $WAY $1: $(uptime)"
-            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -test-iterations $2 ${only[@]+"${only[@]}"} \
-              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
-            echo "ROUND $WAY $1 ended with $?"
-            grep -E "^(Test Case .*(passed|failed|skipped)|.*error:|\*\* TEST|.*Test run with|✘|.*(recorded|failed after))" "$RUNNER_TEMP/$1.log" | sort | uniq -c | sort -rn | cut -c1-400 | head -60
+          grep -E "error:" "$RUNNER_TEMP/build" | sort -u | head -40
+          plutil -extract CFBundleVersion raw "$(xcrun simctl getenv "$SIMULATOR" SIMULATOR_ROOT)/System/Library/Frameworks/WebKit.framework/Info.plist" | sed 's/^/WEBKIT /'
+
+          fresh() {
+            xcrun simctl shutdown "$SIMULATOR"; xcrun simctl erase "$SIMULATOR"; xcrun simctl boot "$SIMULATOR"
+            xcrun simctl bootstatus "$SIMULATOR" > /dev/null
           }
-          try first $rounds
-          echo "MACHINE $WAY last: $(uptime)"
-          pkill yes
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/first.xcresult" --output-path shots > /dev/null
-          cat shots/manifest.json | python3 -I -c '
+          notes() { xcrun simctl spawn "$SIMULATOR" log show --last "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | sed -E 's/^(.{23}).*NOTE /\1 NOTE /' | cut -c1-330; }
+          pictures() {  # Of a result, those with a name like this.
+            rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
+            python3 -I -c '
           import json,sys
-          seen={}
-          for test in json.load(sys.stdin):
+          for test in json.load(open("shots/manifest.json")):
               for a in test["attachments"]:
-                  name=a["suggestedHumanReadableName"].split("_")[0]
-                  ending=a["exportedFileName"].split(".")[-1]
-                  print("FILES", test["testIdentifier"], a.get("repetitionNumber"), name, ending, a.get("isAssociatedWithFailure"))
-                  if ending!="png": continue
-                  key=(name, )
-                  seen[key]=seen.get(key,0)+1
-                  if seen[key]<=(6 if name=="instead" else 1): print("SHOW", name.replace(" ","-")+str(seen[key]), a["exportedFileName"])
-          ' > "$RUNNER_TEMP/files"
-          grep FILES "$RUNNER_TEMP/files" | sort | uniq -c | sort -rn | head -40
-          grep SHOW "$RUNNER_TEMP/files" | while read -r _ name file; do
-            sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
-            echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
-          done
+                  name=a["suggestedHumanReadableName"].rsplit("_",2)[0]
+                  if a["exportedFileName"].endswith("png") and sys.argv[1] in name: print(a["exportedFileName"], name.replace(" ","-"))
+          ' "$2" | while read -r file name; do
+              sips -s format jpeg -s formatOptions 60 -Z 700 "shots/$file" --out small.jpg > /dev/null
+              echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
+            done
+          }
+          round() {  # A name for it, and which tests.
+            echo "ROUND $1 begins $(date -u +%T), up $(uptime | sed 's/.*up//')"
+            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 "-only-testing:YavloUITests/$2" \
+              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
+            code=$?
+            echo "ROUND $1 ended with $code at $(date -u +%T)"
+            grep -E "^(TYPED|LAYOUT|Test Case)|error:" "$RUNNER_TEMP/$1.log" | cut -c1-500
+          }
+
+          if [ "$WAY" = layout ]; then
+            for layout in old toggle nobar notify; do
+              export TEST_RUNNER_YAVLO_LAYOUT=$layout
+              round "layout-$layout" Layout
+              pictures "$RUNNER_TEMP/layout-$layout.xcresult" "$layout"
+              echo "NOTES $layout"; notes 5m | grep -v PAGE
+            done
+          else
+            n=0
+            while [ $SECONDS -lt 2700 ] && [ $n -lt 12 ]; do
+              n=$((n + 1))
+              [ $n -gt 1 ] && fresh
+              round "round$n" AppTests
+              if [ $code -ne 0 ] || [ $n = 1 ]; then
+                echo "STEPS of round $n"; grep -E "^ +t = " "$RUNNER_TEMP/round$n.log" | cut -c1-210
+                echo "NOTES of round $n"; notes 6m
+                pictures "$RUNNER_TEMP/round$n.xcresult" instead
+              fi
+              rm -rf "$RUNNER_TEMP/round$n.xcresult"
+            done
+          fi
           echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
           true
