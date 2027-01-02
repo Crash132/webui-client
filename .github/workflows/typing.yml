@@ -1,0 +1,202 @@
+# Temporary: an experiment about the iPhone app's test, which is to be deleted again. See the commit that removes it.
+name: iPhone experiment (temporary)
+
+on:
+  push:
+    paths: ['.github/workflows/typing.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    name: ${{ matrix.way }}
+    runs-on: macos-26
+    timeout-minutes: 50
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: { way: [at-once, keyboard, away] }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
+          xcrun simctl boot "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm ci --prefix ios/test
+      - run: npx vite build ios/web
+      - name: Change the app and add the test
+        working-directory: ios
+        run: |
+          cat > "$RUNNER_TEMP/patch.py" <<'PATCH'
+          import sys,re
+          way=sys.argv[1]
+          def edit(path,*pairs):
+              t=open(path).read()
+              for a,b in pairs:
+                  assert t.count(a)==1,(path,t.count(a),a)
+                  t=t.replace(a,b)
+              open(path,'w').write(t)
+          open('Yavlo/Note.swift','w').write('''import os
+
+          func note(_ what: String) {
+              Logger(subsystem: "app.yavlo.ios", category: "experiment").notice("NOTE \\(what, privacy: .public)")
+          }
+          ''')
+          edit('Yavlo/Client.swift',
+            ('            self?.live.pause()\n            self?.endErrand()\n','            note("AWAY the time is up")\n            self?.live.pause()\n            self?.endErrand()\n'),
+            ('        if errand == .invalid { live.pause() }\n','        note("AWAY left, with \\(UIApplication.shared.backgroundTimeRemaining) seconds")\n        if errand == .invalid { live.pause() }\n'),
+            ('    func comeBack() {\n','    func comeBack() {\n        note("AWAY back")\n'))
+          edit('Yavlo/Screen.swift',
+            ('        applyTheme()\n        let center = NotificationCenter.default\n','''        applyTheme()
+                  let center = NotificationCenter.default
+                  for name in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidHideNotification, UIApplication.didBecomeActiveNotification] {
+                      center.addObserver(self, selector: #selector(measure), name: name, object: nil)
+                  }
+          '''),
+            ('    @objc private func leaveScreen() {','''    @objc private func measure(_ news: Notification) {
+                  let when = news.name.rawValue
+                  Task {
+                      try? await Task.sleep(for: .seconds(1))
+                      let page = try? await web.evaluateJavaScript("[innerHeight, visualViewport.height, visualViewport.offsetTop, document.documentElement.clientHeight].join(' ')")
+                      note("LAYOUT \\(when) web \\(web.frame) keyboard \\(view.keyboardLayoutGuide.layoutFrame) safe \\(view.safeAreaLayoutGuide.layoutFrame) insets \\(web.safeAreaInsets) \\(web.scrollView.adjustedContentInset) page \\(String(describing: page))")
+                  }
+              }
+
+              @objc private func leaveScreen() {'''))
+          if way=='keyboard':
+              edit('Yavlo/Screen.swift',
+                ('        NSLayoutConstraint.activate([\n','''        view.keyboardLayoutGuide.usesBottomSafeArea = false
+                  let rest = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+                  rest.priority = .defaultHigh
+                  NSLayoutConstraint.activate([
+                      rest,
+          '''),
+                ('            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)\n','            web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)\n'))
+              edit('Yavlo.xcodeproj/xcshareddata/xcschemes/Yavlo.xcscheme',('<TestAction buildConfiguration = "Debug"','<TestAction buildConfiguration = "Debug" systemAttachmentLifetime = "keepNever"'))
+          PATCH
+          cat > YavloUITests/Experiment.swift <<'TEST'
+          import XCTest
+
+          final class Experiment: XCTestCase {
+              @MainActor func testTyping() throws {
+                  let environment = ProcessInfo.processInfo.environment
+                  guard let way = environment["YAVLO_WAY"], let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
+                  continueAfterFailure = true
+                  var start = Date()
+                  func since() -> String { String(format: "%.1f", Date().timeIntervalSince(start)) }
+                  func say(_ what: String) { print("TYPED \(way) \(what)") }
+
+                  let app = XCUIApplication()
+                  app.launchEnvironment["YAVLO_PROFILE"] = environment["YAVLO_KEEP"] ?? "experiment-\(UUID().uuidString)"
+                  app.launch()
+                  say("launched after \(since())")
+                  let page = app.webViews.firstMatch, keyboard = app.keyboards.firstMatch
+                  let address = page.textFields["Server address"]
+                  say("page there: \(address.waitForExistence(timeout: 120)) after \(since())")
+
+                  func type(_ text: String, into box: XCUIElement) {
+                      let before = keyboard.exists
+                      box.tap()
+                      start = Date()
+                      var shown = "not waited for"
+                      if way != "at-once" { shown = keyboard.waitForExistence(timeout: 60) ? "after \(since())" : "never" }
+                      box.typeText(text)
+                      let at = since()
+                      var value = box.value as? String
+                      let limit = Date(timeIntervalSinceNow: 20)
+                      while value != text, Date() < limit {
+                          Thread.sleep(forTimeInterval: 0.2)
+                          value = box.value as? String
+                      }
+                      say("\(text) \(value == text ? "WHOLE" : "LOST, has \(value ?? "nothing")") after \(since()), typed after \(at), keyboard before: \(before), shown: \(shown), now: \(keyboard.exists), done: \(app.buttons["Done"].exists), box \(box.frame) page \(page.frame)")
+                  }
+
+                  type(String(server), into: address)
+                  page.buttons["Connect"].tap()
+                  let box = page.textViews["Message"]
+                  say("chat there: \(box.waitForExistence(timeout: 60)), box \(box.frame) page \(page.frame)")
+                  let fine = page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'make mistakes'")).firstMatch
+                  for n in 1...(Int(environment["YAVLO_COUNT"] ?? "") ?? 10) {
+                      let message = "Message \(n)"
+                      type(message, into: box)
+                      if n == 1 {
+                          for line in app.debugDescription.split(separator: "\n") where ["Window", "Keyboard", "Toolbar", "WebView", "Done", "Key,"].contains(where: { line.contains($0) }) { print("TREE \(line)") }
+                      }
+                      if box.value as? String != message {
+                          // Once more, so that it can go on.
+                          box.tap()
+                          Thread.sleep(forTimeInterval: 5)
+                          box.typeText(message)
+                          Thread.sleep(forTimeInterval: 2)
+                      }
+                      page.buttons["Send"].tap()
+                      let reply = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: \(message). That is all.")).firstMatch
+                      say("reply there: \(reply.waitForExistence(timeout: 60)), box \(box.frame) fine \(fine.exists ? "\(fine.frame)" : "-") page \(page.frame) keyboard \(keyboard.exists)")
+                  }
+                  XCUIDevice.shared.press(.home)
+                  Thread.sleep(forTimeInterval: 3)
+                  app.activate()
+                  say("back: \(box.waitForExistence(timeout: 60)), box \(box.frame) fine \(fine.exists ? "\(fine.frame)" : "-") page \(page.frame)")
+              }
+          }
+          TEST
+          python3 "$RUNNER_TEMP/patch.py" ${{ matrix.way }}
+          git diff --stat
+      - name: Try
+        working-directory: ios
+        env: { WAY: '${{ matrix.way }}' }
+        run: |
+          set +e
+          LOUD=1 node test/server.mjs 2> "$RUNNER_TEMP/loud" > "$RUNNER_TEMP/servers" &
+          until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
+          common=(-project Yavlo.xcodeproj -scheme Yavlo -parallel-testing-enabled NO -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/built")
+          xcodebuild build-for-testing -quiet "${common[@]}" 2>&1 | tail -40
+          xcrun simctl bootstatus "$SIMULATOR"
+          busiest() { uptime; top -l 2 -n 18 -o cpu -stats command,cpu,mem | tail -19; }
+          try() {
+            TEST_RUNNER_YAVLO_WAY=$WAY TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test-without-building "${common[@]}" \
+              -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
+              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" -only-testing:YavloUITests/Experiment/testTyping > "$RUNNER_TEMP/$1.log" 2>&1
+            grep -E 'TYPED|TREE|error:|Test Case|TEST|Tap "Message|Type .Message|Press' "$RUNNER_TEMP/$1.log" | cut -c1-420
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$1.xcresult" --output-path "$RUNNER_TEMP/$1-shots" > /dev/null 2>&1
+            echo "FILES $(ls "$RUNNER_TEMP/$1-shots" | sed 's/.*[.]//' | sort | uniq -c | tr '\n' ' ')"
+          }
+          notes() { xcrun simctl spawn "$SIMULATOR" log show --last "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | cut -c1-500; }
+          shot() {
+            xcrun simctl io "$SIMULATOR" screenshot "$RUNNER_TEMP/$1.png" > /dev/null 2>&1
+            sips -Z 900 -s format jpeg -s formatOptions 60 "$RUNNER_TEMP/$1.png" --out "$RUNNER_TEMP/$1.jpg" > /dev/null
+            echo "PICTURE $1.png $(base64 -i "$RUNNER_TEMP/$1.jpg" | tr -d '\n')"
+          }
+          echo "MACHINE $(sysctl -n hw.ncpu hw.memsize | tr '\n' ' ')"; busiest
+          if [ "$WAY" = away ]; then
+            export TEST_RUNNER_YAVLO_KEEP=keep TEST_RUNNER_YAVLO_COUNT=1
+            try first
+            unset TEST_RUNNER_YAVLO_KEEP TEST_RUNNER_YAVLO_COUNT
+            xcrun simctl terminate "$SIMULATOR" app.yavlo.ios
+            echo "STEP open $(date -u +%T)"; SIMCTL_CHILD_YAVLO_PROFILE=keep xcrun simctl launch "$SIMULATOR" app.yavlo.ios
+            sleep 25; shot opened
+            echo "STEP leave $(date -u +%T)"; xcrun simctl launch "$SIMULATOR" com.apple.Preferences
+            sleep 75; shot elsewhere
+            echo "STEP back $(date -u +%T)"; SIMCTL_CHILD_YAVLO_PROFILE=keep xcrun simctl launch "$SIMULATOR" app.yavlo.ios
+            sleep 15; shot back
+            echo LOUD; cat "$RUNNER_TEMP/loud"
+            notes 15m
+            xcrun simctl spawn "$SIMULATOR" log show --last 4m --style compact --predicate 'process == "runningboardd" AND eventMessage CONTAINS "app.yavlo.ios"' | grep -iE 'suspend|expir|invalidat|role|state' | cut -c1-260 | tail -60
+          else
+            for busy in 0 6 18; do
+              for i in $(seq $busy); do yes > /dev/null & done
+              echo "BUSY $busy $(date -u +%T)"
+              (sleep 45; echo "DURING $busy"; busiest) &
+              try "busy$busy"
+              killall yes
+            done
+            notes 30m
+          fi
+          true
