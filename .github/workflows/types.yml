@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Everyday use on iOS 18.5, now with the right name of the chat.
+# Everyday use on iOS 18.5, with the right name of the chat.
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -301,7 +301,7 @@ jobs:
               @MainActor func testDark() throws {
                   let app = try connectToArtifacts()
                   wait(for: app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch).tap()
-                  wait(for: app.buttons["Dark"]).tap()
+                  wait(for: app.descendants(matching: .any)["Dark"].firstMatch).tap()
                   sleep(2)
                   picture("dark settings")
                   app.buttons["Close"].firstMatch.tap()
@@ -432,7 +432,7 @@ jobs:
               open(p,'w').write(s)
           tests='ios/YavloUITests/AppTests.swift'
           s=open(tests).read(); a='            picture("instead")\n'; assert s.count(a)==2
-          heard='XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch.label'
+          heard='{ let heard = XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch; return heard.exists ? heard.label : "nothing" }()'
           s=s.replace(a,a+'            print("NOTE heard \\(%s)")\n            print("NOTE heard \\(%s)")\n' % (heard%'LOG',heard%'CARET'))
           if way.startswith('everyday'):
               old='        message.typeText(" again")\n'; assert s.count(old)==1
