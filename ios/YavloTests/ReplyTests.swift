@@ -120,10 +120,10 @@ struct ReplyTests {
             request.method == "POST" ? .init(isMissing: true) : .json("[]")
         }
         server.keepsConnections = true
-        _ = try await client.request("GET", "/api/one", body: nil)
-        _ = try await client.request("GET", "/api/two", body: nil)
-        let used = Set(server.asked.map(\.connection))
-        #expect(server.asked.last?.connection == server.asked.dropLast().last?.connection)
+        // These share connections, though not always the same one.
+        for _ in 1...10 { _ = try await client.request("GET", "/api/one", body: nil) }
+        let used = server.asked.map(\.connection)
+        #expect(Set(used).count < used.count)
 
         let silence = await failure { try await client.request("POST", path, body: "{}") }
         #expect(silence?.isSilence == true)
