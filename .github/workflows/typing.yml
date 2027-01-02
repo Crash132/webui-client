@@ -1,4 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
+# Artifacts for the first time
 name: iPhone experiment (temporary)
 
 on:
@@ -12,11 +13,11 @@ jobs:
   rehearsal:
     name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 50
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [one, two] }
+      matrix: { way: [artifacts, rest] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -42,8 +43,10 @@ jobs:
           options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
           echo "BUILD begins $(date -u +%T)"
           xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
-          echo "TEST BUILD ended with $? at $(date -u +%T)"
+          built=$?
+          echo "TEST BUILD ended with $built at $(date -u +%T)"
           grep -E "(error|warning):" "$RUNNER_TEMP/build" | grep -v "not stripping binary" | sort -u | head -40
+          [ $built -eq 0 ] || exit 0
 
           calm() {  # Waits until starting something in the simulator is quick, three times in a row.
             began=$SECONDS; quick=0
@@ -53,11 +56,7 @@ jobs:
               echo "SPAWN $(date -u +%T) ${took}s"
               sleep 10
             done
-            echo "CALM after $((SECONDS - began))s: $(top -l 2 -s 2 -n 5 -o cpu -stats command,cpu | awk '/^Processes:/ {n++} n == 2' | grep -vE "^(Processes|Load|Shared|MemReg|PhysMem|VM|Networks|Disks|$)" | tr '\n' ' ')"
-          }
-          fresh() {
-            xcrun simctl shutdown "$SIMULATOR"; xcrun simctl erase "$SIMULATOR"; xcrun simctl boot "$SIMULATOR"
-            xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+            echo "CALM after $((SECONDS - began))s"
           }
           pictures() {  # Of a result, those with a name like this.
             rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
@@ -72,30 +71,31 @@ jobs:
               echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
             done
           }
-          round() {
-            echo "ROUND $1 begins $(date -u +%T)"
-            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
-            code=$?
-            echo "ROUND $1 ended with $code at $(date -u +%T)"
-            grep -E "^(NOTE|Test Case)|error:|✘|Test run with|skipped" "$RUNNER_TEMP/$1.log" | cut -c1-700
-          }
 
           xcrun simctl bootstatus "$SIMULATOR" > /dev/null
           echo "BOOTED $(date -u +%T)"
-          n=0
-          while [ $SECONDS -lt 1800 ]; do
-            n=$((n + 1))
-            [ $n -gt 1 ] && fresh
-            calm
-            round "round$n"
-            if [ $code -ne 0 ] || { [ $n = 1 ] && [ "$WAY" = one ]; }; then
-              echo "STEPS of round $n"; grep -E "^ +t = " "$RUNNER_TEMP/round$n.log" | cut -c1-210
-              pictures "$RUNNER_TEMP/round$n.xcresult" "$([ $n = 1 ] || echo instead)"
-            fi
-            rm -rf "$RUNNER_TEMP/round$n.xcresult"
-          done
+          calm
+          sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
+          case "$WAY" in
+          artifacts) only="-only-testing:YavloTests/ArtifactTests -only-testing:YavloUITests/AppTests/testArtifact -only-testing:YavloUITests/AppTests/testArtifactWithTools -only-testing:YavloUITests/AppTests/testHostileArtifact";;
+          rest) only="-skip-testing:YavloTests/ArtifactTests -skip-testing:YavloUITests/AppTests/testArtifact -skip-testing:YavloUITests/AppTests/testArtifactWithTools -skip-testing:YavloUITests/AppTests/testHostileArtifact";;
+          esac
+          echo "ROUND 1 begins $(date -u +%T)"
+          xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -resultBundlePath "$RUNNER_TEMP/round1.xcresult" > "$RUNNER_TEMP/round1.log" 2>&1
+          code=$?
+          echo "ROUND 1 ended with $code at $(date -u +%T)"
+          grep -E "^(NOTE|Test Case)|error:|✘|✔|Test run with|skipped" "$RUNNER_TEMP/round1.log" | cut -c1-700
+          echo "NAMES LOOKED UP: $(grep -oE '(A|AAAA|HTTPS|Type65)[?] [^ ]+' "$RUNNER_TEMP/names" | awk '{print $2}' | sort | uniq -c | sort -rn | head -60 | tr '\n' ' ')"
+          echo "NAMES OF THE ARTIFACT: $(grep -c 'example[.]com' "$RUNNER_TEMP/names")"
+          echo "STEPS of round 1"; grep -E "^ +t = " "$RUNNER_TEMP/round1.log" | cut -c1-210
+          pictures "$RUNNER_TEMP/round1.xcresult" ""
+          for f in shots/*.txt; do echo "TEXT $f"; head -c 30000 "$f"; done 2>/dev/null
+          if [ $code -ne 0 ]; then
+            echo "WHAT IOS SAYS"
+            xcrun simctl spawn "$SIMULATOR" log show --last 20m --style compact --predicate '(process == "Yavlo" OR process BEGINSWITH "com.apple.WebKit") AND (messageType == error OR messageType == fault)' | cut -c1-400 | tail -150
+          fi
           echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
           tail -n +2 $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | head -1) 2>/dev/null | head -c 9000
           true
