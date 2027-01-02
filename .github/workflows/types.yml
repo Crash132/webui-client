@@ -1,0 +1,23 @@
+# Temporary: tells within a minute or two what Swift thinks of the iPhone app's code. To be deleted again.
+name: iPhone types (temporary)
+
+on:
+  push:
+    paths: ['.github/workflows/types.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  types:
+    runs-on: macos-26
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          set +e
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          swift --version
+          xcrun swiftc -typecheck -sdk "$sdk" -target arm64-apple-ios18.0-simulator -swift-version 6 -default-isolation MainActor -module-name Yavlo ios/Yavlo/*.swift 2>&1 | tail -250
+          echo "APP CHECKED with ${PIPESTATUS[0]}"
