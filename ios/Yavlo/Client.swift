@@ -294,9 +294,9 @@ final class Client {
     }
 
     /// iOS stops the app soon after it leaves the screen, and breaks its connections. It can ask for about half a minute
-    /// more, which is enough for a look at another app.
+    /// more, which is enough for a look at another app, or for a file that is on its way to the server.
     func leaveScreen() {
-        guard errand == .invalid, live.isOn || !chats.isEmpty else { return }
+        guard errand == .invalid else { return }
         errand = UIApplication.shared.beginBackgroundTask { [weak self] in
             self?.live.pause()
             self?.endErrand()

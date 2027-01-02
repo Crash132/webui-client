@@ -14,6 +14,7 @@
   font: -apple-system-body;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  accent-color: var(--accent);
 }
 :root, :root[data-text='medium'] { --text: clamp(14px, .941rem, 27px); }
 :root[data-text='small'] { --text: clamp(13px, .882rem, 25px); }
@@ -27,7 +28,7 @@ input, textarea, .column, .markdown, .dialog p, .dialog dd, .dialog blockquote, 
 /* What the desktop app gives in pixels follows the size of the text here. */
 .hint { font-size: .93em; }
 .file { font-size: .88em; }
-.sources, .source-list h3, .find span, .versions, .access h3 { font-size: .81em; }
+.sources, .find span, .versions, .access h3 { font-size: .81em; }
 .source-list h3 { font-size: 1em; }
 .model-name, .step > div > pre, .ask pre { font-size: .78em; }
 .step { font-size: calc(.92 * var(--text)); }
