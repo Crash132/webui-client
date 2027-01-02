@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Every step of an artifact on its own.
+# Large text, Xcode's audit, a photo that lies on its side, and all unit tests.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [artifact, later, caret] }
+      matrix: { way: [large, audit, photo] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -720,9 +720,9 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          artifact) only="-only-testing:YavloUITests/AppTests/testArtifact";;
-          later) only="-only-testing:YavloUITests/AppTests/testLater";;
-          caret) only="-only-testing:YavloUITests/AppTests/testCaret";;
+          large) only="-only-testing:YavloUITests/AppTests/testTour";;
+          audit) only="-only-testing:YavloUITests/AppTests/testAudit";;
+          photo) only="-only-testing:YavloUITests/AppTests/testPhoto -only-testing:YavloTests/ArtifactTests -only-testing:YavloTests/ClientTests -only-testing:YavloTests/ReplyTests -only-testing:YavloTests/SignInTests";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
