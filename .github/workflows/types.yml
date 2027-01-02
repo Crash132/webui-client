@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# A photo that is stored lying on its side, on iOS 18.5.
+# Everyday use on iOS 18.5, now with the right name of the chat.
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [photo18] }
+      matrix: { way: [all18] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -913,7 +913,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          photo18) only="-only-testing:YavloUITests/AppTests/testPhoto";;
+          all18) only="-only-testing:YavloUITests/AppTests/testEveryday";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
