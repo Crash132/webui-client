@@ -253,7 +253,7 @@ final class AppTests: XCTestCase {
         picture("photo in a chat")
         wait(for: button("View ", in: app)).tap()
         wait(for: page.buttons["Share"]).tap()
-        _ = wait(for: app.descendants(matching: .any)["ActivityListView"].firstMatch)
+        _ = wait(for: sheet(in: app))
         sleep(2)
         picture("share")
     }
@@ -318,12 +318,8 @@ final class AppTests: XCTestCase {
         allow.tap()
     }
 
-    /// Ends something that iOS has put on top of an artifact. Its sheet for sharing has no button for that in iOS 26, where a tap next to it does.
-    @MainActor private func close(in app: XCUIApplication) {
-        let button = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
-        if button.waitForExistence(timeout: 20) { button.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
-        XCTAssertTrue(app.buttons["Back to chat"].wait(for: \.isHittable, toEqual: true, timeout: 60), "It is still there.")
-    }
+    /// iOS's own sheet for sharing something.
+    @MainActor private func sheet(in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["ActivityListView"].firstMatch }
 
     @MainActor func testArtifact() throws {
         let app = try connectToArtifacts()
@@ -344,16 +340,22 @@ final class AppTests: XCTestCase {
         picture("link")
         app.buttons["Cancel"].tap()
 
+        let back = app.buttons["Back to chat"]
         wait(for: app.buttons["Print"]).tap()
-        sleep(5)
+        let cancel = wait(for: app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch)
+        sleep(2)
         picture("print")
-        close(in: app)
+        cancel.tap()
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 60), "It is still about to print.")
 
         choose("Save as PDF…", in: app)
-        sleep(5)
+        _ = wait(for: sheet(in: app))
+        sleep(2)
         picture("PDF")
-        close(in: app)
-        wait(for: app.buttons["Back to chat"]).tap()
+        // In iOS 26 the sheet has no button for that.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 60), "The sheet is still there.")
+        back.tap()
         _ = wait(for: app.textViews["Message"])
 
         // A finger from the edge of the screen goes back, too.
