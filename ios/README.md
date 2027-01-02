@@ -74,6 +74,7 @@ TEST_RUNNER_YAVLO_SERVER=http://127.0.0.1:12345 xcodebuild test -project ios/Yav
 5. **Made for a phone.** In `src/renderer`, so the desktop app's tests count here too:
    - `lib/platform.ts` takes an iPhone for a Mac. Settings then show the menu bar, login, shortcuts and updates, and the
      message box offers pictures of the screen. All of that has to go.
+   - the strips above and below the page are plain, where the sidebar should go on
    - everything that only shows up when the mouse is over it, right-clicks, and dragging chats to sections
 6. **Artifacts.** In a web view of their own, which at first loads nothing but the artifact's own files. Allowing other sites
    needs a prototype: of the three barriers in `src/main/artifact.ts`, two are Chromium's. The third, the gate, should

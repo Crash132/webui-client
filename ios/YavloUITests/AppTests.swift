@@ -40,7 +40,7 @@ final class AppTests: XCTestCase {
         page.buttons["Sign in"].tap()
 
         wait(for: page.buttons["Show sidebar"]).tap()
-        _ = wait(for: page.staticTexts["Test User"])
+        _ = wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch)
         picture("3 signed in")
 
         app.terminate()
