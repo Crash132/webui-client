@@ -15,9 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  app:
+    name: ${{ matrix.for }}
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { for: [YavloTests, YavloUITests, iphone] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -31,26 +35,29 @@ jobs:
       - run: npx vite build ios/web
 
       - name: Build and test the app
+        if: matrix.for != 'iphone'
         working-directory: ios
         run: |
           node test/server.mjs > "$RUNNER_TEMP/server" &
           until [ -s "$RUNNER_TEMP/server" ]; do sleep 1; done
           set -o pipefail
           TEST_RUNNER_YAVLO_SERVER=$(cat "$RUNNER_TEMP/server") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
+            -only-testing ${{ matrix.for }} -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 
       - name: Build for a real iPhone, without signing it
+        if: matrix.for == 'iphone'
         working-directory: ios
         run: xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
 
       - name: Save the pictures of the screen
-        if: always()
+        if: always() && matrix.for == 'YavloUITests'
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path shots
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.for == 'YavloUITests'
         with: { name: screenshots-iphone, path: shots/, if-no-files-found: ignore }
       - name: Temporary, show the pictures in the log
-        if: always()
+        if: always() && matrix.for == 'YavloUITests'
         working-directory: shots
         run: for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$f.jpg" >/dev/null; echo "PICTURE $f $(base64 < "$f.jpg" | tr -d '\n')"; done; cat manifest.json | grep -i name
