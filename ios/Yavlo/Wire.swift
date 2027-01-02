@@ -15,6 +15,7 @@ extension URL {
 
 /// Every request to the server goes through here. It keeps no cookies and no copies, and it follows redirects only
 /// within the same server, because the sign-in would go along to wherever one leads.
+@MainActor // Said here because Swift would otherwise go by the delegate, which may be called from anywhere.
 final class Wire: NSObject, URLSessionTaskDelegate {
     typealias Pieces = AsyncThrowingStream<String, any Error>
 

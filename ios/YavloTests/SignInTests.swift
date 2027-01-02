@@ -5,7 +5,7 @@ import Testing
 
 /// Stands in for the browser, and for whoever signs in there.
 private final class Pages: SignInPages {
-    var browse: (URL) async throws -> URL = { _ in throw SignInSheets.cancelled }
+    var browse: (URL) async throws -> URL = { _ in throw CancellationError() }
     func browse(_ url: URL) async throws -> URL { try await browse(url) }
     func token(from server: URL) async throws -> String { "secret" }
     func cancel() {}

@@ -13,7 +13,7 @@ final class AppTests: XCTestCase {
     }
 
     @MainActor private func picture(_ name: String) {
-        let picture = XCTAttachment(screenshot: XCUIApplication().screenshot())
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
@@ -58,6 +58,9 @@ final class AppTests: XCTestCase {
         page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// iOS itself, for its questions and banners on top of the app.
+    @MainActor private var system: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
     @MainActor func testOldServer() throws {
         let (app, page, _) = try connect(to: 0)
         wait(for: page.buttons["Use an API key"]).tap()
@@ -91,12 +94,50 @@ final class AppTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         // The server breaks the connection, and takes no new one until it has finished the reply. An iPhone does as much to an
         // app that is away for long, but not while a test is using it.
-        _ = try Data(contentsOf: XCTUnwrap(URL(string: "\(server)/finish")))
+        let finish = try XCTUnwrap(URL(string: "\(server)/finish"))
+        _ = try Data(contentsOf: finish)
         app.activate()
+        // Someone who leaves during a reply may want to hear when it is ready. iOS asks that only once.
+        if system.buttons["Allow"].waitForExistence(timeout: 60) {
+            picture("question about notifications")
+            system.buttons["Allow"].tap()
+        }
         _ = wait(for: text("You said: Wait for me. That is all.", in: page))
         picture("back again")
+
         // And it goes on from there.
-        send("Once more", in: page)
-        _ = wait(for: text("You said: Once more. That is all.", in: page))
+        send("Wait again", in: page)
+        _ = wait(for: page.buttons["Stop"])
+        XCUIDevice.shared.press(.home)
+        _ = try Data(contentsOf: finish)
+        let banner = wait(for: system.otherElements["NotificationShortLookView"])
+        picture("notification")
+        banner.tap()
+        _ = wait(for: text("You said: Wait again. That is all.", in: page))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A server whose certificate nobody knows, and the sign-in page of an older server.
+    @MainActor func testOwnCertificate() throws {
+        let (_, page, _) = try connect(to: 2)
+        _ = wait(for: text("Home server", in: page))
+        picture("certificate")
+        page.buttons["Trust this certificate"].tap()
+        // That page signs in whoever opens it.
+        wait(for: page.buttons["Sign in with browser"]).tap()
+        _ = wait(for: page.textViews["Message"])
+        send("Hi", in: page)
+        _ = wait(for: text("Hello.", in: page))
+    }
+
+    @MainActor func testBrowser() throws {
+        let (_, page, _) = try connect(to: 3)
+        wait(for: page.buttons["Sign in with browser"]).tap()
+        wait(for: system.buttons["Continue"]).tap()
+        // The browser comes up, where someone is signed in already, and sends them back at once.
+        _ = wait(for: page.textViews["Message"])
+        picture("signed in with the browser")
+        send("Hi there", in: page)
+        _ = wait(for: text("You said: Hi there. That is all.", in: page))
     }
 }
