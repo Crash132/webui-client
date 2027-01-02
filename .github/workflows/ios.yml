@@ -18,7 +18,7 @@ jobs:
   app:
     name: ${{ matrix.for }}
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: { for: [simulator, iphone] }
