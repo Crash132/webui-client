@@ -63,9 +63,8 @@ jobs:
           done
           # The keyboard is a program of its own. In a new simulator it can stop seconds after its first start, and then
           # what a test types gets lost. So that start happens here, in an app that opens with the keyboard.
-          xcrun simctl openurl "$SIMULATOR" sms:
-          sleep 60
-          xcrun simctl terminate "$SIMULATOR" com.apple.MobileSMS
+          xcrun simctl openurl "$SIMULATOR" sms: && sleep 60
+          xcrun simctl terminate "$SIMULATOR" com.apple.MobileSMS || true
           echo "It took $SECONDS seconds."
 
       - name: Test the app
