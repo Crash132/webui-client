@@ -1,7 +1,7 @@
 # Yavlo for iPhone
 
 The desktop app on an iPhone: the same chats, models, tools, artifacts and Code, from the same Open WebUI server. It needs
-iOS 18, which runs on every iPhone that iOS 17 does. [docs/testflight.md](../docs/testflight.md) says how a build gets to
+iOS 18.4, which runs on every iPhone that iOS 17 does. [docs/testflight.md](../docs/testflight.md) says how a build gets to
 TestFlight.
 
 ## What is different

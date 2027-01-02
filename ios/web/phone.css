@@ -24,8 +24,16 @@ input, textarea, .column, .markdown, .dialog p, .dialog dd, .dialog blockquote, 
 .tools, .code-bar, .column button:not(.thumb), .model-name { -webkit-user-select: none; user-select: none; }
 .column, .dialog.image { -webkit-touch-callout: default; }
 :focus-visible:not(input, textarea, select) { outline: none; }
+/* What the desktop app gives in pixels follows the size of the text here. */
 .hint { font-size: .93em; }
-.fine { font-size: .75em; }
+.file { font-size: .88em; }
+.sources, .source-list h3, .find span, .versions, .access h3 { font-size: .81em; }
+.source-list h3 { font-size: 1em; }
+.model-name, .step > div > pre, .ask pre { font-size: .78em; }
+.step { font-size: calc(.92 * var(--text)); }
+.fine, .sent-at, .code-bar, .slider div, .sign-in footer { font-size: .75em; }
+.source-list h4, .source-row b { font-size: .92em; }
+.cite { font-size: .69em; line-height: 1.5; }
 
 /* ----------------------------------------------------- what fingers can hit */
 .icon { width: 44px; height: 44px; border-radius: 12px; }
@@ -34,7 +42,11 @@ input, textarea, .column, .markdown, .dialog p, .dialog dd, .dialog blockquote, 
 .icon.small svg { width: 17px; height: 17px; }
 .button { min-height: 44px; border-radius: 12px; padding: 8px 18px; }
 .button.wide { min-height: 50px; border-radius: 14px; }
+.button.wide, .ask .button { white-space: normal; }
+.actions { flex-wrap: wrap; }
+svg { flex: none; }
 input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select { border-radius: 12px; padding: 11px 14px; }
+input:not([type='checkbox'], [type='radio'], [type='range'], [hidden]) { width: 100%; }
 .link { min-height: 32px; }
 .markdown .link, .banner .link, .hint .link, .unanswered .link { min-height: 0; padding-block: 6px; margin-block: -6px; }
 
@@ -83,11 +95,14 @@ input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select {
 .tools { margin: 0 0 0 -11px; }
 .question .tools { margin: -6px -11px 0 0; }
 .question .attachments { justify-content: flex-end; }
-.dock { padding-bottom: max(8px, calc(var(--safe-bottom) - 12px)); }
+/* A long message scrolls before it pushes the buttons below it off the screen. */
+.dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, calc(var(--safe-bottom) - 12px)); }
 .dock > .fine { padding-top: 6px; }
-.composer { border-radius: 26px; padding: 8px; }
-.composer textarea:is(*, :focus-visible) { padding: 7px 10px; }
-.composer-bar { gap: 0; }
+.composer { min-height: 0; border-radius: 26px; padding: 8px; }
+.composer textarea:is(*, :focus-visible) { padding: 7px 10px; min-height: calc(1.5em + 14px); }
+.composer .attachments { flex: none; flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; margin: 0 -8px; padding: 2px 10px; }
+.composer .file { flex: none; max-width: 60vw; }
+.composer-bar { flex: none; gap: 0; }
 .send { width: 40px; height: 40px; margin: 2px; }
 .send svg { width: 22px; height: 22px; }
 /* Only the picture of each: there is no room for more. */
@@ -99,6 +114,7 @@ input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select {
 .find input:is(*, :focus-visible) { padding: 8px 10px; }
 .code-bar { padding: 2px 2px 0 14px; }
 .code-bar button { padding: 9px 12px; }
+.ask { grid-template-columns: minmax(0, 1fr); }
 .ask label { padding-block: 6px; }
 .artifact-card { padding: 13px 16px; border-radius: 16px; width: 100%; }
 
@@ -118,23 +134,30 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 .site-bar .actions .button { flex: 1; }
 .artifact-list { padding: 6px 16px; }
 
-/* An empty chat: a greeting in the middle, and everything for a start where the thumbs are. */
+/* An empty chat: a greeting in the middle, and everything for a start where the thumbs are. What there is no room for goes
+   on in a second column, which is out of sight: first the greeting, then the suggestions. */
 .chat.empty { padding: 0; overflow: hidden; }
-.chat.empty .dock { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, var(--safe-bottom)); }
-.greeting { margin: auto; padding: 0 0 4vh; }
-.chat.empty .dock > .ask { margin-block: auto; }
+.chat.empty .dock { flex: 1; flex-flow: column-reverse wrap; column-gap: 100vw; overflow: clip; padding-bottom: max(8px, var(--safe-bottom));
+  /* As wide as the screen, so that the suggestions go up to its edges, with everything else where it is in a chat. */
+  max-width: none; --left: max(16px, var(--safe-left), 50vw - 328px); --right: max(16px, var(--safe-right), 50vw - 328px); }
+.chat.empty .dock > * { order: 1; width: 100%; }
+.chat.empty .dock > .composer { order: 0; }
+.chat.empty .dock > :is(.greeting, .ask) { order: 3; margin-block: auto; }
+/* A question can't be left out. */
+.chat.empty .dock:has(> .ask) { flex-wrap: nowrap; }
+.chat.empty .dock > .ask { min-height: 0; overflow-y: auto; }
+.greeting { padding: 0 0 4vh; }
 .greeting h1 { font-size: 1.9em; }
-.suggestions { order: -1; display: flex; gap: 8px; min-height: 0; flex: none; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
-  margin: 0 calc(-1 * var(--right)) 12px calc(-1 * var(--left)); padding: 0 var(--right) 0 var(--left); }
+.chat.empty .dock > .suggestions { order: 2; display: flex; gap: 8px; min-height: 0; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
+  width: calc(100% + var(--left) + var(--right)); margin: 0 calc(-1 * var(--right)) 12px calc(-1 * var(--left)); padding: 0 var(--right) 0 var(--left); }
 .suggestions button { flex: none; width: min(230px, 62vw); padding: 11px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); line-height: 1.35; }
-.chat.empty .dock > :is(.greeting, .ask) { order: -2; }
 
 /* ------------------------------------------------------- menus and questions */
 .shade { position: fixed; inset: 0; z-index: 19; }
 .panel { border-radius: 16px; padding: 6px; font-size: 1em; animation: appear .18s var(--easing); }
 @keyframes appear { from { opacity: 0; scale: .94; } }
 .menu { min-width: 220px; }
-.menu button { padding: 11px 12px; gap: 14px; border-radius: 11px; }
+.menu button { padding: 11px 12px; gap: 14px; border-radius: 11px; text-align: left; }
 .menu button svg { width: 19px; height: 19px; }
 .options button { padding: 12px; border-radius: 12px; }
 
@@ -146,6 +169,7 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 .dialog.confirm { width: min(360px, calc(100vw - 40px)); animation: appear .2s var(--easing); }
 .dialog .actions .button { flex: 1; }
 .dialog form { display: grid; gap: 16px; }
+.dialog h2 { font-size: 1.12em; }
 .dialog .icon { margin-right: -12px; }
 .dialog.sheet { width: min(600px, 100vw - var(--safe-left) - var(--safe-right)); max-width: none; margin: auto auto 0; border-radius: 24px 24px 0 0;
   max-height: calc(100vh - var(--safe-top) - 8px); animation: rise .35s var(--easing); }
@@ -164,7 +188,9 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 .dialog.settings { height: calc(100vh - var(--safe-top) - 8px); }
 .settings section { gap: 4px; padding-bottom: 12px; }
 .settings h3 { font-size: .81em; padding-bottom: 8px; }
-.row { min-height: 52px; gap: 16px; }
+.row { min-height: 52px; gap: 8px 16px; flex-wrap: wrap; }
+.row > div:first-child { flex: 1 1 9em; }
+.control { max-width: 100%; }
 .row small, .stacked small { font-size: .81em; }
 .row:has(.choice, select) { display: grid; justify-content: stretch; gap: 8px; padding-block: 8px; }
 .row:has(.choice, select) .control, .control select { max-width: none; flex: 1; }
@@ -193,11 +219,10 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 }
 /* Lying down there is hardly any height, and with the keyboard almost none. */
 @media (max-height: 480px) {
-  .suggestions { display: none; }
   .dock { padding-bottom: max(8px, calc(var(--safe-bottom) - 4px)); }
   .greeting h1 { font-size: 1.4em; }
   .top, .workspace.no-sidebar .top, .workspace.covered .artifact .top, .sidebar-top { height: calc(44px + var(--safe-top)); }
 }
 @media (max-height: 260px) {
-  .workspace > main > .top, .greeting { display: none; }
+  .workspace > main > .top { display: none; }
 }

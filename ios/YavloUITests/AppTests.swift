@@ -61,7 +61,9 @@ final class AppTests: XCTestCase {
 
     @MainActor private func send(_ message: String, in page: XCUIElement) {
         type(message, into: wait(for: page.textViews["Message"]))
-        page.buttons["Send"].tap()
+        let send = page.buttons["Send"]
+        XCTAssertLessThanOrEqual(send.frame.maxY, page.frame.maxY, "It is under the keyboard.")
+        send.tap()
     }
 
     /// Has one of the newer servers do something; see `startNewServer`.
@@ -92,7 +94,7 @@ final class AppTests: XCTestCase {
     @MainActor func testOldServer() throws {
         let (app, page, _) = try connect(to: 0)
         signIn(to: page)
-        send("Hi", in: page)
+        send((1...12).map(String.init).joined(separator: "\n"), in: page)
         _ = wait(for: text("Hello.", in: page))
         picture("reply")
 
