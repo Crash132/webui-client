@@ -66,11 +66,13 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     }
 
     // The web view only ever shows this app; every link opens in the real browser.
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .cancel }
-        if PageFiles.isOurs(url) { return .allow }
-        open(url)
-        return .cancel
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        let url = action.request.url
+        let isOurs = url.map(PageFiles.isOurs) ?? false
+        decisionHandler(isOurs ? .allow : .cancel)
+        if let url, !isOurs { open(url) }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

@@ -16,15 +16,21 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         client.onSignedOut = { [weak self] in self?.screen?.tell("signed-out", $0) }
     }
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+    // WebKit also has an `async` form of this, but that can hand over the reply on another thread, which ends the app.
+    func userContentController(
+        _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
         // Only the app's own page may ask for things here.
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == PageFiles.scheme,
               let body = message.body as? Object, let call = body["call"] as? String, let args = body["args"] as? [Any]
-        else { return (nil, "Refused.") }
-        do {
-            return (["ok": true, "value": try await answer(call, Arguments(args)) ?? NSNull()] as Object, nil)
-        } catch {
-            return (Failure(error).forPage, nil)
+        else { return replyHandler(nil, "Refused.") }
+        Task {
+            do {
+                replyHandler(["ok": true, "value": try await answer(call, Arguments(args)) ?? NSNull()] as Object, nil)
+            } catch {
+                replyHandler(Failure(error).forPage, nil)
+            }
         }
     }
 

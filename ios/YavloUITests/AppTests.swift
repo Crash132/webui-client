@@ -4,6 +4,7 @@ import XCTest
 final class AppTests: XCTestCase {
     @MainActor private func wait(for element: XCUIElement) -> XCUIElement {
         if !element.waitForExistence(timeout: 30) {
+            if XCUIApplication().state != .runningForeground { XCTFail("The app stopped while waiting for \(element)") }
             picture("instead")
             let texts = XCUIApplication().webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label)
             XCTFail("\(element) isn't there. There is: \(texts)")

@@ -4,7 +4,7 @@ import Testing
 
 private let config = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true}}"#
 private let sessions = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true, "auth_sessions": true}}"#
-private let me = #"{"id": "1", "name": "Me", "email": "me@example.com", "role": "user"}"#
+private let me = #"{"id": "1", "name": "Me", "email": "me@example.com", "role": "user", "token": "secret"}"#
 
 /// Each has settings and a sign-in of its own.
 private func freshStore() -> Store { Store(profile: "test-\(UUID().uuidString)") }
@@ -34,6 +34,11 @@ struct ClientTests {
         _ = try await client.signIn(["method": "apikey", "key": " key\n"])
         #expect(client.user?["name"] as? String == "Me")
         #expect(try await client.request("GET", "/api/v1/chats/", body: nil) == "[]")
+
+        // The page gets to know about the account, but not the token.
+        #expect(client.user?["token"] == nil)
+        let account = try await client.request("GET", "/api/v1/auths/", body: nil)
+        #expect(account.contains("Me") && !account.contains("secret"))
 
         let next = Client(store: store)
         await next.resume()

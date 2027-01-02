@@ -121,7 +121,7 @@ final class Client {
         _ = try self.auth(from: era)
         guard answer.1.statusCode == 401 else { return answer }
         // Open WebUI also answers 401 for things that don't exist, so ask it whether the sign-in itself is bad.
-        let check = try await send("/api/v1/auths/", token: token, base: base)
+        let check = try await send(Self.accountPath, token: token, base: base)
         _ = try self.auth(from: era)
         guard check.1.statusCode == 401 else { return answer }
         switch auth {
@@ -168,10 +168,18 @@ final class Client {
         onSignedOut("Your sign-in has expired. Sign in again to continue.")
     }
 
+    private static let accountPath = "/api/v1/auths/"
+
+    /// The account, without the token that the server puts in there too. The page mustn't get that.
+    private func account(_ data: Data) throws -> Object {
+        try object(data).filter { $0.key != "token" }
+    }
+
     /// The server's answer as it is, for the page to read.
     func request(_ method: String, _ path: String, body: String?) async throws -> String {
         guard path.hasPrefix("/api/") else { throw Failure(message: "Refused a request outside the API.") }
-        let data = try good(await fetch(path, method: method, json: body.map { Data($0.utf8) }, timeout: 120))
+        var data = try good(await fetch(path, method: method, json: body.map { Data($0.utf8) }, timeout: 120))
+        if path == Self.accountPath { data = try JSONSerialization.data(withJSONObject: account(data)) }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -321,9 +329,9 @@ final class Client {
     /// Loads the account and the fuller config that signed-in users get.
     private func finish(_ era: Int) async throws -> Object {
         let auth = try auth(from: era)
-        var account: Object
+        let account: Object
         do {
-            account = try object(good(await fetch("/api/v1/auths/")))
+            account = try self.account(good(await fetch(Self.accountPath)))
         } catch {
             try mustBe(era)
             guard case .apiKey = auth else { throw error }
@@ -332,7 +340,6 @@ final class Client {
             account = ["id": "", "name": "API key", "email": "", "role": "user"]
         }
         try mustBe(era)
-        account["token"] = nil // The page has no use for it.
         user = account
         if account["role"] as? String == "pending" {
             store.setAuth(nil)
