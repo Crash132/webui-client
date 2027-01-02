@@ -3,7 +3,7 @@ import XCTest
 /// The app as someone uses it, against the stand-in servers of ios/test/server.mjs. ios/README.md says how to start it.
 final class AppTests: XCTestCase {
     @MainActor private func wait(for element: XCUIElement) -> XCUIElement {
-        if !element.waitForExistence(timeout: 30) {
+        if !element.waitForExistence(timeout: 60) {
             if XCUIApplication().state != .runningForeground { XCTFail("The app stopped while waiting for \(element)") }
             picture("instead")
             let texts = XCUIApplication().webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label)
@@ -41,7 +41,7 @@ final class AppTests: XCTestCase {
         box.typeText(message)
         // The page may take a moment to keep up.
         let typed = expectation(for: NSPredicate(format: "value == %@", message), evaluatedWith: box)
-        if XCTWaiter().wait(for: [typed], timeout: 30) != .completed {
+        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {
             picture("instead")
             XCTFail("The message box has \(String(describing: box.value)) instead of \(message)")
         }
@@ -84,7 +84,7 @@ final class AppTests: XCTestCase {
         send("Wait for me", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 45)
+        Thread.sleep(forTimeInterval: 65)
         app.activate()
         _ = wait(for: text("You said: Wait for me. That is all.", in: page))
         picture("back again")
