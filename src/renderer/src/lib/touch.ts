@@ -1,10 +1,10 @@
-/** What a finger can pull around on a phone: the list of chats, and what comes up from below. */
+/** What a finger can pull around on a phone: the list of chats, an artifact, and what comes up from below. */
 
 /** How far a finger goes before it is clear what it is up to. */
 const SLOP = 9
 /** In pixels per millisecond: a flick counts however short it was. */
 const FLICK = 0.35
-/** So close to the side a finger means the list, even on a wide table that could be scrolled. */
+/** So close to the side a finger means the list, or the way back to the chat, even on a wide table that could be scrolled. */
 const EDGE = 24
 /** The way iOS itself moves such things. */
 export const EASING = 'cubic-bezier(.32, .72, 0, 1)'
