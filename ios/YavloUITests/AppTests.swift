@@ -39,6 +39,12 @@ final class AppTests: XCTestCase {
         let box = wait(for: page.textViews["Message"])
         box.tap()
         box.typeText(message)
+        // The page may take a moment to keep up.
+        let typed = expectation(for: NSPredicate(format: "value == %@", message), evaluatedWith: box)
+        if XCTWaiter().wait(for: [typed], timeout: 30) != .completed {
+            picture("instead")
+            XCTFail("The message box has \(String(describing: box.value)) instead of \(message)")
+        }
         page.buttons["Send"].tap()
     }
 

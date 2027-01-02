@@ -18,7 +18,7 @@ jobs:
   app:
     name: ${{ matrix.for }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix: { for: [simulator, iphone] }
@@ -46,12 +46,12 @@ jobs:
         if: matrix.for != 'iphone'
         working-directory: ios
         run: |
-          node test/server.mjs > "$RUNNER_TEMP/servers" &
+          LOUD=1 node test/server.mjs 2> "$RUNNER_TEMP/loud" > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
           xcrun simctl bootstatus "$SIMULATOR"
           set -o pipefail
           TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -parallel-testing-enabled NO -test-iterations 3 -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 
@@ -73,4 +73,8 @@ jobs:
         if: always() && matrix.for == 'simulator'
         run: |
           cat shots/manifest.json
+          sysctl -n hw.ncpu hw.memsize; uptime; top -l 2 -n 12 -o cpu | tail -13
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/result.xcresult" | head -c 20000
+          for t in testNewServer testOldServer; do echo "STEPS $t"; xcrun xcresulttool get test-results activities --test-id "AppTests/$t()" --path "$RUNNER_TEMP/result.xcresult" | grep -E '"(title|startTime)"' | head -c 60000; done
+          echo LOUD; grep -v "ws/socket.io" "$RUNNER_TEMP/loud"; grep -c "ws/socket.io" "$RUNNER_TEMP/loud"; grep "ws/socket.io" "$RUNNER_TEMP/loud" | grep -v sid=
           for f in shots/*.png; do sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" > /dev/null; echo "PICTURE $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done

@@ -27,6 +27,7 @@ export async function startNewServer(patience = 36_000) {
     if (answer.ok && request.url === '/api/chat/completions') void write(answer.data.chat_id, body)
   })
 
+  if (process.env.LOUD) http.prependListener('request', (request) => console.error(new Date().toISOString(), request.method, request.url.slice(0, 90)))
   const live = new Server(http, { path: '/ws/socket.io', transports: ['polling'] })
   live.on('connection', (socket) => {
     socket.on('user-join', ({ auth }, answer) => answer(auth.token === 'secret' ? { id: 'me', name: 'Me' } : null))
