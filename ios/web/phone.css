@@ -229,5 +229,5 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
   .top, .workspace.no-sidebar .top, .workspace.covered .artifact .top, .sidebar-top { height: calc(44px + var(--safe-top)); }
 }
 @media (max-height: 260px) {
-  .workspace > main > .top { display: none; }
+  .workspace > main > .top, .chat:has(.edit textarea:focus) .dock { display: none; }
 }
