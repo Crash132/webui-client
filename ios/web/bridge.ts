@@ -78,6 +78,19 @@ const base64 = (data: Blob): Promise<string> => new Promise((resolve, reject) =>
   reader.readAsDataURL(data)
 })
 
+/**
+ * Pictures that someone copied, which iOS has no way to paste into a box for text. Swift offers it while the cursor is in
+ * the one for messages. From here on, it goes as on a computer.
+ */
+for (const type of ['focusin', 'focusout']) addEventListener(type, ({ target }) =>
+  void native('allowPictures', type === 'focusin' && (target as Element).matches('.composer textarea')))
+
+listen<{ data: string; type: string }>('picture')(({ data, type }) => {
+  const clipboardData = new DataTransfer()
+  clipboardData.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], type.replace('/', '.'), { type }))
+  document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+})
+
 /** A large file goes to Swift in parts, or it would take up several times its size in memory. */
 const PART = 4 << 20
 

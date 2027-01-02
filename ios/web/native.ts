@@ -53,7 +53,7 @@ export async function reply<T>(run: () => Promise<T>): Promise<Reply<T>> {
 
 // -------------------------------------------------------------------- news
 
-type Channel = 'piece' | 'live' | 'artifact' | 'away' | 'back' | 'signed-out'
+type Channel = 'piece' | 'live' | 'artifact' | 'picture' | 'away' | 'back' | 'signed-out'
 
 const handlers = new Map<Channel, Set<(value: any) => void>>()
 

@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 private extension UIView {
@@ -11,11 +12,41 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
     private final class Page: WKWebView {
         /// Where it leaves room for what is behind it.
         var gap: CGRect?
+        /// Whether a picture may go where the cursor is.
+        var allowsPictures = false
+        var onPicture: (Data, String) -> Void = { _, _ in }
 
         /// Without the bar that iOS puts on top of the keyboard. Its arrows and ✓ are for forms, and it takes room from the chat.
         override var inputAccessoryView: UIView? { nil }
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             gap?.contains(point) != true && super.point(inside: point, with: event)
+        }
+
+        /// A picture was copied. Where there are words too, those are meant, unless they are only its address on the web.
+        private var hasPicture: Bool {
+            let copied = UIPasteboard.general
+            return allowsPictures && copied.hasImages && (!copied.hasStrings || copied.hasURLs)
+        }
+
+        // WebKit only pastes text into a box for text, so iOS wouldn't even offer it for a picture.
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            action == #selector(paste(_:)) && hasPicture || super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            guard hasPicture else { return super.paste(sender) }
+            let pictures = (0..<UIPasteboard.general.numberOfItems).compactMap(picture)
+            for (data, type) in pictures { onPicture(data, type) }
+            if pictures.isEmpty, let data = UIPasteboard.general.image?.pngData() { onPicture(data, "image/png") }
+        }
+
+        /// One of several that were copied together. It can be there in more than one format.
+        private func picture(_ item: Int) -> (Data, String)? {
+            for format in [UTType.jpeg, .png, .heic, .gif, .webP] {
+                let data = UIPasteboard.general.data(forPasteboardType: format.identifier, inItemSet: [item])?.first
+                if let data, !data.isEmpty { return (data, format.preferredMIMEType ?? "") }
+            }
+            return nil
         }
     }
 
@@ -49,6 +80,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
         view.backgroundColor = UIColor(named: "Page")
         web.navigationDelegate = self
         web.uiDelegate = self
+        web.onPicture = { [weak self] in self?.tell("picture", ["data": $0.base64EncodedString(), "type": $1]) }
         web.isOpaque = false // Nothing white before the page is there.
         web.backgroundColor = .clear
         web.scrollView.bounces = false // The page itself never scrolls, only what is in it.
@@ -146,6 +178,8 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
         while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
         return front
     }
+
+    func allowPictures(_ may: Bool) { web.allowsPictures = may }
 
     /// Puts an artifact behind the page, which covers it until there is a gap for it.
     func show(_ artifact: UIView) {

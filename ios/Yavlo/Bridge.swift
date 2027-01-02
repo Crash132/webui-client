@@ -97,6 +97,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             let file = try Screen.place(for: args.value(0))
             try Data(base64Encoded: args.value(1) as String)?.write(to: file)
             return await screen?.share(file)
+        case "allowPictures": screen?.allowPictures(try args.value(0))
         case "openExternal":
             if let url = URL(string: try args.value(0)) { screen?.open(url) }
 
