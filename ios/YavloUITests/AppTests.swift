@@ -2,27 +2,23 @@ import XCTest
 
 /// The app as someone uses it, against the stand-in server of ios/test/server.mjs. ios/README.md says how to start it.
 final class AppTests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-        app.launchEnvironment["YAVLO_PROFILE"] = "ui-test-\(UUID().uuidString)"
-    }
-
-    private func wait(for element: XCUIElement) -> XCUIElement {
+    @MainActor private func wait(for element: XCUIElement) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element) isn't there")
         return element
     }
 
-    private func picture(_ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
+    @MainActor private func picture(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIApplication().screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
     }
 
-    func testSignIn() throws {
+    @MainActor func testSignIn() throws {
         guard let server = ProcessInfo.processInfo.environment["YAVLO_SERVER"] else { throw XCTSkip("No server to sign in to.") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["YAVLO_PROFILE"] = "ui-test-\(UUID().uuidString)"
         app.launch()
         let page = app.webViews.firstMatch
         let address = wait(for: page.textFields["Server address"])

@@ -79,7 +79,7 @@ const settings = (): Settings => ({ ...DEFAULT_SETTINGS, ...changed })
 
 // ------------------------------------------------------------- not yet here
 
-/** The steps in ios/README.md that bring each of these. */
+/** See the steps in ios/README.md. */
 const notYet = (what: string): string => `${what} in the iPhone app yet.`
 const refuse = (what: string) => async (): Promise<{ ok: false; status: number; message: string }> => ({ ok: false, status: 0, message: notYet(what) })
 const nothing = (): void => {}
