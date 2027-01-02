@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# The unit tests again, with the swipe.
+# The keyboard, the cursor and a link in an artifact.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [unit] }
+      matrix: { way: [caret, everyday1, everyday2, artifact] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -31,89 +31,8 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npm ci --prefix ios/test
-      - name: Ask where the cursor is
-        if: startsWith(matrix.way, 'caret')
-        run: |
-          sed -i '' -e '$ d' ios/YavloUITests/AppTests.swift
-          cat >> ios/YavloUITests/AppTests.swift <<'END'
-              @MainActor func testCaret() throws {
-                  let (app, page, _) = try connect(to: 1)
-                  let message = wait(for: page.textViews["Message"])
-                  func note(_ what: String) {
-                      sleep(2)
-                      let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'CARET '")).firstMatch.label
-                      let parts = all.components(separatedBy: " || ")
-                      print("NOTE \(what): \(parts[0])")
-                      print("NOTE heard \(what): \((parts.last ?? "").components(separatedBy: " | ").suffix(26).joined(separator: " | "))")
-                  }
-                  func leave() {
-                      page.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.32)).tap()
-                      sleep(2)
-                  }
-                  func tap(_ box: XCUIElement, _ x: Double, _ y: Double, _ what: String) {
-                      box.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
-                      note(what)
-                  }
-                  for (name, box) in [("bare", page.textViews["Box bare"]), ("free", page.textViews["Box free"])] {
-                      tap(box, 0.6, 0.5, "\(name) first tap, right of the text")
-                      leave()
-                      tap(box, 0.6, 0.5, "\(name) again right of the text")
-                      leave()
-                      tap(box, 0.19, 0.5, "\(name) on the second word")
-                      leave()
-                      tap(box, 0.06, 0.5, "\(name) on the first word")
-                      tap(box, 0.6, 0.5, "\(name) right of the text, with the keyboard there")
-                      leave()
-                  }
-                  message.tap()
-                  message.typeText("Hi there")
-                  note("message after typing")
-                  leave()
-                  tap(message, 0.5, 0.5, "message right of the text")
-                  leave()
-                  tap(message, 0.5, 0.2, "message right of the text, high")
-                  leave()
-                  tap(message, 0.5, 0.85, "message right of the text, low")
-                  leave()
-                  tap(message, 0.19, 0.5, "message on the second word")
-                  leave()
-                  tap(message, 0.06, 0.5, "message on the first word")
-                  tap(message, 0.5, 0.5, "message right of the text, with the keyboard there")
-                  message.typeText("\nsecond line")
-                  leave()
-                  tap(message, 0.6, 0.3, "message right of the first of two lines")
-                  leave()
-                  tap(message, 0.6, 0.7, "message right of the second of two lines")
-                  leave()
-                  message.tap()
-                  note("message, two lines, in the middle")
-                  picture("boxes")
-              }
-          }
-          END
-          cat >> ios/web/main.ts <<'END'
-          // --- temporary: where the cursor is
-          const caretNotes: string[] = []
-          const caretNow = (): string => { const el = document.activeElement; return el instanceof HTMLTextAreaElement ? `${el.id || 'message'} ${el.selectionStart}-${el.selectionEnd}/${el.value.length} top ${Math.round(el.getBoundingClientRect().top)}` : `${el?.tagName}` }
-          const caretNote = (why: string): void => { caretNotes.push(`${Math.round(performance.now())} ${why}: ${caretNow()}`); if (caretNotes.length > 60) caretNotes.shift() }
-          document.addEventListener('selectionchange', () => caretNote('selectionchange'))
-          addEventListener('resize', () => caretNote(`resize to ${innerHeight}`))
-          for (const type of ['touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout', 'input'])
-            window.addEventListener(type, (e) => { caretNote(`${type}${'clientY' in e ? ` at ${Math.round((e as MouseEvent).clientX)},${Math.round((e as MouseEvent).clientY)}` : ''}`); setTimeout(() => caretNote(`after ${type}`)) }, true)
-          const caretBoard = document.createElement('div')
-          caretBoard.setAttribute('role', 'img')
-          caretBoard.style.cssText = 'position:fixed;left:5px;top:0;width:3px;height:3px;pointer-events:none;z-index:99'
-          document.body.append(caretBoard)
-          setInterval(() => caretBoard.setAttribute('aria-label', `CARET ${caretNow()} || ` + caretNotes.join(' | ')), 200)
-          // Boxes that nothing of ours has to do with: one as it is, one with everything around it that can be selected.
-          for (const [id, top, around] of [['bare', 130, ''], ['free', 190, '-webkit-user-select:text;user-select:text;']] as const) {
-            const holder = document.createElement('div')
-            holder.style.cssText = `position:fixed;left:25px;top:${top}px;z-index:98;${around}`
-            holder.innerHTML = `<textarea id="${id}" aria-label="Box ${id}" rows="1" style="width:330px;height:40px;padding:7px 10px;font:17px/1.5 system-ui;border:1px solid red;box-sizing:border-box">Hi there</textarea>`
-            document.body.append(holder)
-          }
-          END
-      - name: Record what happens to taps
+      - name: Record what happens
+        env: { WAY: '${{ matrix.way }}' }
         run: |
           cat >> ios/web/main.ts <<'END'
           // --- temporary: what the page gets to hear of each tap
@@ -137,12 +56,161 @@ jobs:
           document.body.append(board)
           setInterval(() => board.setAttribute('aria-label', `LOG at ${Math.round(performance.now())}: ` + heard.join(' | ')), 1000)
           END
-          python3 -I - <<'END'
-          p='ios/YavloUITests/AppTests.swift'; s=open(p).read(); a='            picture("instead")\n'; assert s.count(a)==2
-          s=s.replace(a,a+'            print("NOTE heard \\(XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'LOG \'")).firstMatch.label)")\n')
-          open(p,'w').write(s)
+          cat >> ios/web/main.ts <<'END'
+          // --- temporary: where the cursor is, and how large the page is
+          const caretNotes: string[] = []
+          const caretNow = (): string => {
+            const el = document.activeElement
+            const box = document.querySelector('.composer textarea')?.getBoundingClientRect()
+            const on = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? `${el.selectionStart}-${el.selectionEnd}/${el.value.length}` : `${el?.tagName}`
+            return `${on} box ${Math.round(box?.top ?? -1)}-${Math.round(box?.bottom ?? -1)} of ${innerHeight}, seen ${Math.round(visualViewport!.height)}+${Math.round(visualViewport!.offsetTop)}, page ${document.documentElement.clientHeight} scrolled ${Math.round(scrollY)}`
+          }
+          const caretNote = (why: string): void => { caretNotes.push(`${Math.round(performance.now())} ${why}: ${caretNow()}`); if (caretNotes.length > 70) caretNotes.shift() }
+          document.addEventListener('selectionchange', () => caretNote('selectionchange'))
+          addEventListener('resize', () => caretNote('resize'))
+          visualViewport!.addEventListener('resize', () => caretNote('seen resize'))
+          visualViewport!.addEventListener('scroll', () => caretNote('seen scroll'))
+          for (const type of ['touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout', 'input', 'paste'])
+            window.addEventListener(type, (e) => { caretNote(`${type}${'clientY' in e ? ` at ${Math.round((e as MouseEvent).clientX)},${Math.round((e as MouseEvent).clientY)}` : ''}`); setTimeout(() => caretNote(`after ${type}`)) }, true)
+          const caretBoard = document.createElement('div')
+          caretBoard.setAttribute('role', 'img')
+          caretBoard.style.cssText = 'position:fixed;left:5px;top:0;width:3px;height:3px;pointer-events:none;z-index:99'
+          document.body.append(caretBoard)
+          setInterval(() => caretBoard.setAttribute('aria-label', `CARET ${caretNow()} || ` + caretNotes.join(' | ')), 200)
           END
-          git diff --stat
+          cat > /tmp/caret.swift <<'END'
+
+              @MainActor private func caret(_ what: String, _ last: Int = 24) {
+                  sleep(1)
+                  let all = XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'CARET '")).firstMatch.label
+                  let parts = all.components(separatedBy: " || ")
+                  print("NOTE \(what): \(parts[0])")
+                  print("NOTE heard \(what): \((parts.last ?? "").components(separatedBy: " | ").suffix(last).joined(separator: " | "))")
+              }
+
+              @MainActor func testCaret() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  let message = wait(for: page.textViews["Message"])
+                  let keyboard = app.keyboards.firstMatch
+                  func gap() { print("NOTE gap between the box and the keyboard: \(keyboard.frame.minY - message.frame.maxY)") }
+                  /// Nothing is there that could be tapped.
+                  func leave() {
+                      page.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 230, dy: 95)).tap()
+                      print("NOTE keyboard gone: \(keyboard.waitForNonExistence(timeout: 20))")
+                      sleep(1)
+                  }
+                  func enter() { message.tap(); _ = wait(for: keyboard) }
+                  enter()
+                  caret("first tap")
+                  gap()
+                  message.typeText("Hi there")
+                  caret("typed")
+                  gap()
+                  for round in 1...5 {
+                      leave()
+                      caret("left \(round)", 3)
+                      enter()
+                      caret("round \(round)")
+                      gap()
+                  }
+                  picture("upright")
+                  message.typeText(" again")
+                  caret("typed after round 5", 8)
+                  page.buttons["Send"].tap()
+                  _ = wait(for: text("That is all.", in: page))
+                  caret("sent", 8)
+                  XCUIDevice.shared.orientation = .landscapeLeft
+                  sleep(3)
+                  caret("lying down with the keyboard", 8)
+                  gap()
+                  picture("lying down")
+                  leave()
+                  caret("lying, left", 4)
+                  enter()
+                  caret("lying, tap", 8)
+                  gap()
+                  XCUIDevice.shared.orientation = .portrait
+                  sleep(3)
+                  caret("upright again", 8)
+                  gap()
+                  XCUIDevice.shared.press(.home)
+                  sleep(3)
+                  app.activate()
+                  sleep(2)
+                  caret("back from the Home Screen", 8)
+                  print("NOTE keyboard there: \(keyboard.exists)")
+                  picture("back from the Home Screen")
+                  if keyboard.exists { gap(); leave() }
+                  enter()
+                  caret("tap after coming back", 8)
+                  gap()
+              }
+          }
+          END
+          cat > /tmp/patch.py <<'END'
+          # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
+          import sys
+          way=sys.argv[1]
+          def edit(p,*pairs):
+              s=open(p).read()
+              for old,new in pairs:
+                  assert s.count(old)==1,(p,s.count(old),old); s=s.replace(old,new)
+              open(p,'w').write(s)
+          tests='ios/YavloUITests/AppTests.swift'
+          s=open(tests).read(); a='            picture("instead")\n'; assert s.count(a)==2
+          heard='XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch.label'
+          s=s.replace(a,a+'            print("NOTE heard \\(%s)")\n            print("NOTE heard \\(%s)")\n' % (heard%'LOG',heard%'CARET'))
+          if way.startswith('everyday'):
+              old='        message.typeText(" again")\n'; assert s.count(old)==1
+              s=s.replace(old,'        caret("before typing", 60)\n'+old)
+          if way.startswith('caret') or way.startswith('everyday'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
+          if way.startswith('artifact'):
+              old='        picture("back in the chat")\n'; assert s.count(old)==1
+              s=s.replace(old,old+'''
+                  // Typing in an artifact.
+                  wait(for: button("Packing list", in: app)).tap()
+                  let note = wait(for: app.textFields["Note"])
+                  print("NOTE note before \\(note.frame)")
+                  note.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  sleep(2)
+                  note.typeText("Socks")
+                  sleep(1)
+                  picture("typing in an artifact")
+                  print("NOTE note \\(note.frame) keyboard \\(app.keyboards.firstMatch.frame) value \\(String(describing: note.value)) heading \\(app.staticTexts["Item 1 on the list"].frame)")
+                  app.staticTexts["Item 119 on the list"].tap()
+                  sleep(3)
+                  print("NOTE note after \\(note.frame) keyboard \\(app.keyboards.firstMatch.exists)")
+                  picture("no longer typing")
+          ''')
+          open(tests,'w').write(s)
+          if way.startswith('artifact'):
+              edit('ios/Yavlo/Artifact.swift',
+                ('    private func policy(for url: URL, _ action: WKNavigationAction) -> WKNavigationActionPolicy {\n','''    private func policy(for url: URL, _ action: WKNavigationAction) -> WKNavigationActionPolicy {
+                  let (from, to) = (action.sourceFrame, action.targetFrame)
+                  NSLog("YAVLO policy %@ type %d | from %@ main %d | to %@ main %d | touched %.2f ago | frame %@", url.absoluteString, action.navigationType.rawValue,
+                        from.request.url?.absoluteString ?? "nil", from.isMainFrame ? 1 : 0, to?.request.url?.absoluteString ?? "nil", to?.isMainFrame == true ? 1 : 0, -touched.timeIntervalSinceNow, frame?.request.url?.absoluteString ?? "nil")
+          '''),
+                ('        guard message.webView === web, let news = message.body as? Object else { return }\n','''        guard message.webView === web, let news = message.body as? Object else { return }
+                  NSLog("YAVLO message %@ main %d", String(describing: news["type"]), message.frameInfo.isMainFrame ? 1 : 0)
+          '''),
+                ('    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {\n','''    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
+                  NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
+          '''))
+          edit('ios/Yavlo/Screen.swift',('        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }\n','''        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }
+                  let name = news.name.rawValue, focus = web.hasFocus
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                      let scroll = self.web.scrollView
+                      NSLog("YAVLO keyboard %@ for the page %d: page %@ guide %@ inset %@ offset %@ size %@", name, focus ? 1 : 0, NSCoder.string(for: self.web.frame), NSCoder.string(for: self.view.keyboardLayoutGuide.layoutFrame),
+                            NSCoder.string(for: scroll.adjustedContentInset), NSCoder.string(for: scroll.contentOffset), NSCoder.string(for: scroll.contentSize))
+                  }
+          '''))
+
+          if way.startswith('artifact'):
+              edit('scripts/lib/artifacts.mjs',("`<p>Item ${i + 1} on the list</p>`).join('\\n')}\n","`<p>Item ${i + 1} on the list</p>`).join('\\n')}<input aria-label=\"Note\" style=\"font-size:16px\">\n"))
+          END
+          python3 -I /tmp/patch.py "$WAY" && git diff --stat
       - run: npx vite build ios/web
       - name: A photo that is stored lying on its side
         if: startsWith(matrix.way, 'photo')
@@ -499,7 +567,10 @@ jobs:
           calm
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          unit) only="-skip-testing:YavloUITests";;
+          caret) only="-only-testing:YavloUITests/AppTests/testCaret";;
+          everyday1) only="-only-testing:YavloUITests/AppTests/testEveryday";;
+          everyday2) only="-only-testing:YavloUITests/AppTests/testEveryday";;
+          artifact) only="-only-testing:YavloUITests/AppTests/testArtifact";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
@@ -514,12 +585,14 @@ jobs:
           echo "STEPS of round 1"; grep -E "^ +t = " "$RUNNER_TEMP/round1.log" | cut -c1-210
           pictures "$RUNNER_TEMP/round1.xcresult" ""
           for f in shots/*.txt; do echo "TEXT $f"; head -c 30000 "$f"; done 2>/dev/null
-          if [ $code -ne 0 ]; then
+          if true; then
             echo "WHAT IOS SAYS"
             logs() { xcrun simctl spawn "$SIMULATOR" log show --last 25m --style compact --predicate "$1" 2> /dev/null | cut -c1-"$2" | tail -"$3"; }
             logs '(process == "Yavlo" OR process BEGINSWITH "com.apple.WebKit") AND (messageType == error OR messageType == fault) AND NOT subsystem CONTAINS "Accessibility" AND NOT sender == "CoreHaptics"' 330 100
             echo "TAPS, AS WEBKIT SEES THEM"
             logs 'process == "Yavlo" AND subsystem == "com.apple.WebKit" AND category IN {"ViewGestures", "TextInput", "TextInteraction"}' 220 260
+            echo "WHAT MY CODE SAYS"
+            logs 'process == "Yavlo" AND eventMessage BEGINSWITH "YAVLO "' 700 200
             echo "CONNECTIONS"
             logs 'process == "Yavlo" AND subsystem IN {"com.apple.CFNetwork", "com.apple.network"}' 260 260
           fi
