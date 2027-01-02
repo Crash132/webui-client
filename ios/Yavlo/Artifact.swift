@@ -68,6 +68,7 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.backgroundColor = UIColor { @Sendable look in look.userInterfaceStyle == .dark ? UIColor(white: 0x17 / 255, alpha: 1) : .white }
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.scrollsToTop = false
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pull))
         edge.edges = .left
         edge.delegate = self
@@ -111,6 +112,10 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         case .ended: tell(["type": "finger", "step": "touchend", "x": place.x, "y": place.y])
         default: tell(["type": "finger", "step": "touchcancel", "x": place.x, "y": place.y])
         }
+    }
+
+    func scrollToTop() {
+        if let frame { web.evaluateJavaScript(Screen.goToTop, in: frame, in: Self.world) }
     }
 
     /// Nothing in it scrolls before it is clear that the finger doesn't want that.

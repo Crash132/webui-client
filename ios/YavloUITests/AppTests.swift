@@ -71,6 +71,13 @@ final class AppTests: XCTestCase {
         page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// A tap on the clock goes back to the top, as everywhere in iOS.
+    @MainActor private func goToTop(toSee first: XCUIElement) {
+        XCTAssertFalse(first.isHittable, "\(first) didn't go anywhere.")
+        XCUIApplication().coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 66, dy: 30)).tap()
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 60), "\(first) didn't come back.")
+    }
+
     /// Signs in to one of the older servers.
     @MainActor private func signIn(to page: XCUIElement) {
         wait(for: page.buttons["Use an API key"]).tap()
@@ -181,7 +188,8 @@ final class AppTests: XCTestCase {
         check(message, has: "Hi there")
         text("You said", in: page).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 60))
-        message.tap()
+        // Behind the text, to go on there. Otherwise a test taps on its first letter.
+        message.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         _ = wait(for: app.keyboards.firstMatch)
         message.typeText(" again")
         check(message, has: "Hi there again")
@@ -201,6 +209,8 @@ final class AppTests: XCTestCase {
         wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me '")).firstMatch).tap()
         wait(for: page.buttons["Dark"]).tap()
         picture("settings")
+        page.swipeUp()
+        goToTop(toSee: page.buttons["Dark"])
         page.buttons["Close"].tap()
         wait(for: page.buttons["Hide sidebar"]).tap()
 
@@ -308,8 +318,10 @@ final class AppTests: XCTestCase {
         let app = try connectToArtifacts()
         wait(for: app.buttons["Make me a packing list"]).tap()
         wait(for: button("Packing list", in: app)).tap()
-        _ = wait(for: app.staticTexts["Item 1 on the list"])
+        let first = wait(for: app.staticTexts["Item 1 on the list"])
         picture("artifact")
+        app.swipeUp()
+        goToTop(toSee: first)
 
         // What it saves is there once it starts over.
         app.buttons["Tick"].tap()

@@ -7,7 +7,7 @@ private extension UIView {
 }
 
 /// The whole app on screen: one web view with the interface that the desktop app has too.
-final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScrollViewDelegate {
     private final class Page: WKWebView {
         /// Where it leaves room for what is behind it.
         var gap: CGRect?
@@ -22,6 +22,8 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let store: Store
     private let bridge: Bridge
     private let web: Page
+    /// Hears about a tap on the clock. iOS only tells something that scrolls, and only if nothing else does that wants to know.
+    private let clock = UIScrollView()
     private lazy var endAtKeyboard = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
 
     init() {
@@ -49,9 +51,17 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         web.backgroundColor = .clear
         web.scrollView.bounces = false // The page itself never scrolls, only what is in it.
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.scrollsToTop = false
         #if DEBUG
         web.isInspectable = true
         #endif
+        clock.delegate = self
+        clock.contentInsetAdjustmentBehavior = .never
+        clock.frame = view.bounds
+        clock.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        clock.contentSize = CGSize(width: 1, height: 10_000)
+        clock.contentOffset.y = 1 // At its top, there would be nothing to do for it.
+        view.addSubview(clock)
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         // The page reaches the edges of the screen and leaves room for the camera and the like by itself; see
@@ -106,6 +116,22 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     func tell(_ channel: String, _ value: Any) {
         web.callAsyncJavaScript("await window.hearNative?.(channel, value)", arguments: ["channel": channel, "value": value], in: nil, in: .page)
     }
+
+    /// As everywhere in iOS, a tap on the clock goes back to the top. Here it is some part of the page that scrolls.
+    func scrollViewShouldScrollToTop(_ clock: UIScrollView) -> Bool {
+        if web.gap == nil { web.evaluateJavaScript(Self.goToTop) } else { bridge.scrollArtifactToTop() }
+        return false
+    }
+
+    /// For what is in the middle of a page. It leaves the end of a chat at once, or that would go on following a reply.
+    static let goToTop = """
+        for (let it = document.elementFromPoint(innerWidth / 2, innerHeight / 2); it; it = it.parentElement) {
+          if (it.scrollTop <= 0) continue
+          it.scrollTop -= 60
+          it.scrollTo({ top: 0, behavior: 'smooth' })
+          break
+        }
+        """
 
     /// What is on top right now, for showing something on.
     var front: UIViewController {

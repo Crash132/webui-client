@@ -59,6 +59,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         screen?.tell("back", NSNull())
     }
 
+    func scrollArtifactToTop() { artifact?.scrollToTop() }
+
     private func answer(_ call: String, _ args: Arguments) async throws -> Any? {
         switch call {
         case "state":
