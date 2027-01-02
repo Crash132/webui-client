@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { for: [YavloTests, YavloUITests, iphone] }
+      matrix: { for: [simulator, iphone] }
     steps:
       - uses: actions/checkout@v7
       # It takes minutes to start on these machines, so that goes on during the rest.
@@ -45,7 +45,7 @@ jobs:
           until [ -s "$RUNNER_TEMP/server" ]; do sleep 1; done
           set -o pipefail
           TEST_RUNNER_YAVLO_SERVER=$(cat "$RUNNER_TEMP/server") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
-            -only-testing ${{ matrix.for }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 
@@ -55,15 +55,15 @@ jobs:
         run: xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
 
       - name: Say why the app stopped
-        if: failure() && matrix.for == 'YavloUITests'
+        if: failure() && matrix.for == 'simulator'
         run: tail -n +2 ~/Library/Logs/DiagnosticReports/Yavlo-*.ips | head -c 20000
       - name: Save the pictures of the screen
-        if: always() && matrix.for == 'YavloUITests'
+        if: always() && matrix.for == 'simulator'
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path shots
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.for == 'YavloUITests'
+        if: always() && matrix.for == 'simulator'
         with: { name: screenshots-iphone, path: shots/, if-no-files-found: ignore }
       - name: Temporary, show the pictures in the log
-        if: always() && matrix.for == 'YavloUITests'
+        if: always() && matrix.for == 'simulator'
         working-directory: shots
         run: for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$f.jpg" >/dev/null; echo "PICTURE $f $(base64 < "$f.jpg" | tr -d '\n')"; done; cat manifest.json | grep -i name
