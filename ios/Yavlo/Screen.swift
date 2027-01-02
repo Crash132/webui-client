@@ -1,6 +1,11 @@
 import UIKit
 import WebKit
 
+private extension UIView {
+    /// Whether what someone types goes here.
+    var hasFocus: Bool { isFirstResponder || subviews.contains(where: \.hasFocus) }
+}
+
 /// The whole app on screen: one web view with the interface that the desktop app has too.
 final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private final class Page: WKWebView {
@@ -65,6 +70,12 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         center.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(moveKeyboard), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(moveKeyboard), name: UIResponder.keyboardWillHideNotification, object: nil)
+        // WebKit makes room for the keyboard as well, in case its web view is behind it. With both, there would be a hole as
+        // high as the keyboard.
+        for news in [
+            UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification,
+            UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification
+        ] { center.removeObserver(web, name: news, object: nil) }
         web.load(URLRequest(url: PageFiles.start))
     }
 
@@ -72,9 +83,9 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     @objc private func comeBack() { bridge.comeBack() }
 
     /// Without a keyboard its guide is at the bottom of the safe area, and the page goes on below that. So it only counts
-    /// while there is one.
+    /// while there is one, and if it is for the page. An artifact sees to that by itself, like any other web view.
     @objc private func moveKeyboard(_ news: Notification) {
-        endAtKeyboard.isActive = news.name == UIResponder.keyboardWillShowNotification
+        endAtKeyboard.isActive = news.name == UIResponder.keyboardWillShowNotification && web.hasFocus
         let duration = news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
         // The way the keyboard itself moves.
         let curve = news.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
