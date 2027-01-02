@@ -239,17 +239,29 @@ final class AppTests: XCTestCase {
     /// The photos to choose from are shown by another app. About its parts, a test only gets to know where they are.
     @MainActor private func press(_ element: XCUIElement) { element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
 
-    /// A photo arrives no larger than models look at, and can be passed on from the chat.
+    /// A photo arrives no larger than models look at, and can be passed on from the chat. A picture that was copied can be pasted.
     @MainActor func testPhoto() throws {
         let (app, page, _) = try connect(to: 1)
-        wait(for: page.buttons["Attach files"]).tap()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200), format: format).image {
+            UIColor.systemTeal.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+        }
+        let message = wait(for: page.textViews["Message"])
+        message.tap()
+        _ = wait(for: app.keyboards.firstMatch)
+        message.press(forDuration: 1.5)
+        wait(for: app.descendants(matching: .any)["Paste"].firstMatch).tap()
+        _ = wait(for: button("Remove ", in: app))
+        page.buttons["Attach files"].tap()
         wait(for: app.buttons["Photo Library"]).tap()
         press(wait(for: app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch))
         picture("photos")
         press(wait(for: app.buttons["Add"]))
-        _ = wait(for: button("Remove ", in: app))
+        _ = wait(for: app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).element(boundBy: 1))
         send("Look", in: page)
-        _ = wait(for: text("2048", in: page))
+        _ = wait(for: text("with 320 × 200 and 2048", in: page))
         picture("photo in a chat")
         wait(for: button("View ", in: app)).tap()
         wait(for: page.buttons["Share"]).tap()
