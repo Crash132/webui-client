@@ -1370,7 +1370,12 @@ function goBack(): void {
   if (artifact) void openArtifact(artifact.id, artifact.title)
 }
 
-/** When the window comes back: catch up with other devices, and finish saves that failed. */
+/** Whether anything couldn't be loaded or saved, as while the server is out of reach. */
+const lacksSomething = ({ chatsError, modelsError, codeError, folderChats, open }: State): boolean =>
+  !!(chatsError || modelsError || codeError) || Object.values(folderChats).some(({ error }) => error) ||
+  Object.values(open).some(({ loadError, saveError }) => loadError || saveError)
+
+/** When the window or the connection comes back: catch up with other devices, and finish saves that failed. */
 export function catchUp(): void {
   if (state.phase !== 'ready') return
   for (const chat of Object.values(state.open)) if (chat.saveError && !chat.streaming) void save(chat.key)
@@ -1991,7 +1996,11 @@ function receiveLive({ id, events, answered }: Live): void {
     compacting.clear()
     // Catch up on whatever was missed.
     for (const messageId of runs.keys()) void check(messageId)
-    if (id) { artifacts.catchUp(); saveModels() }
+    if (id) {
+      artifacts.catchUp()
+      if (lacksSomething(state)) catchUp() // So that nobody has to ask for it again.
+      else saveModels()
+    }
   }
   const drafts = new Map<string, Draft>()
   for (const event of events ?? []) {

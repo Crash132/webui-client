@@ -126,11 +126,11 @@ function Workspace() {
     }
     const signs = isPhone ? [] : ['pointermove', 'pointerdown', 'keydown', 'wheel']
     addEventListener('keydown', onKey)
-    addEventListener('focus', catchUp)
+    for (const sign of ['focus', 'online']) addEventListener(sign, catchUp)
     for (const sign of signs) addEventListener(sign, back, { passive: true })
     return () => {
       removeEventListener('keydown', onKey)
-      removeEventListener('focus', catchUp)
+      for (const sign of ['focus', 'online']) removeEventListener(sign, catchUp)
       for (const sign of signs) removeEventListener(sign, back)
     }
   }, [])

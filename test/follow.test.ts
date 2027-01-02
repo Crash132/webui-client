@@ -94,6 +94,32 @@ test('changes show when the window comes back and when a new chat starts', async
   assert.equal(app.getState().app!.server!.config.features.enable_image_generation, false)
 })
 
+test('once the server is in reach again, what was missing comes by itself', async () => {
+  const { server, app, say } = await setUp()
+  const id = server.addChat('Trip', { chat: { models: ['plain'], history: { currentId: 'q', messages: { q: { id: 'q', parentId: null, childrenIds: [], role: 'user', content: 'Where to?', timestamp: 1 } } } } })
+  const problems = (): unknown[] => {
+    const { current, open, chatsError, modelsError } = app.getState()
+    return [open[current]!.loadError, chatsError, modelsError]
+  }
+  server.emit({ id: null })
+  server.broken = { request: '', status: 0, message: 'You are offline.' }
+  app.catchUp()
+  await app.openChat(id)
+  await until('the errors', () => problems().every((error) => error === 'You are offline.'))
+  server.broken = null
+  server.emit({ id: 'again' })
+  await until('the chat', () => app.currentChat(app.getState()).history.messages.q)
+  await until('the rest', () => problems().every((error) => error === null))
+
+  // With nothing missing, there is no need to load everything again.
+  await say()
+  const before = loads(server)
+  server.emit({ id: null })
+  server.emit({ id: 'once more' })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(loads(server), before)
+})
+
 test('a model that calls its tools itself can always make images', async () => {
   const { server, app, say } = await setUp()
   assert.equal((await say()).features.image_generation, true, 'also if they are not on by default')

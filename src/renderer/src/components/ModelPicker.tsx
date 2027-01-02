@@ -14,7 +14,7 @@ export function ModelPicker() {
   const preferred = useStore((s) => s.app?.settings.defaultModel)
   const [query, setQuery] = useState('')
   const model = models.find((m) => m.id === selected)
-  const name = model?.name ?? (code ? codeModelName(chat) : selected || (loading ? 'Loading…' : error ? 'Models unavailable' : 'No models'))
+  const name = model?.name ?? (code ? codeModelName(chat) : selected || (models.length ? 'Choose a model' : loading ? 'Loading…' : error ? 'Models unavailable' : 'No models'))
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = models.filter((m) => words.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)))
 
