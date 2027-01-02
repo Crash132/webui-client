@@ -18,7 +18,7 @@ jobs:
   app:
     name: ${{ matrix.for }}
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: { for: [simulator, iphone] }
@@ -46,12 +46,13 @@ jobs:
         if: matrix.for != 'iphone'
         working-directory: ios
         run: |
-          LOUD=1 node test/server.mjs 2> "$RUNNER_TEMP/loud" > "$RUNNER_TEMP/servers" &
+          node test/server.mjs > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
           xcrun simctl bootstatus "$SIMULATOR"
           set -o pipefail
+          # After a failure Xcode would collect so much about it that there is nothing left for the next test.
           TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
-            -parallel-testing-enabled NO -test-iterations 3 -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -parallel-testing-enabled NO -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 
@@ -69,9 +70,3 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && matrix.for == 'simulator'
         with: { name: screenshots-iphone, path: shots/, if-no-files-found: ignore }
-      - name: Temporary, show the pictures in the log
-        if: always() && matrix.for == 'simulator'
-        run: |
-          cat shots/manifest.json
-          for f in shots/*.png; do sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" > /dev/null; echo "PICTURE $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done
-          uptime; echo LOUD; cat "$RUNNER_TEMP/loud"

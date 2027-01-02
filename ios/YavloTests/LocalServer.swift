@@ -11,8 +11,8 @@ final class LocalServer {
     }
     struct Response {
         var status = 200, headers: [String: String] = [:], body = ""
-        /// The body in parts, with some time in between.
-        var parts: [Data] = []
+        /// The body in parts, with some time in between. The last one waits until it may be sent.
+        var parts: [Data] = [], mayEnd: () -> Bool = { true }
         /// Hangs up instead of answering.
         var isMissing = false
         static func json(_ body: String, status: Int = 200) -> Response { Response(status: status, body: body) }
@@ -83,8 +83,8 @@ final class LocalServer {
         if response.parts.isEmpty { headers["Content-Length"] = String(response.body.utf8.count) }
         let head = "HTTP/1.1 \(response.status) Test\r\n" + headers.map { "\($0): \($1)\r\n" }.joined() + "\r\n"
         connection.send(content: Data((head + response.body).utf8), completion: .contentProcessed { _ in })
-        for part in response.parts {
-            try? await Task.sleep(for: .milliseconds(100))
+        for (index, part) in response.parts.enumerated() {
+            repeat { try? await Task.sleep(for: .milliseconds(100)) } while index == response.parts.count - 1 && !response.mayEnd()
             connection.send(content: part, completion: .contentProcessed { _ in })
         }
         if keepsConnections, response.parts.isEmpty { return read(connection, request.connection, Data()) }

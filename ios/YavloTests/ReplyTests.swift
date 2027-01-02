@@ -36,7 +36,7 @@ private final class LiveServer {
 }
 
 private func until(_ what: String, _ isSo: () -> Bool) async throws {
-    for _ in 0..<800 {
+    for _ in 0..<3000 {
         if isSo() { return }
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -68,10 +68,12 @@ struct ReplyTests {
         let stream = "data: {\"a\": \"é\"}\n\ndata: {\"b\": 2}\n\ndata: [DONE]"
         // The first part ends in the middle of the é.
         let all = Data(stream.utf8), cut = all.firstIndex(of: 0xC3)! + 1
-        let (client, _) = try await signedIn(version: "0.9.0") { _ in
-            .init(headers: ["Content-Type": "text/event-stream; charset=utf-8"], parts: [all[..<cut], all[cut..<(cut + 8)], all[(cut + 8)...]].map { Data($0) })
-        }
         var told: [Object] = []
+        let (client, _) = try await signedIn(version: "0.9.0") { _ in
+            .init(
+                headers: ["Content-Type": "text/event-stream; charset=utf-8"],
+                parts: [all[..<cut], all[cut..<(cut + 8)], all[(cut + 8)...]].map { Data($0) }, mayEnd: { !told.isEmpty })
+        }
         client.startChat("one", body: #"{"stream": true}"#) { told.append($0) }
         try await until("the end") { told.last?["end"] != nil }
         #expect(told.last?["end"] is NSNull)

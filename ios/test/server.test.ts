@@ -1,29 +1,50 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { io } from 'socket.io-client'
 // @ts-expect-error It has no types.
 import { startNewServer } from './server.mjs'
 
-test('the new server writes a reply word by word, and keeps it', async () => {
+async function connect(t: TestContext) {
   const { url, close } = await startNewServer()
-  const socket = io(url, { path: '/ws/socket.io', transports: ['polling'] })
-  try {
-    assert.equal((await socket.emitWithAck('user-join', { auth: { token: 'secret' } })).id, 'me')
-    const ask = async (method: string, path: string, body?: object): Promise<any> =>
-      (await fetch(url + path, { method, headers: { authorization: 'Bearer secret' }, body: body && JSON.stringify(body) })).json()
-    let text = ''
-    const ended = new Promise<void>((resolve) => socket.on('events', ({ data: { data } }) => {
-      text += data.delta ?? ''
-      if (data.done) resolve()
-    }))
-    const { chat_id } = await ask('POST', '/api/chat/completions', {
-      id: 'reply', model: 'plain', parent_id: null, params: {}, user_message: { id: 'question', content: 'Hi', models: ['plain'] }
-    })
-    await ended
-    assert.equal(text, 'You said: Hi. That is all.')
-    assert.equal((await ask('GET', `/api/v1/chats/${chat_id}`)).chat.history.messages.reply.content, text)
-  } finally {
-    socket.close()
-    close()
+  const socket = io(url, { path: '/ws/socket.io', transports: ['polling'], reconnectionDelay: 100 })
+  t.after(() => { socket.close(); close() })
+  const ask = async (method: string, path: string, body?: object): Promise<any> =>
+    (await fetch(url + path, { method, headers: { authorization: 'Bearer secret' }, body: body && JSON.stringify(body) })).json()
+  return {
+    url, socket,
+    next: (event: string) => new Promise<void>((resolve) => { socket.once(event, () => resolve()) }),
+    send: async (content: string): Promise<string> => (await ask('POST', '/api/chat/completions', {
+      id: 'reply', model: 'plain', parent_id: null, params: {}, user_message: { id: 'question', content, models: ['plain'] }
+    })).chat_id,
+    saved: async (chatId: string): Promise<string> => (await ask('GET', `/api/v1/chats/${chatId}`)).chat.history.messages.reply.content
   }
+}
+
+test('the new server writes a reply word by word, and keeps it', async (t) => {
+  const { socket, send, saved } = await connect(t)
+  assert.equal((await socket.emitWithAck('user-join', { auth: { token: 'secret' } })).id, 'me')
+  let text = ''
+  const ended = new Promise<void>((resolve) => socket.on('events', ({ data: { data } }) => {
+    text += data.delta ?? ''
+    if (data.done) resolve()
+  }))
+  const chatId = await send('Hi')
+  await ended
+  assert.equal(text, 'You said: Hi. That is all.')
+  assert.equal(await saved(chatId), text)
+})
+
+test('asked to wait, it finishes the reply once told to, out of reach of everyone', async (t) => {
+  const { url, socket, next, send, saved } = await connect(t)
+  await next('connect')
+  const gone = next('disconnect')
+  const chatId = await send('Wait')
+  const finished = fetch(url + '/finish')
+  await gone
+  assert.equal(await saved(chatId), '')
+  const back = next('connect')
+  socket.connect()
+  await back
+  assert.equal(await saved(chatId), 'You said: Wait. That is all.')
+  assert.equal((await finished).status, 200)
 })

@@ -19,8 +19,8 @@ final class AppTests: XCTestCase {
         add(picture)
     }
 
-    /// The app, and the page in it, with a fresh start on one of the servers.
-    @MainActor private func connect(to server: Int) throws -> (XCUIApplication, XCUIElement) {
+    /// The app with a fresh start on one of the servers, the page in it, and the server's address.
+    @MainActor private func connect(to server: Int) throws -> (XCUIApplication, XCUIElement, String) {
         guard let servers = ProcessInfo.processInfo.environment["YAVLO_SERVERS"]?.split(separator: " ") else { throw XCTSkip("No servers to sign in to.") }
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -29,22 +29,28 @@ final class AppTests: XCTestCase {
         let page = app.webViews.firstMatch
         let address = wait(for: page.textFields["Server address"])
         picture("connect")
-        address.tap()
-        address.typeText(String(servers[server]))
+        type(String(servers[server]), into: address)
         page.buttons["Connect"].tap()
-        return (app, page)
+        return (app, page, String(servers[server]))
+    }
+
+    /// Types once the keyboard is there, as people do. To a test, a box is ready as soon as the page has its cursor in it.
+    /// WebKit only asks for the keyboard after that, and until then what is typed gets lost. On a slow machine that takes a while.
+    @MainActor private func type(_ text: String, into box: XCUIElement) {
+        box.tap()
+        _ = wait(for: XCUIApplication().keyboards.firstMatch)
+        box.typeText(text)
+        // The page may take a moment to keep up. It shows a key as dots.
+        let whole = NSPredicate(format: "value == %@ OR value == %@", text, String(repeating: "•", count: text.count))
+        let typed = expectation(for: whole, evaluatedWith: box)
+        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {
+            picture("instead")
+            XCTFail("\(box) has \(String(describing: box.value)) instead of \(text)")
+        }
     }
 
     @MainActor private func send(_ message: String, in page: XCUIElement) {
-        let box = wait(for: page.textViews["Message"])
-        box.tap()
-        box.typeText(message)
-        // The page may take a moment to keep up.
-        let typed = expectation(for: NSPredicate(format: "value == %@", message), evaluatedWith: box)
-        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {
-            picture("instead")
-            XCTFail("The message box has \(String(describing: box.value)) instead of \(message)")
-        }
+        type(message, into: wait(for: page.textViews["Message"]))
         page.buttons["Send"].tap()
     }
 
@@ -53,11 +59,9 @@ final class AppTests: XCTestCase {
     }
 
     @MainActor func testOldServer() throws {
-        let (app, page) = try connect(to: 0)
+        let (app, page, _) = try connect(to: 0)
         wait(for: page.buttons["Use an API key"]).tap()
-        let key = wait(for: page.secureTextFields.firstMatch)
-        key.tap()
-        key.typeText("sk-test-key")
+        type("sk-test-key", into: wait(for: page.secureTextFields.firstMatch))
         picture("sign in")
         page.buttons["Sign in"].tap()
 
@@ -75,16 +79,17 @@ final class AppTests: XCTestCase {
     }
 
     @MainActor func testNewServer() throws {
-        let (app, page) = try connect(to: 1)
+        let (app, page, server) = try connect(to: 1)
         send("Hi there", in: page)
         _ = wait(for: text("You said: Hi there. That is all.", in: page))
         picture("live reply")
 
-        // By the time the app is back, iOS has made it hang up, and the server has finished the reply.
         send("Wait for me", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 65)
+        // The server breaks the connection, and takes no new one until it has finished the reply. An iPhone does as much to an
+        // app that is away for long, but not while a test is using it.
+        _ = try Data(contentsOf: XCTUnwrap(URL(string: "\(server)/finish")))
         app.activate()
         _ = wait(for: text("You said: Wait for me. That is all.", in: page))
         picture("back again")
