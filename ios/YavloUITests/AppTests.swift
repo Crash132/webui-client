@@ -332,6 +332,13 @@ final class AppTests: XCTestCase {
         close(in: app)
         wait(for: app.buttons["Back to chat"]).tap()
         _ = wait(for: app.textViews["Message"])
+
+        // A finger from the edge of the screen goes back, too.
+        wait(for: button("Packing list", in: app)).tap()
+        _ = wait(for: app.staticTexts["Item 1 on the list"])
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        _ = wait(for: app.textViews["Message"])
         picture("back in the chat")
     }
 

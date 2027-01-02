@@ -92,6 +92,14 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     patch({ loading: false, problem, question: null })
   }
 
+  function close(): void {
+    page?.close()
+    page = null
+    if (!get()) return
+    window.app.closeArtifact()
+    set(null)
+  }
+
   async function load(): Promise<void> {
     const now = get()
     if (!now) return
@@ -238,13 +246,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
 
     refresh: load,
 
-    close(): void {
-      page?.close()
-      page = null
-      if (!get()) return
-      window.app.closeArtifact()
-      set(null)
-    },
+    close,
 
     answer: (yes: boolean): void => page?.answer?.(yes),
 
@@ -284,6 +286,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     async news(news: ArtifactNews): Promise<void> {
       const mine = page
       if (!mine || news.key !== mine.key) return
+      if (news.type === 'back') return close()
       await mine.ready.catch(() => {})
       if (mine.closed) return
       if (news.type === 'failed') return fail(news.message)

@@ -68,6 +68,9 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.backgroundColor = UIColor { @Sendable look in look.userInterfaceStyle == .dark ? UIColor(white: 0x17 / 255, alpha: 1) : .white }
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pull))
+        edge.edges = .left
+        web.addGestureRecognizer(edge)
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -96,6 +99,21 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.stopLoading()
         web.configuration.userContentController.removeAllScriptMessageHandlers()
         web.removeFromSuperview()
+    }
+
+    /// From the edge of the screen, a finger pulls it away, back to the chat.
+    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
+        let width = web.bounds.width
+        let distance = max(0, finger.translation(in: web.superview).x)
+        func slide(to distance: CGFloat, _ then: @escaping () -> Void = {}) {
+            UIView.animate(withDuration: 0.25, delay: 0, options: .curveEaseOut) { self.web.transform = .init(translationX: distance, y: 0) } completion: { _ in then() }
+        }
+        switch finger.state {
+        case .began, .changed: web.transform = .init(translationX: distance, y: 0)
+        // A flick counts for more than the way it went.
+        case .ended where distance + finger.velocity(in: web.superview).x / 4 > width / 3: slide(to: width) { self.tell(["type": "back"]) }
+        default: slide(to: 0)
+        }
     }
 
     // MARK: - Messages

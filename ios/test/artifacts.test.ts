@@ -145,14 +145,15 @@ test('only its own page talks with the app', async () => {
   assert.deepEqual(news, [])
   hear({ type: 'connect', page: 1, path: `${PATH}index.html` })
   hear({ type: 'message', page: 1, data: '{"type":"state"}' })
-  assert.deepEqual(news, [{ key: 'key', type: 'connect', page: 1 }, { key: 'key', type: 'message', page: 1, data: { type: 'state' } }])
+  hear({ type: 'back' })
+  assert.deepEqual(news, [{ key: 'key', type: 'connect', page: 1 }, { key: 'key', type: 'message', page: 1, data: { type: 'state' } }, { key: 'key', type: 'back' }])
 
   page.tellArtifact('key', 1, { type: 'result' } as never)
   page.tellArtifact('another', 1, { type: 'result' } as never)
   assert.deepEqual(calls.filter(([call]) => call === 'tellArtifact'), [['tellArtifact', 1, '{"type":"result"}']])
   page.closeArtifact()
   hear({ type: 'message', page: 1, data: '{"type":"state"}' })
-  assert.equal(news.length, 2)
+  assert.equal(news.length, 3)
   assert.equal((await page.printArtifact('key')).ok, false)
 })
 

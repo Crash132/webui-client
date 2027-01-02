@@ -4,16 +4,19 @@ import { useCovered } from '../lib/covers'
 import { isPhone } from '../lib/platform'
 import { answerArtifact, artifactAddress, closeArtifact, listArtifacts, printArtifact, refreshArtifact, restyleArtifact, useStore } from '../lib/store'
 import type { ArtifactQuestion, OpenArtifact } from '../lib/artifacts'
+import { pullBack } from '../lib/touch'
 import { AccessDialog, SiteBar, useSettled } from './ArtifactAccess'
 import { ChatArtifacts, useChatArtifacts } from './ChatArtifacts'
 import { Dialog, Popup } from './ui'
+
+const byFinger = (panel: HTMLElement): (() => void) | undefined => (isPhone ? pullBack(panel, closeArtifact) : undefined)
 
 /** An artifact, or the list of this chat's, beside the chat or, where there is no room for both, `over` it. */
 export function ArtifactPanel({ over }: { over: boolean }) {
   const artifact = useStore((s) => s.artifact)
   if (artifact) return <Artifact artifact={artifact} over={over} />
   return (
-    <aside className="artifact" aria-label="Artifacts in this chat">
+    <aside ref={byFinger} className="artifact" aria-label="Artifacts in this chat">
       <header className="top drag">
         {over && <BackToChat />}
         <h2>Artifacts in this chat</h2>
@@ -43,7 +46,7 @@ function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean })
   }, [textSize])
 
   return (
-    <aside className="artifact" aria-label={`Artifact: ${title}`}>
+    <aside ref={byFinger} className="artifact" aria-label={`Artifact: ${title}`}>
       <header className="top drag">
         {over && <BackToChat />}
         <h2 title={title}>{title}</h2>

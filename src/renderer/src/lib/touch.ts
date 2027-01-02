@@ -120,15 +120,22 @@ export function pullList(workspace: HTMLElement, open: boolean, settle: (open: b
   })
 }
 
-/** Something that came up from below goes back there when it is pulled down. */
-export function pullDown(sheet: HTMLElement, close: () => void): () => void {
-  return follow(sheet, 'y', {
-    begin: (direction, target) => direction > 0 && !scrolls(target, 'y', direction),
-    move: (distance) => { sheet.style.transform = `translateY(${Math.max(0, distance)}px)` },
+function pullAway(thing: HTMLElement, axis: 'x' | 'y', begin: Gesture['begin'], close: () => void): () => void {
+  return follow(thing, axis, {
+    begin,
+    move: (distance) => { thing.style.transform = `translate${axis.toUpperCase()}(${Math.max(0, distance)}px)` },
     end(distance, flicked) {
-      if (flicked ? flicked > 0 : distance > sheet.offsetHeight / 3) return close()
-      sheet.animate([{ transform: sheet.style.transform }, { transform: 'none' }], { duration: 250, easing: EASING })
-      sheet.style.transform = ''
+      if (flicked ? flicked > 0 : distance > (axis === 'x' ? thing.offsetWidth : thing.offsetHeight) / 3) return close()
+      thing.animate([{ transform: thing.style.transform }, { transform: 'none' }], { duration: 250, easing: EASING })
+      thing.style.transform = ''
     }
   })
 }
+
+/** Something that came up from below goes back there when it is pulled down. */
+export const pullDown = (sheet: HTMLElement, close: () => void): (() => void) =>
+  pullAway(sheet, 'y', (direction, target) => direction > 0 && !scrolls(target, 'y', direction), close)
+
+/** From the edge, a finger gets out of the way what covers the chat. An artifact's own page is not in this one; see ios/Yavlo/Artifact.swift. */
+export const pullBack = (cover: HTMLElement, close: () => void): (() => void) =>
+  pullAway(cover, 'x', (direction, _, from) => direction > 0 && from <= EDGE, close)

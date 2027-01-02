@@ -65,9 +65,9 @@ const names = (selector: string): (string | null)[] => [...document.querySelecto
 const listIsOpen = (): boolean => !find('.workspace').classList.contains('no-sidebar')
 
 /** A finger that comes down on something and goes some way. */
-async function pull(target: Element, x: number, y: number): Promise<void> {
+async function pull(target: Element, x: number, y: number, from = 200): Promise<void> {
   const send = (type: string, share: number): void => {
-    const touch = { identifier: 1, clientX: 200 + x * share, clientY: 400 + y * share }
+    const touch = { identifier: 1, clientX: from + x * share, clientY: 400 + y * share }
     target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }))
   }
   send('touchstart', 0)
@@ -188,6 +188,17 @@ test('an artifact covers the chat, with everything about it in one menu', async 
   press('[aria-label="Back to chat"]')
   await until('the chat', () => !document.querySelector('.artifact'))
   assert.equal(server.artifactView.shown, null)
+
+  // From the edge of the screen it goes back, whether that is the artifact's own page or what is around it.
+  press('.artifact-card')
+  await until('the page', () => server.artifactView.shown)
+  server.artifactView.emit({ key: server.artifactView.key, type: 'back' })
+  await until('the chat', () => !document.querySelector('.artifact'))
+  store.listArtifacts()
+  await until('the list', () => document.querySelector('.artifact'))
+  await pull(find('.artifact'), 150, 0, 10)
+  await until('the chat', () => !document.querySelector('.artifact'))
+  assert.equal(listIsOpen(), false)
 })
 
 test('someone who comes back after iOS ended the app goes on where they were', async () => {

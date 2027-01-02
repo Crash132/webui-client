@@ -42,6 +42,7 @@ type News = { artifact: string } & (
   | { type: 'refused'; site: string; why: Never }
   | { type: 'link'; url: string }
   | { type: 'print' }
+  | { type: 'back' }
   /** `status` is what the server answered with, 0 if it didn't, or nothing if it isn't about the server. */
   | { type: 'failed'; status?: number }
 )
@@ -158,7 +159,7 @@ listen<News>('artifact')((news) => {
   const { key } = from
   if (news.type === 'blocked') return void notice(from, news.url)
   if (news.type === 'link') return tell({ key, type: 'link', url: news.url })
-  if (news.type === 'print') return tell({ key, type: 'print' })
+  if (news.type === 'print' || news.type === 'back') return tell({ key, type: news.type })
   // Only the artifact's own page knows its address.
   if (news.type === 'connect') return news.path.startsWith(from.path) ? tell({ key, type: 'connect', page: news.page }) : undefined
   if (news.type === 'message') {
