@@ -12,6 +12,8 @@ struct Failure: Error {
     var body: String?
     /// There was no answer at all, which says less than any other failure.
     var isSilence = false
+    /// It looks like iOS didn't even let the request out; see `LocalNetwork`.
+    var mayBeBarred = false
     /// The one that the server showed, if that is why.
     var certificate: Certificate?
 
@@ -45,6 +47,7 @@ extension Failure {
 
     private init(_ error: URLError) {
         isSilence = true
+        mayBeBarred = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed].contains(error.code)
         switch error.code {
         case .cannotFindHost, .dnsLookupFailed:
             message = "That address couldn't be found. Check the spelling, or your VPN if the server needs one."

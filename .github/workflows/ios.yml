@@ -1,4 +1,4 @@
-# Builds the iPhone app and tries it in a simulator. Nothing here signs or publishes it yet; see ios/README.md.
+# Builds the iPhone app and tries it in a simulator. testflight.yml is what publishes it; see ios/README.md.
 name: iPhone
 
 on:
@@ -18,14 +18,14 @@ jobs:
   app:
     name: ${{ matrix.for }}
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: { for: [simulator, iphone] }
     steps:
       - uses: actions/checkout@v7
       # It takes minutes to start on these machines, so that goes on during the rest.
-      - if: matrix.for != 'iphone'
+      - if: matrix.for == 'simulator'
         run: |
           # There is one of each name for every version of iOS. The last one has the newest.
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
@@ -42,19 +42,37 @@ jobs:
       - run: node --test ios/test/*.test.ts
       - run: npx vite build ios/web
 
-      - name: Build and test the app
-        if: matrix.for != 'iphone'
+      - name: Build the app and its tests
+        if: matrix.for == 'simulator'
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Yavlo.xcodeproj -scheme Yavlo -destination "platform=iOS Simulator,id=$SIMULATOR" \
+            | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
+
+      # For minutes after it has started, opening an app or the keyboard in it can take so long that tests give up.
+      - name: Wait for the simulator to settle down
+        if: matrix.for == 'simulator'
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR"
+          quick=0
+          until [ $quick -eq 3 ] || [ $SECONDS -gt 600 ]; do
+            start=$SECONDS
+            if xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null && [ $((SECONDS - start)) -le 2 ]; then quick=$((quick + 1)); else quick=0; fi
+            sleep 10
+          done
+          echo "It took $SECONDS seconds."
+
+      - name: Test the app
+        if: matrix.for == 'simulator'
         working-directory: ios
         run: |
           node test/server.mjs > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
-          xcrun simctl bootstatus "$SIMULATOR"
-          set -o pipefail
           # After a failure Xcode would collect so much about it that there is nothing left for the next test.
-          TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
+          TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test-without-building -project Yavlo.xcodeproj -scheme Yavlo \
             -parallel-testing-enabled NO -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-            -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
-            | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult"
 
       - name: Build for a real iPhone, without signing it
         if: matrix.for == 'iphone'

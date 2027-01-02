@@ -321,7 +321,14 @@ final class Client {
 
     /// Connects to the first of these addresses, best first, that has a server.
     func connect(_ candidates: [String]) async throws -> Object {
-        let found = try await find(candidates)
+        let found: Server
+        do {
+            found = try await find(candidates)
+        } catch let failure as Failure where failure.mayBeBarred {
+            guard let isLetIn = try await LocalNetwork.mayReach(candidates.last ?? "") else { throw failure }
+            guard isLetIn else { throw Failure(message: "iOS keeps Yavlo away from your own network. Allow it in Settings → Privacy & Security → Local Network, then try again.") }
+            found = try await find(candidates)
+        }
         let saved = store.serverUrl
         // The sign-in stays if it is the saved address that leads there.
         let moved = candidates.contains(saved) && URL(string: found.url)?.origin == URL(string: saved)?.origin

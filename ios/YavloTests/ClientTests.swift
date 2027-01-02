@@ -157,6 +157,11 @@ struct ClientTests {
         #expect(client.server?.url == server.url)
     }
 
+    /// iOS asks about the local network on a real iPhone only, so this can't try the rest.
+    @Test func iosIsNotBlamedForAServerThatIsDown() async throws {
+        #expect(try await LocalNetwork.mayReach("http://127.0.0.1:9") == nil)
+    }
+
     @Test func saysWhenItIsNotOpenWebUI() async throws {
         let server = try await LocalServer { _ in .json("<html>") }
         let client = Client(store: freshStore())
