@@ -82,6 +82,7 @@ input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select {
 .tools, .sent-at { opacity: 1; }
 .tools { margin: 0 0 0 -11px; }
 .question .tools { margin: -6px -11px 0 0; }
+.question .attachments { justify-content: flex-end; }
 .dock { padding-bottom: max(8px, calc(var(--safe-bottom) - 12px)); }
 .dock > .fine { padding-top: 6px; }
 .composer { border-radius: 26px; padding: 8px; }
@@ -118,11 +119,12 @@ body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 .chat.empty { padding: 0; overflow: hidden; }
 .chat.empty .dock { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, var(--safe-bottom)); }
 .greeting { margin: auto; padding: 0 0 4vh; }
+.chat.empty .dock > .ask { margin-block: auto; }
 .greeting h1 { font-size: 1.9em; }
 .suggestions { order: -1; display: flex; gap: 8px; min-height: 0; flex: none; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
   margin: 0 calc(-1 * var(--right)) 12px calc(-1 * var(--left)); padding: 0 var(--right) 0 var(--left); }
 .suggestions button { flex: none; width: min(230px, 62vw); padding: 11px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); line-height: 1.35; }
-.chat.empty .dock > .greeting { order: -2; }
+.chat.empty .dock > :is(.greeting, .ask) { order: -2; }
 
 /* ------------------------------------------------------- menus and questions */
 .shade { position: fixed; inset: 0; z-index: 19; }

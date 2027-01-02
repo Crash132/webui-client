@@ -293,9 +293,6 @@ final class Client {
         live.declineAll()
     }
 
-    /// Whether a reply is being written right now.
-    var isReplying: Bool { !chats.isEmpty || live.isBusy }
-
     /// iOS stops the app soon after it leaves the screen, and breaks its connections. It can ask for about half a minute
     /// more, which is enough for a look at another app.
     func leaveScreen() {

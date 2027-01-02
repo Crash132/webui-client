@@ -51,6 +51,19 @@ test('asked to wait, it finishes the reply once told to, out of reach of everyon
   assert.equal((await finished).status, 200)
 })
 
+test('it can also finish it without anyone noticing', async (t) => {
+  const { url, socket, next, send, saved } = await connect(t)
+  await next('connect')
+  const chatId = await send('Wait')
+  await fetch(url + '/finish/unseen')
+  await assert.rejects(saved(chatId))
+  const back = next('connect')
+  socket.connect()
+  await fetch(url + '/return')
+  await back
+  assert.equal(await saved(chatId), 'You said: Wait. That is all.')
+})
+
 test('a server with accounts sends the browser back with a code, and takes it for a sign-in', async (t) => {
   const { url, close } = await startNewServer({ accounts: true })
   t.after(close)

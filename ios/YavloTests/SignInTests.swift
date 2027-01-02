@@ -5,8 +5,8 @@ import Testing
 
 /// Stands in for the browser, and for whoever signs in there.
 private final class Pages: SignInPages {
-    var browse: (URL) async throws -> URL = { _ in throw CancellationError() }
-    func browse(_ url: URL) async throws -> URL { try await browse(url) }
+    var answer: (URL) async throws -> URL = { _ in throw CancellationError() }
+    func browse(_ url: URL) async throws -> URL { try await answer(url) }
     func token(from server: URL) async throws -> String { "secret" }
     func cancel() {}
 }
@@ -47,7 +47,7 @@ struct SignInTests {
 
         let pages = Pages(), browser = Browser()
         var opened: URL?
-        pages.browse = { url in
+        pages.answer = { url in
             opened = url
             let back = asked["redirect_uri"]!, state = asked["state"]!
             // Someone else's answer doesn't count.

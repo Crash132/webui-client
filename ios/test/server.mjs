@@ -22,26 +22,34 @@ const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
 /**
  * The server of the desktop app's tests, over HTTP. It answers word by word. Asked to wait, it does so until /finish is
- * requested. Then it breaks every live connection, and takes no new one until the reply is finished.
+ * requested. Then it breaks every live connection, and takes no new one until the reply is finished. This returns once the
+ * app is connected again. With /finish/unseen nobody reaches it at all from then on until /return, as if the network was gone.
  */
 export async function startNewServer({ accounts = false } = {}) {
   const fake = new FakeServer()
   fake.instant = false
   fake.config.features = accounts ? { auth: true, auth_sessions: true } : { auth: false }
-  let isOpen = true, waiting, signIn
+  let isOpen = true, isGone = false, waiting, signIn
   const http = createServer(async (request, response) => {
     const send = (status, body) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     let text = ''
     for await (const part of request) text += part
-    if (request.url === '/finish') {
+    if (request.url.startsWith('/finish')) {
       while (!waiting) await pause(100)
       isOpen = false
+      isGone = request.url.endsWith('unseen')
       live.disconnectSockets(true)
       await waiting()
       waiting = undefined
       isOpen = true
+      if (!isGone) await once(live, 'connection')
       return send(200, {})
     }
+    if (request.url === '/return') {
+      isGone = false
+      return send(200, {})
+    }
+    if (isGone) return response.destroy()
     if (request.url === '/api/v1/auths/signin') return send(200, { token: 'secret' })
     if (request.url === '/api/v1/auths/sessions/requests') {
       signIn = JSON.parse(text)
@@ -64,7 +72,7 @@ export async function startNewServer({ accounts = false } = {}) {
     }
   })
 
-  const live = new Server(http, { path: '/ws/socket.io', transports: ['polling'], allowRequest: (_, decide) => decide(null, isOpen) })
+  const live = new Server(http, { path: '/ws/socket.io', transports: ['polling'], allowRequest: (_, decide) => decide(null, isOpen && !isGone) })
   live.on('connection', (socket) => {
     socket.on('user-join', ({ auth }, answer) => answer(auth.token === 'secret' ? { id: 'me', name: 'Me' } : null))
   })

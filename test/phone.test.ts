@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { JSDOM } from 'jsdom'
+import type { ComponentType } from 'react'
+import { loader } from './lib/load.ts'
+import { bridgeTo, FakeServer, until } from './lib/server.ts'
+
+/** The same window as on a computer, the way an iPhone shows it. window.test.ts has what both have in common. */
+
+const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true })
+const { window } = dom
+Object.defineProperty(window.navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' })
+for (const key of ['document', 'navigator', 'localStorage', 'HTMLElement', 'HTMLImageElement', 'Node', 'Event', 'CustomEvent', 'FormData']) {
+  Object.defineProperty(globalThis, key, { value: (window as any)[key], configurable: true })
+}
+class ResizeObserver { observe(): void {} disconnect(): void {} }
+Object.assign(globalThis, {
+  window, ResizeObserver, innerWidth: 402, innerHeight: 874,
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  getSelection: () => ({ isCollapsed: true }), getComputedStyle: window.getComputedStyle.bind(window),
+  addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window),
+  dispatchEvent: window.dispatchEvent.bind(window)
+})
+window.HTMLElement.prototype.scrollTo = () => {}
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')) }
+Object.assign(window.Element.prototype, { animate: () => ({ finished: Promise.resolve() }) })
+
+const { load, close } = await loader()
+after(() => { dom.window.close(); return close() })
+const { createRoot } = await import('react-dom/client')
+const { createElement } = await import('react')
+
+const server = new FakeServer()
+const message = (id: string, parentId: string | null, role: string, extra: object = {}) =>
+  ({ id, parentId, childrenIds: [], role, content: `text of ${id}`, model: 'plain', done: true, timestamp: 1_798_000_000, ...extra })
+const addChat = (title: string, ...messages: ReturnType<typeof message>[]): string => {
+  const id = server.addChat(title)
+  server.chats.get(id)!.chat = { history: { currentId: messages.at(-1)!.id, messages: Object.fromEntries(messages.map((m) => [m.id, m])) } }
+  return id
+}
+addChat('Dinner', message('q1', null, 'user'), message('a1', 'q1', 'assistant'))
+const list = server.addArtifact('Packing list')
+addChat('Trip', message('q2', null, 'user'), message('a2', 'q2', 'assistant', { content: '', output: [
+  { type: 'function_call', call_id: 'c', name: 'manage_artifact', arguments: '{"method":"create"}' },
+  { type: 'function_call_output', call_id: 'c', output: [{ type: 'input_text', text: JSON.stringify({ status: 'success', id: list.id, title: list.title }) }] }
+] }))
+Object.assign(window, { app: { ...bridgeTo(server, { features: { enable_artifacts: true } }), onCommand: () => () => {} } })
+const { App } = await load<{ App: ComponentType }>('src/renderer/src/App.tsx')
+const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
+createRoot(document.getElementById('root')!).render(createElement(App))
+await store.start()
+await until('the list of chats', () => document.querySelectorAll('.sidebar .chat-title').length >= 2)
+await wait(50) // React hears of touches a moment after it has drawn all this.
+
+const find = (selector: string, text = ''): HTMLElement => {
+  const found = [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.textContent!.includes(text))
+  assert.ok(found, `${selector} ${text}`)
+  return found
+}
+const press = (selector: string, text = ''): void => { find(selector, text).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })) }
+const names = (selector: string): (string | null)[] => [...document.querySelectorAll(selector)].map((e) => e.getAttribute('aria-label') ?? e.textContent!.trim())
+const listIsOpen = (): boolean => !find('.workspace').classList.contains('no-sidebar')
+
+/** A finger that comes down on something and goes some way. */
+async function pull(target: Element, x: number, y: number): Promise<void> {
+  const send = (type: string, share: number): void => {
+    const touch = { identifier: 1, clientX: 200 + x * share, clientY: 400 + y * share }
+    target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }))
+  }
+  send('touchstart', 0)
+  for (let step = 1; step <= 5; step++) { await wait(5); send('touchmove', step / 5) }
+  send('touchend', 1)
+}
+
+test('a finger pulls the list of chats in and out, and picking a chat puts it away', async () => {
+  assert.equal(listIsOpen(), false)
+  assert.ok(find('.sidebar').hasAttribute('inert'), 'nobody can get into a list that is out of sight')
+  await pull(find('main'), 150, 10)
+  await until('the list', listIsOpen)
+  assert.ok(find('main').hasAttribute('inert') && !find('.sidebar').hasAttribute('inert'))
+  await pull(find('.sidebar'), -150, 10)
+  await until('it to go', () => !listIsOpen())
+
+  await pull(find('main'), 10, 150)
+  await wait(20)
+  assert.equal(listIsOpen(), false, 'up and down is for scrolling')
+  press('[aria-label="Show sidebar"]')
+  await until('the list', listIsOpen)
+  press('.chat-title', 'Dinner')
+  await until('the chat', () => !listIsOpen() && document.querySelector('main')!.textContent!.includes('text of a1'))
+})
+
+test('nothing brings up the keyboard by itself', async () => {
+  assert.equal(document.activeElement, document.body)
+  press('main [aria-label="New chat"]')
+  await until('a new chat', () => !document.querySelector('.message'))
+  dispatchEvent(new Event('models:open'))
+  await until('the models', () => document.querySelector('dialog.models'))
+  assert.equal(document.activeElement, document.body)
+  press('dialog.models [aria-label="Close"]')
+  await until('it to close', () => !document.querySelector('dialog'))
+})
+
+test('settings have only what a phone has, and go away when they are pulled down', async () => {
+  press('[aria-label="Show sidebar"]')
+  press('.account')
+  await until('the settings', () => document.querySelector('dialog.settings'))
+  const text = find('dialog.settings').textContent!
+  for (const own of ['Match iOS', 'Send with the return key', 'Only while you use another app.', 'Version 1']) assert.ok(text.includes(own), own)
+  for (const other of ['Windows', 'macOS', 'Update', 'hortcut', 'menu bar', 'notification area', 'Ctrl', '⌘']) assert.ok(!text.includes(other), other)
+  assert.ok(find('dialog.settings').classList.contains('sheet'))
+  await pull(find('dialog.settings h2'), 0, -150)
+  await wait(20)
+  assert.ok(document.querySelector('dialog.settings'), 'not upwards')
+  await pull(find('dialog.settings h2'), 0, 150)
+  await until('them to go', () => !document.querySelector('dialog'))
+})
+
+test('the open chat has a menu, which a tap beside it only closes', async () => {
+  press('.chat-title', 'Dinner')
+  await until('the chat', () => document.querySelector('.message') && !listIsOpen())
+  press('main .chat-menu > button')
+  await until('the menu', () => document.querySelector('main .menu'))
+  assert.deepEqual(names('main .menu button').slice(0, 3), ['Find in this chat', 'Pin', 'Rename'])
+  press('main .shade')
+  await until('it to close', () => !document.querySelector('.menu'))
+
+  press('main .chat-menu > button')
+  await until('the menu', () => document.querySelector('main .menu'))
+  press('main .menu button', 'Rename')
+  await until('the question', () => document.querySelector('dialog input'))
+  const input = document.querySelector<HTMLInputElement>('dialog input')!
+  assert.equal(input.value, 'Dinner')
+  input.value = 'Supper'
+  input.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+  await until('the new name', () => [...server.chats.values()].some((chat) => chat.title === 'Supper') && names('.chat-title').includes('Supper'))
+  document.querySelector<HTMLDialogElement>('dialog')?.close()
+})
+
+test('an artifact covers the chat, with everything about it in one menu', async () => {
+  press('[aria-label="Show sidebar"]')
+  press('.chat-title', 'Trip')
+  await until('the card', () => document.querySelector('.artifact-card'))
+  press('.artifact-card')
+  await until('the page', () => document.querySelector('.workspace.covered .artifact-page') && server.artifactView.placed)
+  assert.deepEqual(names('.artifact .top button'), ['Back to chat', 'More about this artifact'])
+  press('.artifact .chat-menu > button')
+  await until('the menu', () => document.querySelector('.artifact .menu'))
+  assert.deepEqual(names('.artifact .menu button'), ['Refresh', 'Permissions', 'Print…', 'Save as PDF…', 'Open in browser'])
+  press('.artifact .shade')
+  await until('it to close', () => !document.querySelector('.menu'))
+
+  // A finger there is for the artifact.
+  await pull(find('.artifact .top'), 150, 0)
+  await wait(20)
+  assert.equal(listIsOpen(), false)
+  press('[aria-label="Back to chat"]')
+  await until('the chat', () => !document.querySelector('.artifact'))
+  assert.equal(server.artifactView.shown, null)
+})

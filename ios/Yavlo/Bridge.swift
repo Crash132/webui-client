@@ -49,7 +49,6 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func leaveScreen() {
-        if store.notifies, client.isReplying { notices.leaveDuringReply() }
         client.leaveScreen()
         screen?.tell("away", NSNull())
     }

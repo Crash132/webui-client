@@ -365,6 +365,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { border-color
 .ask { border: 1px solid var(--line); background: var(--raised); border-radius: 12px; padding: 14px 16px; margin: 6px 0 10px; display: grid; gap: 10px; }
 .ask pre { margin: 0; font-size: 12.5px; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); }
 .ask p { margin: 0; color: var(--soft); }
+.ask .actions { flex-wrap: wrap; }
 .ask fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .ask legend { font-weight: 600; padding: 0 0 8px; }
 .ask label { display: flex; align-items: baseline; gap: 9px; color: var(--soft); }

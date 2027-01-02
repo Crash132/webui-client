@@ -1,0 +1,52 @@
+# Signs the iPhone app and uploads it to TestFlight. Only starts by hand, once the secrets in docs/testflight.md are there.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: testflight
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Ask App Store Connect who the app belongs to
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: node ios/find-team.mjs
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npx vite build ios/web
+
+      # Signing comes with the upload. At this point Xcode would want a certificate and an iPhone that the account knows.
+      - name: Build the app
+        run: >-
+          xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS
+          -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER"
+
+      - name: Sign and upload it
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          echo "{\"method\": \"app-store-connect\", \"destination\": \"upload\", \"signingStyle\": \"automatic\", \"teamID\": \"$TEAM\"}" |
+            plutil -convert xml1 -o "$RUNNER_TEMP/options.plist" -
+          set -o pipefail
+          # Xcode's errors can have the name in them that the account is under, and anyone can read this log.
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$APPLE_API_KEY_ID" -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID" \
+            2>&1 | sed -E 's/[Tt]eam "[^"]*"/the team/g'

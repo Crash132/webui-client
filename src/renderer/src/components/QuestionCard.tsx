@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Choice, Question } from '../../../shared/native'
+import { isPhone } from '../lib/platform'
 import { answerQuestion } from '../lib/store'
 
 /** Shown under a reply that can't go on until the person allows something or answers. */
@@ -29,7 +30,7 @@ function Type({ question, sent, reply }: { question: Extract<Question, { kind: '
     <form className="ask" onSubmit={(e) => { e.preventDefault(); reply(text) }}>
       <b>{question.title}</b>
       {question.detail && <p>{question.detail}</p>}
-      <input autoFocus type={question.secret ? 'password' : 'text'} aria-label={question.title} value={text} placeholder={question.placeholder} onChange={(e) => setText(e.target.value)} />
+      <input autoFocus={!isPhone} type={question.secret ? 'password' : 'text'} aria-label={question.title} value={text} placeholder={question.placeholder} onChange={(e) => setText(e.target.value)} />
       <div className="actions">
         <button type="button" className="button" disabled={sent} onClick={() => reply(null)}>Cancel</button>
         <button className="button primary" disabled={sent}>Send</button>

@@ -97,32 +97,38 @@ final class AppTests: XCTestCase {
         // With the keyboard gone, the page reaches the end of the screen again.
         XCTAssertTrue(page.wait(for: \.frame.maxY, toEqual: app.frame.maxY, timeout: 60), "The page ends at \(page.frame.maxY).")
 
+        func tell(_ path: String) throws { _ = try Data(contentsOf: XCTUnwrap(URL(string: server + path))) }
+        // Someone leaves during a reply. It ends while the app can't reach the server, as if iOS had stopped the app by then.
         send("Wait for me", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        // The server breaks the connection, and takes no new one until it has finished the reply. An iPhone does as much to an
-        // app that is away for long, but not while a test is using it.
-        let finish = try XCTUnwrap(URL(string: "\(server)/finish"))
-        _ = try Data(contentsOf: finish)
+        try tell("/finish/unseen")
         app.activate()
-        // Someone who leaves during a reply may want to hear when it is ready. iOS asks that only once.
-        if system.buttons["Allow"].waitForExistence(timeout: 60) {
-            picture("question about notifications")
-            system.buttons["Allow"].tap()
-        }
+        try tell("/return")
         _ = wait(for: text("You said: Wait for me. That is all.", in: page))
         picture("back again")
 
-        // And it goes on from there.
+        // This one ends while the app still hears of it. After that, iOS asks once whether notifications are wanted.
         send("Wait again", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        _ = try Data(contentsOf: finish)
-        let banner = wait(for: system.otherElements["NotificationShortLookView"])
-        picture("notification")
-        banner.tap()
+        try tell("/finish")
+        sleep(5)
+        app.activate()
+        let allow = wait(for: system.buttons["Allow"])
+        picture("question about notifications")
+        allow.tap()
         _ = wait(for: text("You said: Wait again. That is all.", in: page))
-        XCTAssertEqual(app.state, .runningForeground)
+
+        send("Wait once more", in: page)
+        _ = wait(for: page.buttons["Stop"])
+        XCUIDevice.shared.press(.home)
+        try tell("/finish")
+        let notification = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'You said: Wait once more. That is all.'")).firstMatch
+        XCTAssertTrue(notification.waitForExistence(timeout: 60), "There was no notification.")
+        picture("notification")
+        app.activate()
+        _ = wait(for: text("You said: Wait once more. That is all.", in: page))
     }
 
     /// A server whose certificate nobody knows, and the sign-in page of an older server.

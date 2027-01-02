@@ -4,11 +4,8 @@ import UserNotifications
 /// Says that a reply is ready to someone who is in another app.
 final class Notices {
     private let center = UNUserNotificationCenter.current()
-    /// iOS asks whether that is wanted, and only while someone is in this app.
+    /// There was something to say while someone was away. iOS asks whether that is wanted, but only while they are in this app.
     private var mustAsk = false
-
-    /// Someone left while a reply was being written. That is when these are good for something.
-    func leaveDuringReply() { mustAsk = true }
 
     func comeBack() {
         center.removeAllDeliveredNotifications()
@@ -23,6 +20,7 @@ final class Notices {
 
     func tell(_ title: String, _ text: String) async {
         guard UIApplication.shared.applicationState != .active else { return }
+        mustAsk = true
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = text
