@@ -83,8 +83,8 @@ final class AppTests: XCTestCase {
         send("Hi there", in: page)
         _ = wait(for: text("You said: Hi there. That is all.", in: page))
         picture("live reply")
-        // With the keyboard gone, there is only the strip below the page that iOS keeps for itself.
-        XCTAssertTrue(page.wait(for: \.frame.maxY, toEqual: app.frame.maxY - 34, timeout: 60), "The page ends at \(page.frame.maxY).")
+        // With the keyboard gone, the page reaches the end of the screen again.
+        XCTAssertTrue(page.wait(for: \.frame.maxY, toEqual: app.frame.maxY, timeout: 60), "The page ends at \(page.frame.maxY).")
 
         send("Wait for me", in: page)
         _ = wait(for: page.buttons["Stop"])

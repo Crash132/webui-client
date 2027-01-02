@@ -3,6 +3,11 @@ import WebKit
 
 /// The whole app on screen: one web view with the interface that the desktop app has too.
 final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    /// Without the bar that iOS puts on top of the keyboard. Its arrows and ✓ are for forms, and it takes room from the chat.
+    private final class Page: WKWebView {
+        override var inputAccessoryView: UIView? { nil }
+    }
+
     private let store: Store
     private let bridge: Bridge
     private let web: WKWebView
@@ -15,7 +20,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(PageFiles(), forURLScheme: PageFiles.scheme)
         configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "yavlo")
-        web = WKWebView(frame: .zero, configuration: configuration)
+        web = Page(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         bridge.screen = self
     }
@@ -36,13 +41,14 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         #endif
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
-        // Keeps the page clear of the notch and the keyboard, so it needs to know about neither.
-        let end = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        // The page reaches the edges of the screen and leaves room for the camera and the like by itself; see
+        // ios/web/phone.css. It knows nothing about the keyboard, though, which it would end up behind.
+        let end = web.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         end.priority = .defaultHigh // The keyboard comes first.
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            web.topAnchor.constraint(equalTo: view.topAnchor),
+            web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             end
         ])
         applyTheme()
@@ -57,10 +63,14 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
     @objc private func leaveScreen() { bridge.leaveScreen() }
     @objc private func comeBack() { bridge.comeBack() }
 
-    /// Once the keyboard is gone, its guide still leaves room for the bar with the ✓ that was on top of it. So it only counts until then.
+    /// Without a keyboard its guide is at the bottom of the safe area, and the page goes on below that. So it only counts
+    /// while there is one.
     @objc private func moveKeyboard(_ news: Notification) {
         endAtKeyboard.isActive = news.name == UIResponder.keyboardWillShowNotification
-        UIView.animate(withDuration: news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0) { self.view.layoutIfNeeded() }
+        let duration = news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+        // The way the keyboard itself moves.
+        let curve = news.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
+        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }
     }
 
     /// The page goes by `prefers-color-scheme`, which follows this.
@@ -72,9 +82,32 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    /// Tells the page; see `hearNative` in ios/web/bridge.ts.
+    /// Tells the page; see `hearNative` in ios/web/bridge.ts. In the background, iOS lets the page go on for as long as it
+    /// hasn't answered this, so that it can still finish a reply.
     func tell(_ channel: String, _ value: Any) {
-        web.callAsyncJavaScript("window.hearNative?.(channel, value)", arguments: ["channel": channel, "value": value], in: nil, in: .page)
+        web.callAsyncJavaScript("await window.hearNative?.(channel, value)", arguments: ["channel": channel, "value": value], in: nil, in: .page)
+    }
+
+    /// What is on top right now, for showing something on.
+    var front: UIViewController {
+        var front: UIViewController = self
+        while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
+        return front
+    }
+
+    /// Offers a file to other apps, or to be saved. Returns whether anything came of it.
+    func share(_ name: String, _ base64: String) async throws -> Bool {
+        // It stays there until the next one, because an app may only read it later.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Shared", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: name.replacing("/", with: "-"), directoryHint: .notDirectory)
+        try Data(base64Encoded: base64)?.write(to: file)
+        return await withCheckedContinuation { done in
+            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, isDone, _, _ in done.resume(returning: isDone) }
+            front.present(sheet, animated: true)
+        }
     }
 
     func open(_ url: URL) {

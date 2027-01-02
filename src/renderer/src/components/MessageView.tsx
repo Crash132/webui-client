@@ -1,4 +1,4 @@
-import { AppWindow, Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, Play, RefreshCw, Wrench } from 'lucide-react'
+import { AppWindow, Brain, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, MessageCircleQuestion, Pencil, Play, RefreshCw, Share, Wrench } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { artifactsIn } from '../../../shared/artifacts'
 import { blocksOf, citations, isImage, isVideo, partsOf, plainText, stepsSummary, thoughtFor, toolName, type Attachment, type Block, type Message, type Step } from '../../../shared/chat'
@@ -7,6 +7,7 @@ import { isCompacting, pendingQuestion } from '../../../shared/native'
 import { labelOf, pagesOf, sectionsOf, type Page } from '../../../shared/sources'
 import { fullTime, sentAt, shortTime } from '../../../shared/time'
 import { citedIn } from '../lib/markdown'
+import { isPhone } from '../lib/platform'
 import { answer, imageData, modelNameOf, openArtifact, send, showVersion, useStore, watchVideo, type Streaming } from '../lib/store'
 import { Markdown } from './Markdown'
 import { QuestionCard } from './QuestionCard'
@@ -238,7 +239,10 @@ export function FileView({ file }: { file: Attachment }) {
   if (image && source) {
     return <>
       <button className="thumb" aria-label={`View ${file.name ?? 'image'}`} onClick={() => setZoomed(true)}><img src={source} alt={file.name ?? 'Attached image'} data-name={file.name ?? ''} /></button>
-      {zoomed && <Dialog title={file.name ?? 'Image'} onClose={() => setZoomed(false)} className="image"><img src={source} alt="" data-name={file.name ?? ''} /></Dialog>}
+      {zoomed && <Dialog title={file.name ?? 'Image'} onClose={() => setZoomed(false)} className="image">
+        <img src={source} alt="" data-name={file.name ?? ''} />
+        {isPhone && <button className="button" onClick={() => window.app.pointAtImage(source, file.name ?? '')}><Share size={18} /> Share</button>}
+      </Dialog>}
     </>
   }
   return <span className="file"><FileText size={16} /> {file.name ?? (image ? 'Image' : 'File')}</span>

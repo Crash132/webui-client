@@ -130,6 +130,25 @@ struct ClientTests {
         #expect(store.auth?.token == "new")
     }
 
+    @Test func uploadsAFileThatCameInParts() async throws {
+        let server = try await server()
+        let client = Client(store: freshStore())
+        _ = try await client.connect([server.url])
+        _ = try await client.signIn(["method": "apikey", "key": "key"])
+        try client.addToUpload("1", Data("first ".utf8).base64EncodedString())
+        try client.addToUpload("2", Data("another file".utf8).base64EncodedString())
+        try client.addToUpload("1", Data("second".utf8).base64EncodedString())
+        #expect(try await client.upload("1", "/api/v1/files/", type: "multipart/form-data; boundary=x") == "[]")
+        let sent = server.asked.last
+        #expect(sent?.method == "POST")
+        #expect(sent?.path == "/api/v1/files/")
+        #expect(sent?.body == "first second")
+        #expect(sent?.headers["content-type"] == "multipart/form-data; boundary=x")
+        #expect(sent?.token == "Bearer key")
+        // It is gone now.
+        #expect(await failure { try await client.upload("1", "/api/v1/files/", type: "") } != nil)
+    }
+
     @Test func triesTheNextAddressWhenTheFirstHasNoServer() async throws {
         let server = try await server()
         let client = Client(store: freshStore())

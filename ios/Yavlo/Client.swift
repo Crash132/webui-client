@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 
 struct Server {
@@ -22,6 +23,8 @@ private struct TokenReply: Decodable {
     var refresh_token: String?
     var next_step: String?
     var challenge_token: String?
+    /// What it calls a sign-in that someone is to finish in the browser.
+    var session_id: String?
 }
 
 /// Everything that talks to the Open WebUI server, like src/main/client.ts on the desktop. Tokens never get to the page.
@@ -44,6 +47,8 @@ final class Client {
     private var refreshing: (era: Int, done: Task<Void, any Error>)?
     private var challenge = ""
     private var chats: [String: Task<Void, Never>] = [:]
+    /// What the page is handing over bit by bit, to be uploaded.
+    private var uploads: [String: Data] = [:]
     private var errand = UIBackgroundTaskIdentifier.invalid
 
     /// How long an address that was typed without a scheme gets to answer over HTTPS before HTTP is tried as well.
@@ -51,6 +56,7 @@ final class Client {
 
     init(store: Store) {
         self.store = store
+        wire.trusts = { store.trusts($0) }
         live = Live(wire: wire)
         live.token = { [weak self] in
             guard let self else { throw CancellationError() }
@@ -214,6 +220,25 @@ final class Client {
         return "data:\(answer.1.mimeType ?? "application/octet-stream");base64,\(data.base64EncodedString())"
     }
 
+    func addToUpload(_ id: String, _ base64: String) throws {
+        guard let data = Data(base64Encoded: base64) else { throw Failure(message: "This part of the file makes no sense.") }
+        uploads[id, default: Data()].append(data)
+    }
+
+    /// Sends what has been handed over under this name. The answer is for the page to read.
+    func upload(_ id: String, _ path: String, type: String) async throws -> String {
+        guard let body = uploads.removeValue(forKey: id) else { throw Failure(message: "There is nothing to upload.") }
+        guard path.hasPrefix("/api/") else { throw Failure(message: "Refused a request outside the API.") }
+        let answer = try await signedIn { token, base in
+            // The server may only answer after it has read all of a document.
+            var request = try prepare(path, method: "POST", token: token, timeout: 3600, base: base)
+            request.httpBody = body
+            request.setValue(type, forHTTPHeaderField: "Content-Type")
+            return try await wire.send(request)
+        }
+        return String(decoding: try good(answer), as: UTF8.self)
+    }
+
     // MARK: - Replies
 
     private static let chatPath = "/api/chat/completions"
@@ -255,8 +280,12 @@ final class Client {
     /// The page is gone, and with it everything it was waiting for.
     func forgetPage() {
         for id in chats.keys { stopChat(id) }
+        uploads = [:]
         live.declineAll()
     }
+
+    /// Whether a reply is being written right now.
+    var isReplying: Bool { !chats.isEmpty || live.isBusy }
 
     /// iOS stops the app soon after it leaves the screen, and breaks its connections. It can ask for about half a minute
     /// more, which is enough for a look at another app.
@@ -342,7 +371,7 @@ final class Client {
             case .waited(let index): start(index + 1)
             case .failed(let index, let failure):
                 // HTTP must not be the way around a certificate that could be someone else's.
-                if failure.isUntrusted { throw failure }
+                if failure.certificate != nil { throw failure }
                 failures[index] = failure
                 start(index + 1)
                 guard failures.count == candidates.count else { continue }
@@ -382,6 +411,8 @@ final class Client {
         // It may have moved to another path. Going there by way of the redirect would turn a sign-in into an ordinary GET.
         return Server(url: response.url.flatMap(Self.base) ?? url, config: config)
     }
+
+    func trust(_ fingerprint: String, on host: String) { store.trust(fingerprint, on: host) }
 
     /// Picks up where the last run left off.
     func resume() async {
@@ -451,24 +482,37 @@ final class Client {
             return ["status": "mfa"]
         }
         if reply.next_step == "pending" { throw Failure(message: "Your account is waiting for an administrator to approve it.") }
-        if reply.next_step != nil { throw Failure(message: "This account needs to set up two-step verification first. Do that on the web page.") }
-        guard let token = reply.token else { throw Failure(message: "The server didn't return a sign-in token.") }
+        if reply.next_step != nil { throw Failure(message: "This account needs to set up two-step verification first. Use \"Sign in with browser\".") }
+        guard let token = reply.token else { throw Failure(message: "The server didn't return a sign-in token. Try \"Sign in with browser\".") }
         challenge = ""
         store.setAuth(.token(token))
         if server?.hasSessions == true {
             // Trade the short-lived token for one that can be renewed.
-            let renewable = try await post("/api/v1/auths/sessions", ["name": "Yavlo on \(UIDevice.current.name)"], token: token)
+            let renewable = try await post("/api/v1/auths/sessions", ["name": Self.deviceName], token: token)
             try mustBe(era)
             store.setAuth(try Self.session(from: renewable))
         }
         return ["status": "ok", "user": try await finish(era)]
     }
 
-    /// `credentials` are as in src/shared/types.ts.
-    func signIn(_ credentials: [String: String]) async throws -> Object {
+    private static var deviceName: String { "Yavlo on \(UIDevice.current.name)" }
+
+    private func attempt(_ signIn: (_ era: Int) async throws -> Object) async throws -> Object {
         era += 1
         let era = era
         do {
+            return try await signIn(era)
+        } catch {
+            guard era == self.era else { throw Failure(message: "Sign-in was cancelled.") }
+            store.setAuth(nil)
+            user = nil
+            throw error
+        }
+    }
+
+    /// `credentials` are as in src/shared/types.ts.
+    func signIn(_ credentials: [String: String]) async throws -> Object {
+        try await attempt { era in
             switch credentials["method"] {
             case "apikey":
                 store.setAuth(.apiKey((credentials["key"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -480,12 +524,43 @@ final class Client {
                 let email = (credentials["email"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 return try await accept(post("/api/v1/auths/signin", ["email": email, "password": credentials["password"] ?? ""]), era)
             }
-        } catch {
-            guard era == self.era else { throw Failure(message: "Sign-in was cancelled.") }
-            store.setAuth(nil)
-            user = nil
-            throw error
         }
+    }
+
+    /// For every way to sign in that only the server's own page has, such as with an account from somewhere else.
+    func signIn(on pages: any SignInPages) async throws -> Object {
+        try await attempt { era in
+            guard let server, let home = URL(string: server.url) else { throw Failure(message: "Not connected to a server.") }
+            let auth = server.hasSessions ? try await session(from: pages, home, era) : .token(try await pages.token(from: home))
+            try mustBe(era)
+            store.setAuth(auth)
+            return ["status": "ok", "user": try await finish(era)]
+        }
+    }
+
+    /// Recent servers hand the browser a code that works once, and only together with a secret that stays here.
+    private func session(from pages: any SignInPages, _ home: URL, _ era: Int) async throws -> Auth {
+        let state = Self.secret(), verifier = Self.secret()
+        let callback = try await Callback(state: state)
+        defer { callback.close() }
+        let asked = try await post("/api/v1/auths/sessions/requests", [
+            "name": Self.deviceName, "redirect_uri": callback.address, "state": state,
+            "code_challenge": Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        ])
+        guard let id = asked.session_id else { throw Failure(message: "The server's answer makes no sense.") }
+        try mustBe(era)
+        let end = try await pages.browse(home.appending(path: "auth/sessions/\(id)"))
+        let code = URLComponents(url: end, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "code" }?.value ?? ""
+        try mustBe(era)
+        return try Self.session(from: try await post("/api/v1/auths/sessions/exchange", [
+            "session_id": id, "code": code, "code_verifier": verifier, "redirect_uri": callback.address
+        ]))
+    }
+
+    private static func secret() -> String { base64url(SymmetricKey(size: .init(bitCount: 384)).withUnsafeBytes { Data($0) }) }
+
+    private static func base64url(_ data: Data) -> String {
+        data.base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "")
     }
 
     func verifyCode(_ code: String, recovery: Bool) async throws -> Object {

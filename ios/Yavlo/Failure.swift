@@ -12,12 +12,13 @@ struct Failure: Error {
     var body: String?
     /// There was no answer at all, which says less than any other failure.
     var isSilence = false
-    /// The server showed a certificate that iOS doesn't trust.
-    var isUntrusted = false
+    /// The one that the server showed, if that is why.
+    var certificate: Certificate?
 
     var forPage: Object {
         var page: Object = ["ok": false, "status": status, "message": message]
         if let body { page["body"] = body }
+        if let certificate { page["certificate"] = certificate.forPage }
         return page
     }
 }
@@ -30,8 +31,16 @@ extension Failure {
         case let redirected as Redirected:
             let to = redirected.to
             self.init(message: "The server redirects to \(to.scheme ?? "")://\(to.host() ?? "")\(to.port.map { ":\($0)" } ?? ""). If that is your server's address, connect to it instead.")
+        case let untrusted as Untrusted:
+            self.init(message: Self.untrusted, isSilence: true, certificate: untrusted.certificate)
         default: self.init(message: error.localizedDescription)
         }
+    }
+
+    private static let untrusted = "The server's certificate isn't trusted, or has changed. Connect again to check it."
+
+    static func isAboutCertificate(_ error: URLError) -> Bool {
+        [.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot].contains(error.code)
     }
 
     private init(_ error: URLError) {
@@ -48,9 +57,8 @@ extension Failure {
             message = "You're offline. If the server is on your own network, check that Yavlo is turned on in Settings → Privacy & Security → Local Network."
         case .secureConnectionFailed:
             message = "The server doesn't speak HTTPS on that port. Try http:// instead."
-        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
-            message = "The server's certificate isn't trusted, and the iPhone app can't make exceptions yet."
-            isUntrusted = true
+        case _ where Self.isAboutCertificate(error):
+            message = Self.untrusted
         default:
             message = "Couldn't reach the server (\(error.localizedDescription))"
         }

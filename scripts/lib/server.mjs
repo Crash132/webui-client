@@ -74,7 +74,7 @@ export async function startServer({ artifacts = false, reply = 'Hello.', trap = 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   return {
-    url, calls, saved,
+    url, calls, saved, close: () => server.close(),
     async signIn(app) {
       const connected = await app.evaluate(`window.app.connect('${url}')`)
       const result = await app.evaluate(`window.app.signIn({ method: 'apikey', key: '${KEY}' })`)

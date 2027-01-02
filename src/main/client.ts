@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { hostname } from 'node:os'
 import { errorMessage } from '../shared/errors'
+import { formAround } from '../shared/form'
 import { runsReplies } from '../shared/native'
 import { SseParser } from '../shared/sse'
 import { serverCandidates } from '../shared/url'
@@ -307,15 +308,11 @@ export class Client {
   }
 
   async upload(name: string, type: string, bytes: ArrayBuffer, read: boolean): Promise<unknown> {
-    const boundary = `----webui-client-${randomUUID()}`
-    const safeName = name.replace(/[\r\n]/g, ' ').replace(/"/g, '%22')
-    const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
-      `Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream'}\r\n\r\n`
-    const body = Buffer.concat([Buffer.from(head), Buffer.from(bytes), Buffer.from(`\r\n--${boundary}--\r\n`)])
+    const form = formAround(name, type)
     return this.json(await this.fetch(`/api/v1/files/${read ? '' : '?process=false'}`, {
       method: 'POST',
-      headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
-      body
+      headers: { 'Content-Type': form.type },
+      body: Buffer.concat([Buffer.from(form.before), Buffer.from(bytes), Buffer.from(form.after)])
     }))
   }
 

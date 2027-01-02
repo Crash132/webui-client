@@ -1,11 +1,17 @@
-import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, request as ask } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Server } from 'socket.io'
 import { startServer } from '../../scripts/lib/server.mjs'
 import { FakeServer } from '../../test/lib/server.ts'
 
 /**
- * Stands in for Open WebUI while the tests in ios/YavloUITests run. It prints two addresses: that of an old server,
- * which takes an API key, and that of a new one without accounts.
+ * Stands in for Open WebUI while the tests in ios/YavloUITests run. It prints the address of each server that they use:
+ * an old one, which takes an API key; a new one without accounts; the old one behind a certificate that nobody knows;
+ * and a new one where people sign in with the browser.
  */
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -14,11 +20,11 @@ const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
  * The server of the desktop app's tests, over HTTP. It answers word by word. Asked to wait, it does so until /finish is
  * requested. Then it breaks every live connection, and takes no new one until the reply is finished.
  */
-export async function startNewServer() {
+export async function startNewServer({ accounts = false } = {}) {
   const fake = new FakeServer()
   fake.instant = false
-  fake.config.features = { auth: false }
-  let isOpen = true, waiting
+  fake.config.features = accounts ? { auth: true, auth_sessions: true } : { auth: false }
+  let isOpen = true, waiting, signIn
   const http = createServer(async (request, response) => {
     const send = (status, body) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     let text = ''
@@ -33,6 +39,16 @@ export async function startNewServer() {
       return send(200, {})
     }
     if (request.url === '/api/v1/auths/signin') return send(200, { token: 'secret' })
+    if (request.url === '/api/v1/auths/sessions/requests') {
+      signIn = JSON.parse(text)
+      return send(200, { session_id: 'one' })
+    }
+    // Its sign-in page, for someone who has already signed in there.
+    if (request.url === '/auth/sessions/one') return response.writeHead(302, { location: `${signIn.redirect_uri}?code=once&state=${signIn.state}` }).end()
+    if (request.url === '/api/v1/auths/sessions/exchange') {
+      if (JSON.parse(text).code !== 'once') return send(403, { detail: 'Wrong code' })
+      return send(200, { token: 'secret', refresh_token: 'again', expires_at: Date.now() / 1000 + 3600 })
+    }
     if (request.url !== '/api/config' && request.headers.authorization !== 'Bearer secret') return send(401, { detail: 'Not signed in' })
     const body = text ? JSON.parse(text) : undefined
     const answer = await fake.request(request.method, request.url, body)
@@ -63,4 +79,26 @@ export async function startNewServer() {
   return { url: `http://127.0.0.1:${http.address().port}`, fake, live, close: () => live.close() }
 }
 
-if (import.meta.main) console.log((await startServer()).url, (await startNewServer()).url)
+/** An older server behind a certificate that it made itself. Its sign-in page signs in whoever opens it. */
+export async function startSecretServer() {
+  const folder = mkdtempSync(join(tmpdir(), 'yavlo-'))
+  const [key, cert] = ['key', 'cert'].map((name) => join(folder, name))
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '30', '-subj', '/O=Yavlo tests/CN=Home server'], { stdio: 'ignore' })
+  const old = await startServer()
+  const server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
+    if (request.url === '/auth') return response.writeHead(200, { 'content-type': 'text/html' }).end("<h1>Sign in</h1><script>localStorage.token = 'sk-test-key'</script>")
+    const next = ask(old.url + request.url, { method: request.method, headers: request.headers }, (answer) => {
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    })
+    request.pipe(next)
+  })
+  rmSync(folder, { recursive: true })
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  return { url: `https://127.0.0.1:${server.address().port}`, close: () => { server.close(); old.close() } }
+}
+
+if (import.meta.main) {
+  const servers = [startServer(), startNewServer(), startSecretServer(), startNewServer({ accounts: true })]
+  console.log((await Promise.all(servers)).map(({ url }) => url).join(' '))
+}

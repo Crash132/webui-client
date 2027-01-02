@@ -18,6 +18,10 @@ extension URL {
 final class Wire: NSObject, URLSessionTaskDelegate {
     typealias Pieces = AsyncThrowingStream<String, any Error>
 
+    /// Whether someone has decided to trust this certificate.
+    var trusts: (Certificate) -> Bool = { _ in false }
+    /// By origin, the last one that was turned down.
+    private var refused: [String: Certificate] = [:]
     private let session = Wire.makeSession()
 
     private static func makeSession() -> URLSession {
@@ -36,16 +40,45 @@ final class Wire: NSObject, URLSessionTaskDelegate {
     func send(_ request: URLRequest, once: Bool = false) async throws -> (Data, HTTPURLResponse) {
         let own = once ? Self.makeSession() : nil
         defer { own?.finishTasksAndInvalidate() }
-        let (data, response) = try await (own ?? session).data(for: request, delegate: self)
-        return (data, try checked(response))
+        return try await explained(request) {
+            let (data, response) = try await (own ?? session).data(for: request, delegate: self)
+            return (data, try checked(response))
+        }
     }
 
     /// Sends a request once, and gives the answer bit by bit.
     func open(_ request: URLRequest) async throws -> (Pieces, HTTPURLResponse) {
         let session = Self.makeSession()
         defer { session.finishTasksAndInvalidate() }
-        let (bytes, response) = try await session.bytes(for: request, delegate: self)
-        return (Self.lines(of: bytes), try checked(response))
+        return try await explained(request) {
+            let (bytes, response) = try await session.bytes(for: request, delegate: self)
+            return (Self.lines(of: bytes), try checked(response))
+        }
+    }
+
+    /// Adds which certificate it was, if that is why a request failed.
+    private func explained<Answer>(_ request: URLRequest, _ ask: () async throws -> Answer) async throws -> Answer {
+        do {
+            return try await ask()
+        } catch let error as URLError where Failure.isAboutCertificate(error) {
+            guard let certificate = refused[request.url!.origin] else { throw error }
+            throw Untrusted(certificate: certificate)
+        }
+    }
+
+    private func mayUse(_ certificate: Certificate, for origin: String) -> Bool {
+        if trusts(certificate) { return true }
+        refused[origin] = certificate
+        return false
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let certificate = Certificate(untrusted: challenge.protectionSpace), let origin = task.originalRequest?.url?.origin,
+              await mayUse(certificate, for: origin)
+        else { return (.performDefaultHandling, nil) }
+        return (.useCredential, certificate.exception)
     }
 
     /// Away from the main thread, because this goes byte by byte. Whole lines never end in the middle of a letter.

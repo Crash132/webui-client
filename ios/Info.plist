@@ -12,6 +12,13 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Yavlo needs this to reach an Open WebUI server on your own network.</string>
+	<!-- For the pictures and videos that iOS offers to take when someone attaches a file, and for keeping one from a chat. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Yavlo needs this to take a picture or a video for a message.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Yavlo needs this to record the sound of a video for a message.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Yavlo needs this to save a picture from a chat.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

@@ -190,7 +190,7 @@ export interface AppBridge {
   /** They were changed in the other window. */
   onSettings(handler: (settings: Settings) => void): () => void
   saveText(name: string, text: string): Promise<boolean>
-  /** Says which picture is being right-clicked, for the menu that the main process shows. */
+  /** Says which picture is being right-clicked, for the menu that the main process shows. On a phone, this offers to share it. */
   pointAtImage(address: string, name: string): void
   openExternal(url: string): void
   /** Loads an artifact in a view of its own, apart from this window's page. It stays hidden until it is given a place. */

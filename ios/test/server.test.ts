@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { get } from 'node:https'
 import test, { type TestContext } from 'node:test'
 import { io } from 'socket.io-client'
 // @ts-expect-error It has no types.
-import { startNewServer } from './server.mjs'
+import { startNewServer, startSecretServer } from './server.mjs'
 
 async function connect(t: TestContext) {
   const { url, close } = await startNewServer()
@@ -47,4 +48,26 @@ test('asked to wait, it finishes the reply once told to, out of reach of everyon
   await back
   assert.equal(await saved(chatId), 'You said: Wait. That is all.')
   assert.equal((await finished).status, 200)
+})
+
+test('a server with accounts sends the browser back with a code, and takes it for a sign-in', async (t) => {
+  const { url, close } = await startNewServer({ accounts: true })
+  t.after(close)
+  const post = async (path: string, body: object): Promise<any> => (await fetch(url + path, { method: 'POST', body: JSON.stringify(body) })).json()
+  const { session_id } = await post('/api/v1/auths/sessions/requests', { redirect_uri: 'http://127.0.0.1:9/callback', state: 'mine' })
+  const page = await fetch(`${url}/auth/sessions/${session_id}`, { redirect: 'manual' })
+  assert.equal(page.headers.get('location'), 'http://127.0.0.1:9/callback?code=once&state=mine')
+  assert.equal((await post('/api/v1/auths/sessions/exchange', { session_id, code: 'once' })).token, 'secret')
+})
+
+test('a certificate of its own keeps everyone out who does not make an exception', async (t) => {
+  const { url, close } = await startSecretServer()
+  t.after(close)
+  await assert.rejects(fetch(url + '/api/config'))
+  const text = await new Promise<string>((resolve, reject) => get(url + '/api/config', { rejectUnauthorized: false }, async (answer) => {
+    let all = ''
+    for await (const part of answer) all += part
+    resolve(all)
+  }).on('error', reject))
+  assert.equal(JSON.parse(text).name, 'Test server')
 })

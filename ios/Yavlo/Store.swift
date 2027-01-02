@@ -48,15 +48,28 @@ final class Store {
         set { defaults.set(newValue, forKey: "serverUrl") }
     }
 
-    /// What was changed from the defaults, as JSON. Apart from the theme, only the page knows what it means.
+    /// What was changed from the defaults, as JSON. Apart from these two, only the page knows what it means.
     var settings: String {
         get { defaults.string(forKey: "settings") ?? "{}" }
         set { defaults.set(newValue, forKey: "settings") }
     }
 
-    var theme: String? {
-        (try? JSONSerialization.jsonObject(with: Data(settings.utf8)) as? Object)?["theme"] as? String
+    var theme: String? { setting("theme") }
+    /// Whether to say so when a reply is ready.
+    var notifies: Bool { setting("notifyWhenDone") ?? true }
+
+    private func setting<Value>(_ name: String) -> Value? {
+        (try? JSONSerialization.jsonObject(with: Data(settings.utf8)) as? Object)?[name] as? Value
     }
+
+    /// By host, the fingerprint of a certificate to trust although iOS doesn't.
+    private var trusted: [String: String] {
+        get { defaults.dictionary(forKey: "trustedCertificates") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "trustedCertificates") }
+    }
+
+    func trusts(_ certificate: Certificate) -> Bool { trusted[certificate.host] == certificate.fingerprint }
+    func trust(_ fingerprint: String, on host: String) { trusted[host] = fingerprint }
 
     // MARK: Keychain
 

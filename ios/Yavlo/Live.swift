@@ -46,6 +46,9 @@ final class Live {
 
     /// Whether it is connected, or trying to be.
     var isOn: Bool { loop != nil }
+    /// Whether there has just been news. While a reply is written, it comes several times a second.
+    var isBusy: Bool { lastNews.timeIntervalSinceNow > -5 }
+    private var lastNews = Date.distantPast
 
     func start(_ server: String) {
         if isOn, self.server == server { return renew() }
@@ -180,6 +183,7 @@ final class Live {
                 line.questions[asked] = String(number)
                 event["ack"] = asked
             }
+            lastNews = .now
             events.add(event)
         case "3": // What the server says to `user-join`: who we are, or nothing.
             let user = (Self.parse(content) as? [Any])?.first as? Object
