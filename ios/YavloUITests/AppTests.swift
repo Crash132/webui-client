@@ -174,7 +174,8 @@ final class AppTests: XCTestCase {
     }
 
     @MainActor private func choose(_ item: String, in app: XCUIApplication) {
-        wait(for: app.buttons["More about this artifact"]).tap()
+        // To a test, a button with a menu isn't a button.
+        wait(for: app.descendants(matching: .any)["More about this artifact"].firstMatch).tap()
         wait(for: app.buttons[item]).tap()
     }
 
