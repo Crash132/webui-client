@@ -100,4 +100,4 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
             echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
           done
-# The second try.
+# The third try.
