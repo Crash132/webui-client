@@ -43,8 +43,14 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
             web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
         ])
         applyTheme()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(leaveScreen), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         web.load(URLRequest(url: PageFiles.start))
     }
+
+    @objc private func leaveScreen() { bridge.leaveScreen() }
+    @objc private func comeBack() { bridge.comeBack() }
 
     /// The page goes by `prefers-color-scheme`, which follows this.
     func applyTheme() {
@@ -82,6 +88,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     /// iOS ends the page when it runs short of memory, mostly while the app is in the background.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        bridge.forgetPage()
         webView.load(URLRequest(url: PageFiles.start))
     }
 }

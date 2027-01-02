@@ -1,5 +1,7 @@
+import type { LiveEvent } from '../../src/shared/native'
 import { errorMessage } from '../../src/shared/errors'
-import { DEFAULT_SETTINGS, type AppBridge, type AppState, type ChatEvent, type Reply, type Settings, type SignInResult } from '../../src/shared/types'
+import { SseParser } from '../../src/shared/sse'
+import { DEFAULT_SETTINGS, type AppBridge, type AppState, type ChatEvent, type Live, type Reply, type Settings, type SignInResult } from '../../src/shared/types'
 import { serverCandidates } from '../../src/shared/url'
 
 /**
@@ -56,7 +58,7 @@ const orError = <T>(result: Promise<T>): Promise<T | { status: 'error'; message:
 
 // -------------------------------------------------------------------- news
 
-type Channel = 'chat' | 'signed-out'
+type Channel = 'piece' | 'live' | 'back' | 'signed-out'
 
 const handlers = new Map<Channel, Set<(value: any) => void>>()
 
@@ -68,8 +70,44 @@ const listen = <T>(channel: Channel) => (handler: (value: T) => void): (() => vo
 
 window.hearNative = (channel, value) => handlers.get(channel)?.forEach((handler) => handler(value))
 
+/** iOS doesn't say so to the page itself. The interface then catches up with what happened in the meantime. */
+listen('back')(() => void window.dispatchEvent(new Event('focus')))
+
 /** For news that iOS has no source of. */
 const never = () => () => {}
+
+// ----------------------------------------------------------------- replies
+
+/** A part of a reply from an older server: some of its event stream, all of an answer that isn't one, or the end. */
+interface Piece { id: string; text?: string; whole?: string; end?: null | Failure }
+
+const streams = new Map<string, SseParser>()
+const chatHandlers = new Set<(event: ChatEvent) => void>()
+const tellChat = (event: ChatEvent): void => chatHandlers.forEach((handler) => handler(event))
+
+listen<Piece>('piece')(({ id, text, whole, end }) => {
+  const parser = streams.get(id)
+  if (!parser) return // Stopped.
+  const payloads = [...(text ? parser.push(text) : []), ...(end === undefined ? [] : parser.end())].filter((payload) => payload.trim() !== '[DONE]')
+  const events = [...(whole === undefined ? [] : [parse(whole)]),
+    // Anything else is a comment or there to keep the connection open.
+    ...payloads.flatMap((payload) => { try { return [JSON.parse(payload) as unknown] } catch { return [] } })]
+  if (events.length) tellChat({ id, type: 'data', events })
+  if (end === undefined) return
+  streams.delete(id)
+  tellChat(end ? { id, type: 'error', message: explain(end) } : { id, type: 'done' })
+})
+
+/** News from the live connection. Of an event there is only the text, a list of its name and what it says. */
+interface LiveNews { id?: string | null; events?: { text: string; ack?: number }[] }
+
+const readLive = ({ id, events }: LiveNews): Live => ({
+  ...(id === undefined ? {} : { id }),
+  ...(events && { events: events.flatMap(({ text, ack }) => {
+    const [name, event] = parse(text) as [string, LiveEvent | undefined]
+    return name === 'events' && event?.data?.type ? [ack === undefined ? event : { ...event, ack }] : []
+  }) })
+})
 
 // ---------------------------------------------------------------- settings
 
@@ -86,11 +124,11 @@ const nothing = (): void => {}
 
 const bridge: AppBridge = {
   async state(): Promise<AppState> {
-    const { version, serverUrl, server, user, problem, settings: saved } = await native('state')
+    const { version, serverUrl, server, user, problem, settings: saved, liveId } = await native('state')
     changed = JSON.parse(saved)
     return {
       version, serverUrl, server, user, problem: problem && explain(problem), settings: settings(),
-      platform: 'ios', updates: { state: 'unsupported' }, liveId: null
+      platform: 'ios', updates: { state: 'unsupported' }, liveId
     }
   },
   async connect(url) {
@@ -112,13 +150,21 @@ const bridge: AppBridge = {
   openExternal: (url) => void native('openExternal', url),
   onSignedOut: listen<string>('signed-out'),
 
-  // Step 2: replies
-  startChat: (id) => window.hearNative('chat', { id, type: 'error', message: notYet("Replies aren't") } satisfies ChatEvent),
-  stopChat: nothing,
-  onChat: listen<ChatEvent>('chat'),
-  answerLive: nothing,
-  declineLive: nothing,
-  onLive: never,
+  startChat(id, body) {
+    streams.set(id, new SseParser())
+    void native('startChat', id, JSON.stringify(body))
+  },
+  stopChat(id) {
+    streams.delete(id)
+    void native('stopChat', id)
+  },
+  onChat(handler) {
+    chatHandlers.add(handler)
+    return () => chatHandlers.delete(handler)
+  },
+  answerLive: (ack, value) => void native('answerLive', ack, JSON.stringify(value ?? null)),
+  declineLive: (ack) => void native('declineLive', ack),
+  onLive: (handler) => listen<LiveNews>('live')((news) => handler(readLive(news))),
 
   // Step 3: the other ways to connect
   trustCertificate: async () => {},

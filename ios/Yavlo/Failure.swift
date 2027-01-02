@@ -27,6 +27,9 @@ extension Failure {
         switch error {
         case let failure as Failure: self = failure
         case let error as URLError: self.init(error)
+        case let redirected as Redirected:
+            let to = redirected.to
+            self.init(message: "The server redirects to \(to.scheme ?? "")://\(to.host() ?? "")\(to.port.map { ":\($0)" } ?? ""). If that is your server's address, connect to it instead.")
         default: self.init(message: error.localizedDescription)
         }
     }

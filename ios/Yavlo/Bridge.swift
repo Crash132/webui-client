@@ -14,6 +14,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         resumed = Task { await client.resume() }
         super.init()
         client.onSignedOut = { [weak self] in self?.screen?.tell("signed-out", $0) }
+        client.live.tell = { [weak self] in self?.screen?.tell("live", $0) }
     }
 
     func userContentController(
@@ -33,6 +34,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    /// The page has to start over.
+    func forgetPage() { client.forgetPage() }
+
+    func leaveScreen() { client.leaveScreen() }
+
+    func comeBack() {
+        client.comeBack()
+        screen?.tell("back", NSNull())
+    }
+
     private func answer(_ call: String, _ args: Arguments) async throws -> Any? {
         switch call {
         case "state":
@@ -41,7 +52,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 "serverUrl": store.serverUrl, "server": client.server?.forPage as Any? ?? NSNull(),
                 "user": client.user as Any? ?? NSNull(), "problem": client.problem?.forPage as Any? ?? NSNull(),
-                "settings": store.settings
+                "settings": store.settings, "liveId": client.live.id as Any? ?? NSNull()
             ] as Object
         case "connect": return try await client.connect(args.value(0))
         case "signIn": return try await client.signIn(args.value(0))
@@ -49,6 +60,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "signOut": await client.signOut()
         case "request": return try await client.request(args.value(0), args.value(1), body: args.optional(2))
         case "dataUrl": return try await client.dataUrl(args.value(0))
+        case "startChat": try client.startChat(args.value(0), body: args.value(1)) { [weak self] in self?.screen?.tell("piece", $0) }
+        case "stopChat": try client.stopChat(args.value(0))
+        case "answerLive": try client.live.answer(args.value(0), args.value(1))
+        case "declineLive": try client.live.decline(args.value(0))
         case "saveSettings":
             store.settings = try args.value(0)
             screen?.applyTheme()

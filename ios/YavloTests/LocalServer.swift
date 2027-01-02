@@ -5,26 +5,36 @@ import Network
 final class LocalServer {
     struct Request {
         var method = "", path = "", headers: [String: String] = [:], body = ""
+        /// Counts the connections, to tell which requests shared one.
+        var connection = 0
         var token: String? { headers["authorization"] }
     }
     struct Response {
         var status = 200, headers: [String: String] = [:], body = ""
+        /// The body in parts, with some time in between.
+        var parts: [Data] = []
+        /// Hangs up instead of answering.
+        var isMissing = false
         static func json(_ body: String, status: Int = 200) -> Response { Response(status: status, body: body) }
         static func redirect(_ to: String, status: Int = 302) -> Response { Response(status: status, headers: ["Location": to]) }
     }
 
     private(set) var asked: [Request] = []
-    var answer: (Request) -> Response
+    var answer: (Request) async -> Response
+    /// Whether connections can be used for more than one request.
+    var keepsConnections = false
+    private var connections = 0
     private let listener: NWListener
     var url: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
 
-    init(_ answer: @escaping (Request) -> Response) async throws {
+    init(_ answer: @escaping (Request) async -> Response) async throws {
         self.answer = answer
         listener = try NWListener(using: .tcp)
         listener.newConnectionHandler = { connection in
             MainActor.assumeIsolated {
                 connection.start(queue: .main)
-                self.read(connection, Data())
+                self.connections += 1
+                self.read(connection, self.connections, Data())
             }
         }
         await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
@@ -35,12 +45,17 @@ final class LocalServer {
 
     func stop() { listener.cancel() }
 
-    private func read(_ connection: NWConnection, _ before: Data) {
+    private func read(_ connection: NWConnection, _ number: Int, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, done, _ in
             MainActor.assumeIsolated {
                 let all = before + (data ?? Data())
-                if let request = Self.parse(all) { self.reply(connection, request) }
-                else if !done, data != nil { self.read(connection, all) }
+                if var request = Self.parse(all) {
+                    request.connection = number
+                    self.asked.append(request)
+                    Task { await self.reply(connection, request) }
+                } else if !done, data != nil {
+                    self.read(connection, number, all)
+                }
             }
         }
     }
@@ -60,11 +75,19 @@ final class LocalServer {
         return request
     }
 
-    private func reply(_ connection: NWConnection, _ request: Request) {
-        asked.append(request)
-        let response = answer(request)
-        let headers = response.headers.merging(["Content-Length": String(response.body.utf8.count), "Connection": "close"]) { $1 }
+    private func reply(_ connection: NWConnection, _ request: Request) async {
+        let response = await answer(request)
+        guard !response.isMissing else { return connection.cancel() }
+        var headers = response.headers
+        headers["Connection"] = keepsConnections ? "keep-alive" : "close"
+        if response.parts.isEmpty { headers["Content-Length"] = String(response.body.utf8.count) }
         let head = "HTTP/1.1 \(response.status) Test\r\n" + headers.map { "\($0): \($1)\r\n" }.joined() + "\r\n"
-        connection.send(content: Data((head + response.body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+        connection.send(content: Data((head + response.body).utf8), completion: .contentProcessed { _ in })
+        for part in response.parts {
+            try? await Task.sleep(for: .milliseconds(100))
+            connection.send(content: part, completion: .contentProcessed { _ in })
+        }
+        if keepsConnections, response.parts.isEmpty { return read(connection, request.connection, Data()) }
+        connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
     }
 }

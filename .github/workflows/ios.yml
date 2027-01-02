@@ -37,6 +37,7 @@ jobs:
           cache: npm
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm ci --prefix ios/test
       - run: npx tsc -p ios/web
       - run: node --test ios/test/*.test.ts
       - run: npx vite build ios/web
@@ -45,12 +46,12 @@ jobs:
         if: matrix.for != 'iphone'
         working-directory: ios
         run: |
-          node test/server.mjs > "$RUNNER_TEMP/server" &
-          until [ -s "$RUNNER_TEMP/server" ]; do sleep 1; done
+          node test/server.mjs > "$RUNNER_TEMP/servers" &
+          until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
           xcrun simctl bootstatus "$SIMULATOR"
           set -o pipefail
-          TEST_RUNNER_YAVLO_SERVER=$(cat "$RUNNER_TEMP/server") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+          TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 

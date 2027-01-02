@@ -16,24 +16,67 @@ extension URL {
 /// Every request to the server goes through here. It keeps no cookies and no copies, and it follows redirects only
 /// within the same server, because the sign-in would go along to wherever one leads.
 final class Wire: NSObject, URLSessionTaskDelegate {
-    private let session: URLSession = {
+    typealias Pieces = AsyncThrowingStream<String, any Error>
+
+    private let session = Wire.makeSession()
+
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 3600 // Every request has a limit of its own.
         return URLSession(configuration: configuration)
-    }()
+    }
 
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request, delegate: self)
+    /// With `once`, the request gets a connection of its own. One that was used before may have been closed by the server
+    /// in the meantime. Then there is no telling whether the server got the request, so it can't just be sent again.
+    func send(_ request: URLRequest, once: Bool = false) async throws -> (Data, HTTPURLResponse) {
+        let own = once ? Self.makeSession() : nil
+        defer { own?.finishTasksAndInvalidate() }
+        let (data, response) = try await (own ?? session).data(for: request, delegate: self)
+        return (data, try checked(response))
+    }
+
+    /// Sends a request once, and gives the answer bit by bit.
+    func open(_ request: URLRequest) async throws -> (Pieces, HTTPURLResponse) {
+        let session = Self.makeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let (bytes, response) = try await session.bytes(for: request, delegate: self)
+        return (Self.lines(of: bytes), try checked(response))
+    }
+
+    /// Away from the main thread, because this goes byte by byte. Whole lines never end in the middle of a letter.
+    private nonisolated static func lines(of bytes: URLSession.AsyncBytes) -> Pieces {
+        Pieces { lines in
+            let task = Task {
+                var line = Data()
+                do {
+                    for try await byte in bytes {
+                        line.append(byte)
+                        guard byte == UInt8(ascii: "\n") else { continue }
+                        lines.yield(String(decoding: line, as: UTF8.self))
+                        line.removeAll(keepingCapacity: true)
+                    }
+                    if !line.isEmpty { lines.yield(String(decoding: line, as: UTF8.self)) }
+                    lines.finish()
+                } catch {
+                    lines.finish(throwing: error)
+                }
+            }
+            lines.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func checked(_ response: URLResponse) throws -> HTTPURLResponse {
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if (300..<400).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"),
            let to = URL(string: location, relativeTo: response.url)?.absoluteURL {
             throw Redirected(to: to)
         }
-        return (data, response)
+        return response
     }
 
     nonisolated func urlSession(

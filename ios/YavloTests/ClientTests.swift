@@ -4,10 +4,10 @@ import Testing
 
 private let config = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true}}"#
 private let sessions = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true, "auth_sessions": true}}"#
-private let me = #"{"id": "1", "name": "Me", "email": "me@example.com", "role": "user", "token": "secret"}"#
+let me = #"{"id": "1", "name": "Me", "email": "me@example.com", "role": "user", "token": "secret"}"#
 
 /// Each has settings and a sign-in of its own.
-private func freshStore() -> Store { Store(profile: "test-\(UUID().uuidString)") }
+func freshStore() -> Store { Store(profile: "test-\(UUID().uuidString)") }
 
 /// A server with one account, where every request but the first needs `token`.
 private func server(token: String = "key") async throws -> LocalServer {
@@ -18,7 +18,7 @@ private func server(token: String = "key") async throws -> LocalServer {
     }
 }
 
-private func failure(_ run: () async throws -> Any) async -> Failure? {
+func failure(_ run: () async throws -> Any) async -> Failure? {
     do { _ = try await run() } catch { return Failure(error) }
     return nil
 }
@@ -91,7 +91,7 @@ struct ClientTests {
             switch request.path {
             case "/api/away": .redirect(elsewhere.url + "/api/stolen", status: 307)
             case "/api/near": .redirect("/api/there")
-            default: answer(request)
+            default: await answer(request)
             }
         }
         let refused = await failure { try await client.request("POST", "/api/away", body: #"{"secret": 1}"#) }

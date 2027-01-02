@@ -1,6 +1,6 @@
 # Yavlo for iPhone
 
-Work in progress. It builds and runs, but you can't chat with it yet; see [Steps](#steps).
+Work in progress. You can chat with it, but much is still missing; see [Steps](#steps).
 
 ## How it fits together
 
@@ -14,6 +14,7 @@ calls. Here, Swift does.
 | `window.app` | `src/preload/index.ts` | `ios/web/bridge.ts` |
 | Who answers it | `src/main/index.ts` | `ios/Yavlo/Bridge.swift` |
 | Server, sign-in | `src/main/client.ts` | `Client.swift`, `Wire.swift` |
+| Live connection | `src/main/live.ts` | `Live.swift` |
 | What is kept | `src/main/store.ts` | `Store.swift` (the sign-in is in the Keychain) |
 
 Two rules keep this small:
@@ -44,11 +45,12 @@ Without a Mac, push a branch. The **iPhone** workflow builds the app, tests it i
 screen under **Artifacts**.
 
 `ios/YavloTests` tests the Swift code against a small server of its own. `ios/YavloUITests` uses the app like a person
-would, and is skipped without a server to sign in to:
+would, and is skipped without servers to sign in to:
 
 ```bash
-node ios/test/server.mjs   # prints its address
-TEST_RUNNER_YAVLO_SERVER=http://127.0.0.1:12345 xcodebuild test -project ios/Yavlo.xcodeproj -scheme Yavlo \
+npm ci --prefix ios/test
+node ios/test/server.mjs   # prints the addresses of an old server and a new one
+TEST_RUNNER_YAVLO_SERVERS='http://127.0.0.1:12345 http://127.0.0.1:12346' xcodebuild test -project ios/Yavlo.xcodeproj -scheme Yavlo \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
@@ -58,14 +60,12 @@ TEST_RUNNER_YAVLO_SERVER=http://127.0.0.1:12345 xcodebuild test -project ios/Yav
 
 1. **Groundwork: done.** Connecting, signing in with a password, LDAP, an API key or a two-step code, staying signed in,
    renewing the sign-in, settings, and everything that is a plain request, such as the list of chats and opening one.
-2. **Replies.** Two ways, as on the desktop:
-   - streaming `/api/chat/completions`, for older servers and API keys. Swift passes the text on, and the page reads it
-     with `src/shared/sse.ts`.
-   - the live connection for Open WebUI 0.14 and newer, as in `src/main/live.ts`. It is Socket.IO, of which this needs
-     little: connecting, `events` with answers, `user-join`, `heartbeat`. That is small enough to write in Swift, without a library.
-   - iOS cuts both off when the app goes to the background, so it has to reconnect and catch up when it comes back.
-   - `client.ts` makes sure that a message is never sent twice when a connection breaks. Find out whether iOS
-     repeats requests by itself too.
+2. **Replies: done.** In both ways that the desktop app knows:
+   - from older servers, and with an API key, as in `Client.startChat`. Swift passes the text on, and the page reads it with `src/shared/sse.ts`.
+   - over the live connection of Open WebUI 0.14 and newer, in `Live.swift`, with the questions that tools ask.
+
+   iOS stops the app about half a minute after it leaves the screen. A newer server finishes the reply by itself, and
+   the app catches up when it comes back. A reply from an older server ends there, with what had come in until then.
 3. **The other ways to connect.** Trusting a certificate that someone made themselves, and signing in with the browser
    (`ASWebAuthenticationSession`). The desktop app gets the answer at a `http://127.0.0.1` address. Check whether the
    server also takes an address of the app's own, such as `yavlo://`.

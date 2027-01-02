@@ -8,6 +8,11 @@ struct Server {
     var forPage: Object { ["url": url, "config": config] }
     /// Whether sign-ins are short-lived and can be renewed.
     var hasSessions: Bool { (config["features"] as? Object)?["auth_sessions"] as? Bool == true }
+    /// Whether it runs whole replies itself, and reports on them over `Live`. As in src/shared/native.ts.
+    var runsReplies: Bool {
+        let version = (config["version"] as? String ?? "").split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
+        return (version.first ?? 0) > 0 || (version.dropFirst().first ?? 0) >= 14
+    }
 }
 
 /// What the server answers when someone signs in.
@@ -29,6 +34,8 @@ final class Client {
     private(set) var problem: Failure?
     var onSignedOut: (String) -> Void = { _ in }
 
+    let live: Live
+
     private let store: Store
     private let wire = Wire()
     /// Counts up with every sign-in, sign-out and change of server. Whatever waits for the server compares it before
@@ -36,19 +43,26 @@ final class Client {
     private var era = 0
     private var refreshing: (era: Int, done: Task<Void, any Error>)?
     private var challenge = ""
+    private var chats: [String: Task<Void, Never>] = [:]
+    private var errand = UIBackgroundTaskIdentifier.invalid
 
     /// How long an address that was typed without a scheme gets to answer over HTTPS before HTTP is tried as well.
     private static let httpsHeadStart = Duration.seconds(2)
 
     init(store: Store) {
         self.store = store
+        live = Live(wire: wire)
+        live.token = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await freshToken()
+        }
     }
 
     // MARK: - Requests
 
-    private func send(
+    private func prepare(
         _ path: String, method: String = "GET", json: Data? = nil, token: String? = nil, timeout: TimeInterval = 30, base: String? = nil
-    ) async throws -> (Data, HTTPURLResponse) {
+    ) throws -> URLRequest {
         guard let base = base ?? server?.url, let home = URL(string: base) else { throw Failure(message: "Not connected to a server.") }
         guard let url = URL(string: base + path), url.origin == home.origin else { throw Failure(message: "Refused a request outside the server.") }
         var request = URLRequest(url: url, timeoutInterval: timeout)
@@ -58,16 +72,15 @@ final class Client {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        do {
-            return try await wire.send(request)
-        } catch let refused as Redirected {
-            guard path != Self.configPath else { throw refused } // `probe` has a use for it.
-            throw Failure(message: Self.leadsTo(refused.to))
-        }
+        return request
     }
 
-    private static func leadsTo(_ url: URL) -> String {
-        "The server redirects to \(url.scheme ?? "")://\(url.host() ?? "")\(url.port.map { ":\($0)" } ?? ""). If that is your server's address, connect to it instead."
+    private func send(
+        _ path: String, method: String = "GET", json: Data? = nil, token: String? = nil, timeout: TimeInterval = 30, base: String? = nil
+    ) async throws -> (Data, HTTPURLResponse) {
+        // Sent twice, these would start two replies or chats.
+        let once = method == "POST" && [Self.chatPath, "/api/v1/chats/new"].contains(path)
+        return try await wire.send(prepare(path, method: method, json: json, token: token, timeout: timeout, base: base), once: once)
     }
 
     /// The body of an answer, if it is a good one.
@@ -112,12 +125,20 @@ final class Client {
 
     /// A signed-in request, renewing the session when it has run out.
     private func fetch(_ path: String, method: String = "GET", json: Data? = nil, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
+        try await signedIn { token, base in
+            try await send(path, method: method, json: json, token: token, timeout: timeout, base: base)
+        }
+    }
+
+    private func signedIn<Answer>(
+        _ ask: (_ token: String, _ base: String?) async throws -> (Answer, HTTPURLResponse)
+    ) async throws -> (Answer, HTTPURLResponse) {
         let era = era
         let base = server?.url
         let token = try await freshToken()
         let auth = try auth(from: era)
 
-        let answer = try await send(path, method: method, json: json, token: token, timeout: timeout, base: base)
+        let answer = try await ask(token, base)
         _ = try self.auth(from: era)
         guard answer.1.statusCode == 401 else { return answer }
         // Open WebUI also answers 401 for things that don't exist, so ask it whether the sign-in itself is bad.
@@ -127,7 +148,7 @@ final class Client {
         switch auth {
         case .session:
             try await refresh(token)
-            return try await send(path, method: method, json: json, token: self.auth(from: era).token, timeout: timeout, base: base)
+            return try await ask(self.auth(from: era).token, base)
         // Some servers don't let API keys read the profile; that alone doesn't mean the key is bad.
         case .apiKey: return answer
         case .token:
@@ -151,6 +172,7 @@ final class Client {
                 let reply = try await post("/api/v1/auths/sessions/refresh", ["refresh_token": session.refreshToken, "request_id": refreshId])
                 guard era == self.era else { return }
                 store.setAuth(try Self.session(from: reply))
+                live.renew()
             } catch let failure as Failure {
                 guard era == self.era else { return }
                 guard [401, 403].contains(failure.status) else { throw failure }
@@ -163,6 +185,7 @@ final class Client {
     }
 
     private func expire() {
+        live.stop()
         store.setAuth(nil)
         user = nil
         onSignedOut("Your sign-in has expired. Sign in again to continue.")
@@ -191,6 +214,72 @@ final class Client {
         return "data:\(answer.1.mimeType ?? "application/octet-stream");base64,\(data.base64EncodedString())"
     }
 
+    // MARK: - Replies
+
+    private static let chatPath = "/api/chat/completions"
+
+    /// Asks an older server for a reply. What comes in goes to `tell` under the names in ios/web/bridge.ts.
+    func startChat(_ id: String, body: String, tell: @escaping (Object) -> Void) {
+        chats[id] = Task {
+            var end: Any = NSNull()
+            do {
+                try await chat(body) { tell(["id": id, $0: $1]) }
+            } catch {
+                end = Failure(error).forPage
+            }
+            guard !Task.isCancelled else { return }
+            chats[id] = nil
+            tell(["id": id, "end": end])
+        }
+    }
+
+    private func chat(_ body: String, tell: @escaping (String, String) -> Void) async throws {
+        let (pieces, response) = try await signedIn { token, base in
+            // A model can take long to think before it says anything.
+            try await wire.open(prepare(Self.chatPath, method: "POST", json: Data(body.utf8), token: token, timeout: 3600, base: base))
+        }
+        guard (200..<300).contains(response.statusCode), response.mimeType == "text/event-stream" else {
+            var whole = ""
+            for try await piece in pieces { whole += piece }
+            return tell("whole", String(decoding: try good((Data(whole.utf8), response)), as: UTF8.self))
+        }
+        let batch = Batch<String> { tell("text", $0.joined()) }
+        defer { batch.flush() }
+        for try await piece in pieces { batch.add(piece) }
+    }
+
+    func stopChat(_ id: String) {
+        chats.removeValue(forKey: id)?.cancel()
+    }
+
+    /// The page is gone, and with it everything it was waiting for.
+    func forgetPage() {
+        for id in chats.keys { stopChat(id) }
+        live.declineAll()
+    }
+
+    /// iOS stops the app soon after it leaves the screen, and breaks its connections. It can ask for about half a minute
+    /// more, which is enough for a look at another app.
+    func leaveScreen() {
+        guard errand == .invalid, live.isOn || !chats.isEmpty else { return }
+        errand = UIApplication.shared.beginBackgroundTask { [weak self] in
+            self?.live.pause()
+            self?.endErrand()
+        }
+        if errand == .invalid { live.pause() }
+    }
+
+    func comeBack() {
+        endErrand()
+        live.resume()
+    }
+
+    private func endErrand() {
+        guard errand != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(errand)
+        errand = .invalid
+    }
+
     // MARK: - Connecting
 
     private static let configPath = "/api/config"
@@ -202,6 +291,7 @@ final class Client {
         // The sign-in stays if it is the saved address that leads there.
         let moved = candidates.contains(saved) && URL(string: found.url)?.origin == URL(string: saved)?.origin
         if found.url != saved {
+            live.stop()
             if !moved {
                 era += 1
                 store.setAuth(nil)
@@ -284,7 +374,7 @@ final class Client {
             if from.scheme == "http", to.scheme == "https", to.host() == from.host(), let base = Self.base(of: to) {
                 return try await probe(base)
             }
-            throw Failure(message: Self.leadsTo(to))
+            throw refused
         }
         guard let config = try? object(data), config["features"] is Object else {
             throw Failure(status: response.statusCode, message: "Something answered there, but it isn't an Open WebUI server.")
@@ -349,6 +439,8 @@ final class Client {
         let config = try? object(good(await fetch(Self.configPath)))
         try mustBe(era)
         if let config, config["features"] is Object, let server { self.server = Server(url: server.url, config: config) }
+        // The server doesn't take API keys here; without this, the page follows replies by asking for them.
+        if case .apiKey = auth {} else if let server, server.runsReplies { live.start(server.url) }
         return account
     }
 
@@ -405,6 +497,8 @@ final class Client {
 
     func signOut() async {
         era += 1
+        live.stop()
+        for id in chats.keys { stopChat(id) }
         let auth = store.auth
         store.setAuth(nil)
         user = nil
