@@ -1,6 +1,13 @@
 import Network
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
+
+/// A finger that pulls something. In a web view, some recognizers of WebKit are done after a tenth of a second, such as the one
+/// for what a tap highlights. Any other recognizer would end there, and this one goes on.
+private final class Pull: UIPanGestureRecognizer {
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+}
 
 /// One artifact, in a web view that shares nothing with the app's own. That one is in front and leaves a gap for it.
 ///
@@ -27,6 +34,8 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var isClosed = false
     /// When someone last touched it or typed something, unless that has been used up.
     private var touched = Date.distantPast
+    /// Where a finger came down at the edge of the screen, and when, in seconds since the iPhone was started.
+    private var fingerDown = (place: CGPoint.zero, at: TimeInterval.zero)
     /// Where the artifact's own page is, and not one that it has in a frame.
     private var frame: WKFrameInfo?
     private var question: UIAlertController?
@@ -69,10 +78,10 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.scrollsToTop = false
-        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pull))
-        edge.edges = .left
-        edge.delegate = self
-        web.addGestureRecognizer(edge)
+        let finger = Pull(target: self, action: #selector(pull))
+        finger.maximumNumberOfTouches = 1
+        finger.delegate = self
+        web.addGestureRecognizer(finger)
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -104,13 +113,16 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     }
 
     /// From the edge of the screen, a finger pulls it away, back to the chat. What is around it moves along, so that is up to the page.
-    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
+    @objc private func pull(_ finger: Pull) {
+        func tell(_ step: String, _ place: CGPoint) { self.tell(["type": "finger", "step": step, "x": place.x, "y": place.y]) }
         let place = finger.location(in: screen?.view)
         switch finger.state {
-        case .began: tell(["type": "finger", "step": "touchstart", "x": 0, "y": place.y])
-        case .changed: tell(["type": "finger", "step": "touchmove", "x": place.x, "y": place.y])
-        case .ended: tell(["type": "finger", "step": "touchend", "x": place.x, "y": place.y])
-        default: tell(["type": "finger", "step": "touchcancel", "x": place.x, "y": place.y])
+        case .began:
+            tell("touchstart", fingerDown.place)
+            tell("touchmove", place)
+        case .changed: tell("touchmove", place)
+        case .ended: tell("touchend", place)
+        default: tell("touchcancel", place)
         }
     }
 
@@ -118,8 +130,22 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         if let frame { web.evaluateJavaScript(Screen.goToTop, in: frame, in: Self.world) }
     }
 
+    // Which finger does that: the same one as for what is around it, in src/renderer/src/lib/touch.ts.
+    func gestureRecognizer(_ finger: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        let place = touch.location(in: screen?.view)
+        guard place.x <= 24 else { return false }
+        fingerDown = (place, touch.timestamp)
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ finger: UIGestureRecognizer) -> Bool {
+        let place = finger.location(in: screen?.view)
+        // One that rests first is about to select text.
+        return place.x - fingerDown.place.x > abs(place.y - fingerDown.place.y) * 1.3 && ProcessInfo.processInfo.systemUptime - fingerDown.at < 0.5
+    }
+
     /// Nothing in it scrolls before it is clear that the finger doesn't want that.
-    func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    func gestureRecognizer(_ finger: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         other is UIPanGestureRecognizer
     }
 
