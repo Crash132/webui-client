@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, Ellipsis, ExternalLink, FileDown, LoaderCircle, Printer, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, Ellipsis, ExternalLink, FileDown, Printer, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useCovered } from '../lib/covers'
 import { isPhone } from '../lib/platform'
@@ -7,7 +7,7 @@ import type { ArtifactQuestion, OpenArtifact } from '../lib/artifacts'
 import { pullBack } from '../lib/touch'
 import { AccessDialog, SiteBar, useSettled } from './ArtifactAccess'
 import { ChatArtifacts, useChatArtifacts } from './ChatArtifacts'
-import { Dialog, Popup } from './ui'
+import { Dialog, Loading, Popup } from './ui'
 
 const byFinger = (panel: HTMLElement): (() => void) | undefined => (isPhone ? pullBack(panel, closeArtifact) : undefined)
 
@@ -70,7 +70,7 @@ function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean })
       {made.length > 1 && made.some((one) => one.id === id) && <button className="all-artifacts" onClick={listArtifacts}><ArrowLeft size={14} /> All {made.length} artifacts in this chat</button>}
       {!problem && !loading && <SiteBar sites={sites} />}
       {problem ? <div className="center" role="alert"><AppWindow size={22} />{problem}</div>
-        : loading ? <div className="center"><LoaderCircle className="spin" aria-label="Loading the artifact" /></div>
+        : loading ? <Loading label="Loading the artifact" />
           : <Page key={id} title={title} />}
       {access && <AccessDialog title={title} sites={sites} tools={tools} onClose={() => setAccess(false)} />}
       {question && <Question key={question.id} title={title} question={question} />}

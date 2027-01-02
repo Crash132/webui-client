@@ -1,8 +1,11 @@
-import { X } from 'lucide-react'
+import { LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cover } from '../lib/covers'
 import { isPhone } from '../lib/platform'
 import { EASING, pullDown } from '../lib/touch'
+
+/** In place of something that is still on its way, which `label` tells. */
+export const Loading = ({ label }: { label: string }) => <div className="center"><LoaderCircle className="spin" aria-label={label} /></div>
 
 /** On a phone it is a sheet that comes up from below, unless it only asks something (`confirm`) or shows a picture (`image`). */
 export function Dialog({ title, onClose, children, className = '' }: {

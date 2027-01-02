@@ -1,7 +1,7 @@
 import { Check, ChevronDown, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import { chooseModel, codeModelName, currentChat, loadCode, loadModels, modelsFor, updateSettings, useStore } from '../lib/store'
-import { Popup } from './ui'
+import { Loading, Popup } from './ui'
 
 export function ModelPicker() {
   const chat = useStore(currentChat)
@@ -9,11 +9,12 @@ export function ModelPicker() {
   const models = useStore((s) => modelsFor(chat, s))
   // In Code, the chat itself says what is wrong.
   const error = useStore((s) => (code ? null : s.modelsError))
+  const loading = useStore((s) => !code && !s.modelsKnown && !s.modelsError)
   const selected = chat.model
   const preferred = useStore((s) => s.app?.settings.defaultModel)
   const [query, setQuery] = useState('')
   const model = models.find((m) => m.id === selected)
-  const name = model?.name ?? (code ? codeModelName(chat) : selected || (error ? 'Models unavailable' : 'No models'))
+  const name = model?.name ?? (code ? codeModelName(chat) : selected || (loading ? 'Loading…' : error ? 'Models unavailable' : 'No models'))
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = models.filter((m) => words.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)))
 
@@ -27,7 +28,8 @@ export function ModelPicker() {
           {(selected || code) && !model && models.length > 0 && <p className="hint">{code ? codeModelName(chat) : selected} isn't available any more. Pick another model to keep going.</p>}
           {error && <p className="hint">{error}</p>}
           {code && !models.length && <p className="hint">The models show up here once the machine answers.</p>}
-          {!code && !error && !models.length && <p className="hint">This account can't use any models yet. An administrator can grant access on the server.</p>}
+          {loading && <Loading label="Loading the models" />}
+          {!code && !loading && !error && !models.length && <p className="hint">This account can't use any models yet. An administrator can grant access on the server.</p>}
           {shown.map((m) => (
             <button key={m.id} aria-pressed={m.id === selected} title={m.id} onClick={() => { chooseModel(m.id); setQuery(''); close() }}>
               <span><b>{m.name}</b>{m.description && <small>{m.description}</small>}</span>

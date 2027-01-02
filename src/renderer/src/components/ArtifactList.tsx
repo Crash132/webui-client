@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts'
 import { isPhone } from '../lib/platform'
 import { deleteArtifact, mayDelete, openWithChat, searchArtifacts, useStore } from '../lib/store'
-import { Confirm, Popup } from './ui'
+import { Confirm, Loading, Popup } from './ui'
 
 /** How many the server sends at a time. */
 const PAGE = 60
@@ -51,6 +51,7 @@ export function ArtifactList({ onBack }: { onBack: () => void }) {
       <section>
         <h3>Artifacts</h3>
         {error ? <p className="hint" role="alert">{error} <button className="link" onClick={() => load(1)}>Try again</button></p> : <>
+          {!found && <Loading label="Loading the artifacts" />}
           {found?.items.map((item) => (
             <Item key={item.id} item={item} active={open?.id === item.id} onDeleted={() =>
               setFound((now) => now && { items: now.items.filter((other) => other.id !== item.id), total: now.total - 1 })} />

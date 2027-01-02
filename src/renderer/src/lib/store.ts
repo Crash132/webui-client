@@ -86,6 +86,8 @@ export interface State {
   app: AppState | null
   notice: string | null
   models: Model[]
+  /** Whether the server has said which there are. */
+  modelsKnown: boolean
   modelsError: string | null
   /** The controls of every model, including those left out of `models`. */
   controls: Record<string, Controls>
@@ -108,6 +110,8 @@ export interface State {
   agents: Record<string, { models: Model[]; error?: string }>
   /** By folder ID, for sections that have been opened. */
   folderChats: Record<string, SectionChats>
+  /** Whether the lists are what the server has, and not just empty yet. */
+  chatsKnown: boolean
   chatsError: string | null
   current: string
   open: Record<string, OpenChat>
@@ -138,9 +142,9 @@ const newChat = (model: string, temporary = false): OpenChat => ({
 
 const first = newChat('')
 let state: State = {
-  phase: 'loading', app: null, notice: null, models: [], modelsError: null, controls: {}, picks: {},
+  phase: 'loading', app: null, notice: null, models: [], modelsKnown: false, modelsError: null, controls: {}, picks: {},
   pinned: [], chats: [], moreChats: false, folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
-  chatsError: null, current: first.key, open: { [first.key]: first }, unsent: {}, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
+  chatsKnown: false, chatsError: null, current: first.key, open: { [first.key]: first }, unsent: {}, webSearch: false, web: null, tools: [], notNow: [], toast: null, artifact: null, artifactList: false, links: {}
 }
 
 const listeners = new Set<() => void>()
@@ -242,7 +246,8 @@ function leave(notice: string | null): void {
   closeArtifact()
   const blank = newChat('')
   set({
-    phase: 'sign-in', notice, models: [], controls: {}, picks: {}, pinned: [], chats: [], folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
+    phase: 'sign-in', notice, models: [], modelsKnown: false, modelsError: null, controls: {}, picks: {}, pinned: [], chats: [], chatsKnown: false, chatsError: null,
+    folders: null, codeFolder: null, codeFolders: [], machines: null, codeError: null, agents: {}, folderChats: {},
     current: blank.key, open: { [blank.key]: blank }, unsent: {}, app: state.app && { ...state.app, user: null }, webSearch: false, web: null, tools: [], notNow: [], links: {}
   })
 }
@@ -429,7 +434,7 @@ export const seesPictures = (chat: OpenChat, s: State): boolean => {
 function showModels({ data }: { data: any[] }): void {
   const controls = Object.fromEntries((data ?? []).map((m) => [m.id, options.controlsOf(m)]))
   const models = (data ?? []).filter((m) => !m.info?.meta?.hidden).map(toModel)
-  set({ models, controls, modelsError: null })
+  set({ models, controls, modelsKnown: true, modelsError: null })
   const chat = currentChat(state)
   if (!chat.code && !models.some((m) => m.id === chat.model) && !chat.id && !chat.streaming) setChat(chat.key, { model: preferredModel() })
 }
@@ -575,7 +580,7 @@ export async function refreshChats(): Promise<void> {
       folders: sections,
       // The list in Code stays while it is out of sight, to be there at once the next time.
       folderChats: Object.fromEntries([...Object.entries(state.folderChats).filter(([id]) => codeFolders.includes(id)), ...inSections]),
-      pinned: pinned.map(named), chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsError: null
+      pinned: pinned.map(named), chats: unique(loaded.flat()).map(named), moreChats: loaded.at(-1)!.length >= PAGE, chatsKnown: true, chatsError: null
     })
   } catch (e) {
     if (request === listRequest) set({ chatsError: message(e) })

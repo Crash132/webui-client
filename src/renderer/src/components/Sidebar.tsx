@@ -5,6 +5,7 @@ import { hasShortcutKey, shortcut } from '../lib/platform'
 import { ArtifactList } from './ArtifactList'
 import { Item } from './ChatItem'
 import { DragArea, NoSection, Sections } from './Sections'
+import { Loading } from './ui'
 import { UpdateBanner } from './Updates'
 
 function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
@@ -27,7 +28,7 @@ function groupByDate(chats: ChatItem[]): [string, ChatItem[]][] {
 
 /** On a phone it stays where it was while it is `away`, out of sight. */
 export function Sidebar({ away, onHide, onSettings }: { away: boolean; onHide: () => void; onSettings: () => void }) {
-  const { pinned, chats, moreChats, chatsError, folders, codeFolders, folderChats } = useStore((s) => s)
+  const { pinned, chats, moreChats, chatsKnown, chatsError, folders, codeFolders, folderChats } = useStore((s) => s)
   const code = useStore((s) => !!currentChat(s).code)
   const user = useStore((s) => s.app?.user)
   const serverName = useStore((s) => s.app?.server?.config.name)
@@ -65,6 +66,7 @@ export function Sidebar({ away, onHide, onSettings }: { away: boolean; onHide: (
   const groups = useMemo(() => groupByDate(chats.filter((c) => !pins.has(c.id))), [chats, pins])
 
   const inCode = useMemo(() => codeChats({ codeFolders, folderChats }), [codeFolders, folderChats])
+  const loading = !chatsKnown || (code && codeFolders.some((id) => !folderChats[id]))
 
   return (
     <nav className="sidebar" inert={away} aria-label={artifacts ? 'Artifacts' : code ? 'Code' : 'Chats'}>
@@ -89,14 +91,14 @@ export function Sidebar({ away, onHide, onSettings }: { away: boolean; onHide: (
         }}>
           {results ? <Group label={results.length ? 'Results' : `Nothing matches "${query.trim()}"`} items={results} /> : code ? <>
             {groupByDate(inCode.items).map(([label, items]) => <Group key={label} label={label} items={items} />)}
-            {!inCode.items.length && !inCode.error && !chatsError && <p className="hint">Chats with the coding agent on your machine will show up here.</p>}
+            {!inCode.items.length && !inCode.error && !chatsError && (loading ? <Loading label="Loading your chats" /> : <p className="hint">Chats with the coding agent on your machine will show up here.</p>)}
             {(inCode.error || chatsError) && <p className="hint">Couldn't load your chats. {inCode.error || chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
             {inCode.more && !inCode.error && <button className="link more" onClick={() => loadMoreInCode()}>Show older chats</button>}
           </> : <DragArea>
             {pinned.length > 0 && <Group label="Pinned" items={pinned} pinned />}
             {folders && <Sections folders={folders} pins={pins} />}
             <NoSection>{groups.map(([label, items]) => <Group key={label} label={label} items={items} folderId={null} />)}</NoSection>
-            {!pinned.length && !chats.length && !folders?.length && !chatsError && <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>}
+            {!pinned.length && !chats.length && !folders?.length && !chatsError && (loading ? <Loading label="Loading your chats" /> : <p className="hint">Your chats will show up here, along with any you've had in the web page.</p>)}
             {chatsError && <p className="hint">Couldn't load your chats. {chatsError} <button className="link" onClick={() => refreshChats()}>Try again</button></p>}
             {moreChats && <button className="link more" onClick={() => loadMoreChats()}>Show older chats</button>}
           </DragArea>}

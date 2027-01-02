@@ -1,4 +1,4 @@
-import { ArrowDown, LoaderCircle } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
 import { isPhone } from '../lib/platform'
@@ -10,6 +10,7 @@ import { Composer } from './Composer'
 import { Find } from './Find'
 import { MessageView } from './MessageView'
 import { Tasks } from './Tasks'
+import { Loading } from './ui'
 
 /** `plain` leaves out what the small window for a quick question has no room for. */
 export function ChatView({ plain = false }: { plain?: boolean }) {
@@ -65,7 +66,7 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
         watch(e.nativeEvent, finger, { passive: true })
       }}>
         <div className="column" ref={column}>
-          {chat.loading && <div className="center"><LoaderCircle className="spin" /></div>}
+          {chat.loading && <Loading label="Loading the chat" />}
           {chat.loadError && <div className="center">Couldn't open this chat. {chat.loadError} <button className="link" onClick={() => openChat(chat.id!)}>Try again</button></div>}
           {messages.map((message, i) => {
             const live = chat.streaming?.messageId === message.id ? chat.streaming : null

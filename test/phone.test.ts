@@ -59,19 +59,6 @@ addChat('Trip', message('q2', null, 'user'), message('a2', 'q2', 'assistant', { 
 Object.assign(window, { app: { ...bridgeTo(server, { features: { enable_artifacts: true } }), onCommand: () => () => {} } })
 const { App } = await load<{ App: ComponentType }>('src/renderer/src/App.tsx')
 const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
-createRoot(document.getElementById('root')!).render(createElement(App))
-// Someone who knows where to tap does so as soon as there is anything.
-const firstTap = new window.MutationObserver(() => {
-  const show = document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')
-  if (!show) return
-  firstTap.disconnect()
-  show.click()
-})
-firstTap.observe(document, { childList: true, subtree: true })
-await store.start()
-await until('the list of chats', () => document.querySelectorAll('.sidebar .chat-title').length >= 2)
-await wait(50) // React hears of touches a moment after it has drawn all this.
-
 const find = (selector: string, text = ''): HTMLElement => {
   const found = [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.textContent!.includes(text))
   assert.ok(found, `${selector} ${text}`)
@@ -80,6 +67,24 @@ const find = (selector: string, text = ''): HTMLElement => {
 const press = (selector: string, text = ''): void => { find(selector, text).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })) }
 const names = (selector: string): (string | null)[] => [...document.querySelectorAll(selector)].map((e) => e.getAttribute('aria-label') ?? e.textContent!.trim())
 const listIsOpen = (): boolean => !find('.workspace').classList.contains('no-sidebar')
+
+// Someone who knows where to tap does so as soon as there is anything, before the server has said a word.
+const firstSeen = new Promise<(string | null)[]>((resolve) => {
+  const look = new window.MutationObserver(() => {
+    const show = document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')
+    if (!show) return
+    look.disconnect()
+    resolve([find('.model-picker').textContent, find('.chat-list').textContent, ...names('.spin')])
+    show.click()
+  })
+  look.observe(document, { childList: true, subtree: true })
+})
+const { request } = window.app as AppBridge
+Object.assign(window.app, { request: (...asked: Parameters<typeof request>) => firstSeen.then(() => request(...asked)) })
+createRoot(document.getElementById('root')!).render(createElement(App))
+await store.start()
+await until('the list of chats', () => document.querySelectorAll('.sidebar .chat-title').length >= 2)
+await wait(50) // React hears of touches a moment after it has drawn all this.
 
 /** A finger that comes down on something and goes some way. */
 async function pull(target: Element, x: number, y: number, from = 200): Promise<void> {
@@ -92,7 +97,8 @@ async function pull(target: Element, x: number, y: number, from = 200): Promise<
   send('touchend', 1)
 }
 
-test('a tap counts from the first moment on', async () => {
+test('a tap counts from the first moment on, and nothing is said to be missing by then', async () => {
+  assert.deepEqual(await firstSeen, ['Loading…', '', 'Loading your chats'])
   assert.ok(listIsOpen())
   press('[aria-label="Hide sidebar"]')
   await until('the list to go', () => !listIsOpen())
