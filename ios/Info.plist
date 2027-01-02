@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Xcode adds the rest from the project's settings. -->
+<plist version="1.0">
+<dict>
+	<!-- Many servers run on a home network or a VPN without HTTPS. HTTP is only used for an address that is private, or
+	     that someone typed with http://; see src/shared/url.ts. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Yavlo needs this to reach an Open WebUI server on your own network.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Page</string>
+	</dict>
+	<!-- It uses only the encryption that iOS has built in. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

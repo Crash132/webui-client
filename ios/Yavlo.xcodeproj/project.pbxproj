@@ -1,0 +1,219 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		3ACC1D2808CC7E7FA7453C44 = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 651EA44A25B8FFA69170AA61; remoteInfo = Yavlo; };
+		7F2E05789C6AE5D92DB790DD = {isa = PBXTargetDependency; target = 651EA44A25B8FFA69170AA61; targetProxy = 3ACC1D2808CC7E7FA7453C44; };
+		84FF6B707BE91EFC8873C261 = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 651EA44A25B8FFA69170AA61; remoteInfo = Yavlo; };
+		E5B72C07E550991A34A636AE = {isa = PBXTargetDependency; target = 651EA44A25B8FFA69170AA61; targetProxy = 84FF6B707BE91EFC8873C261; };
+		71BE9B2A480FB49126217709 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Yavlo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4FB8417BF7A7E342C86AF7A7 = {isa = PBXFileSystemSynchronizedRootGroup; path = Yavlo; sourceTree = "<group>"; };
+		94B6C1D85FBD3FAF0EAFD4F1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C7CD8E1663E7EB678A485557 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		16F7B4B36A65164163D75A9D = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		6C586FCDA8D04233014ECAD1 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YavloTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C748766DF7BCA11A01E1392B = {isa = PBXFileSystemSynchronizedRootGroup; path = YavloTests; sourceTree = "<group>"; };
+		EB1AFF339C2C473EF9F2B6E3 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DD834ECD6F0C54A56124352B = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		35F2C2A7FFFFD9E06C0B038A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B3C1059DFFFEADF25FC425C2 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YavloUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D9129556A185DCFD63263087 = {isa = PBXFileSystemSynchronizedRootGroup; path = YavloUITests; sourceTree = "<group>"; };
+		B7E17CD086FF45D430452B93 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		68FBF1448BC391D21E3E9EC2 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		32D4693F4F619DCA9B26EE90 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		BB5944C6515D6D2B678426AB = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		3905D7917F2B3429490B01CF = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (71BE9B2A480FB49126217709, 6C586FCDA8D04233014ECAD1, B3C1059DFFFEADF25FC425C2); name = Products; sourceTree = "<group>"; };
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (3905D7917F2B3429490B01CF, BB5944C6515D6D2B678426AB, 4FB8417BF7A7E342C86AF7A7, C748766DF7BCA11A01E1392B, D9129556A185DCFD63263087, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
+		2567A5EC9705EB7AC2C98403 = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Copy the interface";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ ! -f \"$SRCROOT/dist/index.html\" ]; then\n  echo \"error: The interface isn't built yet. Run this at the top of the repository: npm ci && npx vite build ios/web\"\n  exit 1\nfi\nrsync -a --delete \"$SRCROOT/dist/\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Web/\"\n";
+		};
+		651EA44A25B8FFA69170AA61 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1425B806D9C2B4CF3B4D3D03;
+			buildPhases = (94B6C1D85FBD3FAF0EAFD4F1, C7CD8E1663E7EB678A485557, 16F7B4B36A65164163D75A9D, 2567A5EC9705EB7AC2C98403);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (4FB8417BF7A7E342C86AF7A7);
+			name = Yavlo;
+			productName = Yavlo;
+			productReference = 71BE9B2A480FB49126217709;
+			productType = "com.apple.product-type.application";
+		};
+		99170BCC51F1CC6A933D5960 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 79AC1FEF85ADA33C638F647F;
+			buildPhases = (EB1AFF339C2C473EF9F2B6E3, DD834ECD6F0C54A56124352B, 35F2C2A7FFFFD9E06C0B038A);
+			buildRules = ();
+			dependencies = (7F2E05789C6AE5D92DB790DD);
+			fileSystemSynchronizedGroups = (C748766DF7BCA11A01E1392B);
+			name = YavloTests;
+			productName = YavloTests;
+			productReference = 6C586FCDA8D04233014ECAD1;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		459F2C98DD6797D07815C97A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC1ECF0B4EE21B42C2E7305C;
+			buildPhases = (B7E17CD086FF45D430452B93, 68FBF1448BC391D21E3E9EC2, 32D4693F4F619DCA9B26EE90);
+			buildRules = ();
+			dependencies = (E5B72C07E550991A34A636AE);
+			fileSystemSynchronizedGroups = (D9129556A185DCFD63263087);
+			name = YavloUITests;
+			productName = YavloUITests;
+			productReference = B3C1059DFFFEADF25FC425C2;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		46F86FAA6BBF9AC94A7E4595 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					99170BCC51F1CC6A933D5960 = {TestTargetID = 651EA44A25B8FFA69170AA61; };
+					459F2C98DD6797D07815C97A = {TestTargetID = 651EA44A25B8FFA69170AA61; };
+				};
+			};
+			buildConfigurationList = 927FED1AB2217D3B3EC771F8;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 86024CAD1E83101D97359D73;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (651EA44A25B8FFA69170AA61, 99170BCC51F1CC6A933D5960, 459F2C98DD6797D07815C97A);
+		};
+		59233E4D684FB5A1A72525B8 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		8D5ED1041709BB7FC1DE2B10 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		927FED1AB2217D3B3EC771F8 = {isa = XCConfigurationList; buildConfigurations = (59233E4D684FB5A1A72525B8, 8D5ED1041709BB7FC1DE2B10); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		0885D479153C6ABFBF64C83C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios;
+			};
+			name = Debug;
+		};
+		D1DB396236EDEDDB980B7136 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios;
+			};
+			name = Release;
+		};
+		1425B806D9C2B4CF3B4D3D03 = {isa = XCConfigurationList; buildConfigurations = (0885D479153C6ABFBF64C83C, D1DB396236EDEDDB980B7136); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		7275ED7A624221AB5879B692 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yavlo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Yavlo";
+			};
+			name = Debug;
+		};
+		3C894E03D03D372FB2CB8293 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yavlo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Yavlo";
+			};
+			name = Release;
+		};
+		79AC1FEF85ADA33C638F647F = {isa = XCConfigurationList; buildConfigurations = (7275ED7A624221AB5879B692, 3C894E03D03D372FB2CB8293); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		154CDF668FF86886C2ADC518 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios.uitests;
+				TEST_TARGET_NAME = Yavlo;
+			};
+			name = Debug;
+		};
+		CCFA0F29AA341E50614A7AF9 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.yavlo.ios.uitests;
+				TEST_TARGET_NAME = Yavlo;
+			};
+			name = Release;
+		};
+		AC1ECF0B4EE21B42C2E7305C = {isa = XCConfigurationList; buildConfigurations = (154CDF668FF86886C2ADC518, CCFA0F29AA341E50614A7AF9); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

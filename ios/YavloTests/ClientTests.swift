@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+@testable import Yavlo
+
+private let config = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true}}"#
+private let sessions = #"{"name": "Test", "version": "0.14.3", "features": {"auth": true, "auth_sessions": true}}"#
+private let me = #"{"id": "1", "name": "Me", "email": "me@example.com", "role": "user"}"#
+
+/// Each has settings and a sign-in of its own.
+private func freshStore() -> Store { Store(profile: "test-\(UUID().uuidString)") }
+
+/// A server with one account, where every request but the first needs `token`.
+private func server(token: String = "key") async throws -> LocalServer {
+    try await LocalServer { request in
+        if request.path == "/api/config" { return .json(config) }
+        guard request.token == "Bearer \(token)" else { return .json(#"{"detail": "Not signed in"}"#, status: 401) }
+        return .json(request.path == "/api/v1/auths/" ? me : "[]")
+    }
+}
+
+private func failure(_ run: () async throws -> Any) async -> Failure? {
+    do { _ = try await run() } catch { return Failure(error) }
+    return nil
+}
+
+@Suite(.serialized)
+struct ClientTests {
+    @Test func signsInAndIsStillSignedInNextTime() async throws {
+        let server = try await server()
+        let store = freshStore()
+        let client = Client(store: store)
+        _ = try await client.connect([server.url])
+        #expect(client.user == nil)
+        _ = try await client.signIn(["method": "apikey", "key": " key\n"])
+        #expect(client.user?["name"] as? String == "Me")
+        #expect(try await client.request("GET", "/api/v1/chats/", body: nil) == "[]")
+
+        let next = Client(store: store)
+        await next.resume()
+        #expect(next.problem == nil)
+        #expect(next.user?["name"] as? String == "Me")
+
+        await next.signOut()
+        #expect(store.auth == nil)
+    }
+
+    @Test func theKeychainKeepsTheSignIn() {
+        let profile = "test-\(UUID().uuidString)"
+        Store(profile: profile).setAuth(.token("secret"))
+        #expect(Store(profile: profile).auth == .token("secret"))
+        Store(profile: profile).setAuth(nil)
+        #expect(Store(profile: profile).auth == nil)
+    }
+
+    @Test func aWrongKeyIsNotKept() async throws {
+        let server = try await server()
+        let store = freshStore()
+        let client = Client(store: store)
+        _ = try await client.connect([server.url])
+        let refused = await failure { try await client.signIn(["method": "apikey", "key": "wrong"]) }
+        #expect(refused?.status == 401)
+        #expect(refused?.body?.contains("Not signed in") == true)
+        #expect(store.auth == nil)
+    }
+
+    @Test func anotherServerNeverGetsTheSignIn() async throws {
+        let first = try await server(), second = try await server()
+        let store = freshStore()
+        let client = Client(store: store)
+        _ = try await client.connect([first.url])
+        _ = try await client.signIn(["method": "apikey", "key": "key"])
+        _ = try await client.connect([second.url])
+        #expect(store.auth == nil)
+        #expect(client.user == nil)
+        #expect(second.asked.allSatisfy { $0.token == nil })
+    }
+
+    @Test func redirectsStayOnTheServer() async throws {
+        let elsewhere = try await server(), server = try await server()
+        let client = Client(store: freshStore())
+        _ = try await client.connect([server.url])
+        _ = try await client.signIn(["method": "apikey", "key": "key"])
+
+        let answer = server.answer
+        server.answer = { request in
+            switch request.path {
+            case "/api/away": .redirect(elsewhere.url + "/api/stolen", status: 307)
+            case "/api/near": .redirect("/api/there")
+            default: answer(request)
+            }
+        }
+        let refused = await failure { try await client.request("POST", "/api/away", body: #"{"secret": 1}"#) }
+        #expect(refused?.message.contains(elsewhere.url) == true)
+        #expect(elsewhere.asked.isEmpty)
+        // Within the server the sign-in goes along.
+        #expect(try await client.request("GET", "/api/near", body: nil) == "[]")
+        #expect(server.asked.last?.path == "/api/there")
+    }
+
+    @Test func aSessionIsRenewedOnceForEverythingThatWaits() async throws {
+        var current = "old", renewals = 0
+        let server = try await LocalServer { request in
+            switch request.path {
+            case "/api/config": return .json(sessions)
+            case "/api/v1/auths/signin": return .json(#"{"token": "first"}"#)
+            case "/api/v1/auths/sessions": return .json(#"{"token": "old", "refresh_token": "r1", "expires_at": \#(Date.now.timeIntervalSince1970 + 3600)}"#)
+            case "/api/v1/auths/sessions/refresh":
+                renewals += 1
+                current = "new"
+                return .json(#"{"token": "new", "refresh_token": "r2", "expires_at": \#(Date.now.timeIntervalSince1970 + 3600)}"#)
+            default:
+                guard request.token == "Bearer \(current)" else { return .json("{}", status: 401) }
+                return .json(request.path == "/api/v1/auths/" ? me : "[]")
+            }
+        }
+        let store = freshStore()
+        let client = Client(store: store)
+        _ = try await client.connect([server.url])
+        _ = try await client.signIn(["method": "password", "email": "me@example.com", "password": "x"])
+        current = "another"
+        async let one = client.request("GET", "/api/one", body: nil)
+        async let two = client.request("GET", "/api/two", body: nil)
+        #expect(try await [one, two] == ["[]", "[]"])
+        #expect(renewals == 1)
+        #expect(store.auth?.token == "new")
+    }
+
+    @Test func triesTheNextAddressWhenTheFirstHasNoServer() async throws {
+        let server = try await server()
+        let client = Client(store: freshStore())
+        // It doesn't speak HTTPS.
+        _ = try await client.connect([server.url.replacing("http:", with: "https:"), server.url])
+        #expect(client.server?.url == server.url)
+    }
+
+    @Test func saysWhenItIsNotOpenWebUI() async throws {
+        let server = try await LocalServer { _ in .json("<html>") }
+        let client = Client(store: freshStore())
+        // The answer counts for more than the silence of the address after it.
+        let refused = await failure { try await client.connect([server.url, "http://127.0.0.1:9"]) }
+        #expect(refused?.message == "Something answered there, but it isn't an Open WebUI server.")
+    }
+}
