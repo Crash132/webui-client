@@ -32,7 +32,7 @@ function sizeOf(picture) {
  * The server of the desktop app's tests, over HTTP. It answers word by word, and says how large the pictures are that came
  * along. Asked to wait, it does so until /finish is requested. Then it breaks every live connection, and takes no new one
  * until the reply is finished. This returns once the app is connected again. With /finish/unseen nobody reaches it at all
- * from then on until /return, as if the network was gone.
+ * from then on until /return, as if the network was gone. So it is after /leave, too.
  */
 export async function startNewServer({ accounts = false } = {}) {
   const fake = new FakeServer()
@@ -54,8 +54,9 @@ export async function startNewServer({ accounts = false } = {}) {
       if (!isGone) await once(live, 'connection')
       return send(200, {})
     }
-    if (request.url === '/return') {
-      isGone = false
+    if (['/leave', '/return'].includes(request.url)) {
+      isGone = request.url === '/leave'
+      if (isGone) live.disconnectSockets(true)
       return send(200, {})
     }
     if (isGone) return response.destroy()

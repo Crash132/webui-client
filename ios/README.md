@@ -1,6 +1,23 @@
 # Yavlo for iPhone
 
-Work in progress. You can chat with it, but much is still missing; see [Steps](#steps).
+The desktop app on an iPhone: the same chats, models, tools, artifacts and Code, from the same Open WebUI server. It needs
+iOS 18, which runs on every iPhone that iOS 17 does. [docs/testflight.md](../docs/testflight.md) says how a build gets to
+TestFlight.
+
+## What is different
+
+- **Leaving the app.** iOS stops an app about half a minute after it leaves the screen. Open WebUI 0.14 and newer finishes
+  a reply by itself, and the app catches up when it comes back. A reply from an older server, or one that was asked for
+  with an API key, ends there, with what had come in until then.
+- **Notifications** only come for replies that end within that half minute. Later than that it would take a push server,
+  which is not planned. iOS asks whether they are wanted the first time that there was something to say.
+- **Your own network.** When the app looks for a server there for the first time, iOS asks whether it may. Choose
+  **Allow**. Later on, that is in Settings → Privacy & Security → Local Network.
+- **Artifacts** have no 3D graphics and no sound. On iOS, only WebKit's Lockdown Mode keeps a page from making calls, which
+  could carry something off without any request, and it takes those along. **Open in browser** in an artifact's menu shows
+  it with everything.
+- **Left to computers**: the window for quick questions, keyboard shortcuts, pictures of the screen, and updating itself.
+  Chats get to another section through their menu instead of by dragging.
 
 ## How it fits together
 
@@ -10,24 +27,26 @@ calls. Here, Swift does.
 
 | | Desktop | iPhone |
 | --- | --- | --- |
-| Interface and chat logic | `src/renderer`, `src/shared` | the same files |
+| Interface and chat logic | `src/renderer`, `src/shared` | the same files, and `ios/web/phone.css` on top |
 | `window.app` | `src/preload/index.ts` | `ios/web/bridge.ts` |
 | Who answers it | `src/main/index.ts` | `ios/Yavlo/Bridge.swift` |
-| Server, sign-in | `src/main/client.ts` | `Client.swift`, `Wire.swift` |
+| Server, sign-in | `src/main/client.ts` | `Client.swift`, `Wire.swift`, `SignInPages.swift` |
 | Live connection | `src/main/live.ts` | `Live.swift` |
+| Artifacts | `src/main/artifact.ts`, `gate.ts` | `Artifact.swift`, `Gate.swift`, `ios/web/artifacts.ts` |
 | What is kept | `src/main/store.ts` | `Store.swift` (the sign-in is in the Keychain) |
 
 Two rules keep this small:
 
 - **Swift keeps the secrets and moves the bytes.** Tokens never get to the page. What the server's answers mean is
-  worked out in `bridge.ts`, wherever `src/shared` already has the code for it.
+  worked out in `ios/web`, wherever `src/shared` already has the code for it.
 - **The desktop app doesn't know about any of this.** Nothing in `src/` imports from `ios/`. Changes to the interface
-  that only a phone needs still go in `src/renderer`, because both apps use it.
+  that only a phone needs still go in `src/renderer`, because both apps use it. There, `isPhone` tells them apart.
 
 If the desktop app gets a new call in `AppBridge`, `npx tsc -p ios/web` fails until `bridge.ts` has it too. That only
 turns the **iPhone** workflow red, not the desktop app's **Build**.
 
-It needs iOS 18, which runs on every iPhone that iOS 17 does.
+The iPhone app has a version of its own, and no GitHub releases: the desktop app takes the latest one for an update to
+itself.
 
 ## Working on it
 
@@ -44,41 +63,16 @@ Then pick a simulator and press Run. For your own iPhone, choose your team under
 Without a Mac, push a branch. The **iPhone** workflow builds the app, tests it in a simulator, and keeps pictures of the
 screen under **Artifacts**.
 
-`ios/YavloTests` tests the Swift code against a small server of its own. `ios/YavloUITests` uses the app like a person
-would, and is skipped without servers to sign in to:
+There are four kinds of tests:
+
+- `test/phone.test.ts`, with the desktop app's: what the interface does differently on a phone.
+- `ios/test`: the TypeScript that only the iPhone app has. `node --test ios/test/*.test.ts` runs it, without a Mac.
+- `ios/YavloTests`: the Swift code, against a small server of its own.
+- `ios/YavloUITests`: uses the app like a person would. Without servers to sign in to, these are skipped:
 
 ```bash
 npm ci --prefix ios/test
-node ios/test/server.mjs   # prints the addresses of an old server and a new one
-TEST_RUNNER_YAVLO_SERVERS='http://127.0.0.1:12345 http://127.0.0.1:12346' xcodebuild test -project ios/Yavlo.xcodeproj -scheme Yavlo \
+node ios/test/server.mjs   # prints a line with their addresses, and goes on until you stop it
+TEST_RUNNER_YAVLO_SERVERS='that line' xcodebuild test -project ios/Yavlo.xcodeproj -scheme Yavlo \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
-
-## Steps
-
-`bridge.ts` lists what is missing under the same numbers.
-
-1. **Groundwork: done.** Connecting, signing in with a password, LDAP, an API key or a two-step code, staying signed in,
-   renewing the sign-in, settings, and everything that is a plain request, such as the list of chats and opening one.
-2. **Replies: done.** In both ways that the desktop app knows:
-   - from older servers, and with an API key, as in `Client.startChat`. Swift passes the text on, and the page reads it with `src/shared/sse.ts`.
-   - over the live connection of Open WebUI 0.14 and newer, in `Live.swift`, with the questions that tools ask.
-
-   iOS stops the app about half a minute after it leaves the screen. A newer server finishes the reply by itself, and
-   the app catches up when it comes back. A reply from an older server ends there, with what had come in until then.
-3. **The other ways to connect.** Trusting a certificate that someone made themselves, and signing in with the browser
-   (`ASWebAuthenticationSession`). The desktop app gets the answer at a `http://127.0.0.1` address. Check whether the
-   server also takes an address of the app's own, such as `yavlo://`.
-4. **Files and notifications.** Uploading (also from Photos and the camera), saving through the share sheet, and a menu for images.
-   A notification can only come while the app still runs. Later than that it would take a push server, which is not planned.
-5. **Made for a phone.** In `src/renderer`, so the desktop app's tests count here too:
-   - `lib/platform.ts` takes an iPhone for a Mac. Settings then show the menu bar, login, shortcuts and updates, and the
-     message box offers pictures of the screen. All of that has to go.
-   - the strips above and below the page are plain, where the sidebar should go on
-   - everything that only shows up when the mouse is over it, right-clicks, and dragging chats to sections
-6. **Artifacts.** In a web view of their own, which at first loads nothing but the artifact's own files. Allowing other sites
-   needs a prototype: of the three barriers in `src/main/artifact.ts`, two are Chromium's. The third, the gate, should
-   be possible with `WKWebsiteDataStore.proxyConfigurations`. Without an answer for WebRTC and for looking up names, leave it out.
-7. **TestFlight.** An App ID, a certificate and an App Store Connect key in the `apple-signing` environment, and a workflow that
-   uploads a build. The bundle ID is `app.yavlo.ios` in the project. It can't change after the first upload.
-   The iPhone app has a version of its own, and no GitHub releases: the desktop app takes the latest one for an update to itself.

@@ -61,6 +61,9 @@ final class AppTests: XCTestCase {
         page.buttons["Send"].tap()
     }
 
+    /// Has one of the newer servers do something; see `startNewServer`.
+    @MainActor private func tell(_ server: String, _ path: String) throws { _ = try Data(contentsOf: XCTUnwrap(URL(string: server + path))) }
+
     @MainActor private func text(_ text: String, in page: XCUIElement) -> XCUIElement {
         page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
@@ -100,14 +103,13 @@ final class AppTests: XCTestCase {
         // With the keyboard gone, the page reaches the end of the screen again.
         XCTAssertTrue(page.wait(for: \.frame.maxY, toEqual: app.frame.maxY, timeout: 60), "The page ends at \(page.frame.maxY).")
 
-        func tell(_ path: String) throws { _ = try Data(contentsOf: XCTUnwrap(URL(string: server + path))) }
         // Someone leaves during a reply. It ends while the app can't reach the server, as if iOS had stopped the app by then.
         send("Wait for me", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        try tell("/finish/unseen")
+        try tell(server, "/finish/unseen")
         app.activate()
-        try tell("/return")
+        try tell(server, "/return")
         _ = wait(for: text("You said: Wait for me. That is all.", in: page))
         picture("back again")
 
@@ -115,7 +117,7 @@ final class AppTests: XCTestCase {
         send("Wait again", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        try tell("/finish")
+        try tell(server, "/finish")
         sleep(5)
         app.activate()
         let allow = wait(for: system.buttons["Allow"])
@@ -126,12 +128,28 @@ final class AppTests: XCTestCase {
         send("Wait once more", in: page)
         _ = wait(for: page.buttons["Stop"])
         XCUIDevice.shared.press(.home)
-        try tell("/finish")
+        try tell(server, "/finish")
         let notification = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'You said: Wait once more. That is all.'")).firstMatch
         XCTAssertTrue(notification.waitForExistence(timeout: 60), "There was no notification.")
         picture("notification")
         app.activate()
         _ = wait(for: text("You said: Wait once more. That is all.", in: page))
+    }
+
+    /// Away from home the server can be out of reach when the app starts. Once it isn't, coming back to the app is enough.
+    @MainActor func testOutOfReach() throws {
+        let (app, page, server) = try connect(to: 1)
+        _ = wait(for: page.textViews["Message"])
+        app.terminate()
+        try tell(server, "/leave")
+        defer { try? tell(server, "/return") }
+        app.launch()
+        _ = wait(for: page.buttons["Connect"])
+        picture("out of reach")
+        XCUIDevice.shared.press(.home)
+        try tell(server, "/return")
+        app.activate()
+        _ = wait(for: page.textViews["Message"])
     }
 
     /// What people do with any chat: copy from it, go on with a message that they had begun, and keep the list in order.

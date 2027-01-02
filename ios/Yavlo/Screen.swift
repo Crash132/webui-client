@@ -88,7 +88,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    /// Tells the page; see `hearNative` in ios/web/bridge.ts. In the background, iOS lets the page go on for as long as it
+    /// Tells the page; see `hearNative` in ios/web/native.ts. In the background, iOS lets the page go on for as long as it
     /// hasn't answered this, so that it can still finish a reply.
     func tell(_ channel: String, _ value: Any) {
         web.callAsyncJavaScript("await window.hearNative?.(channel, value)", arguments: ["channel": channel, "value": value], in: nil, in: .page)

@@ -3,6 +3,7 @@ import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { JSDOM } from 'jsdom'
 import type { ComponentType } from 'react'
+import type { AppBridge } from '../src/shared/types.ts'
 import { loader } from './lib/load.ts'
 import { bridgeTo, FakeServer, until } from './lib/server.ts'
 
@@ -137,6 +138,34 @@ test('the open chat has a menu, which a tap beside it only closes', async () => 
   input.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
   await until('the new name', () => [...server.chats.values()].some((chat) => chat.title === 'Supper') && names('.chat-title').includes('Supper'))
   document.querySelector<HTMLDialogElement>('dialog')?.close()
+})
+
+test('an address that did not answer is tried again when someone comes back', async () => {
+  const { state } = window.app as AppBridge
+  const signedIn = await state()
+  let isHome = false
+  const tried: string[] = []
+  Object.assign(window.app, {
+    state: async () => (isHome ? signedIn : { ...signedIn, server: null, user: null, problem: 'Nothing is answering.' }),
+    connect: async (url: string) => {
+      tried.push(url)
+      return isHome ? { status: 'ok', server: signedIn.server, user: signedIn.user } : { status: 'error', message: 'Still nothing.' }
+    }
+  })
+  const comeBack = (): void => { document.dispatchEvent(new Event('visibilitychange')) }
+  await store.start()
+  await until('the address', () => document.querySelector('.sign-in .error')?.textContent === 'Nothing is answering.')
+  await wait(20)
+  comeBack()
+  await until('the answer', () => document.querySelector('.sign-in .error')?.textContent === 'Still nothing.')
+  await wait(20)
+  isHome = true
+  comeBack()
+  await until('the chats', () => document.querySelector('.workspace'))
+  assert.deepEqual(tried, ['http://server', 'http://server'])
+  comeBack()
+  assert.equal(tried.length, 2)
+  Object.assign(window.app, { state })
 })
 
 test('an artifact covers the chat, with everything about it in one menu', async () => {

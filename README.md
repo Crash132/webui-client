@@ -290,3 +290,4 @@ after a year. [docs/mac-signing.md](docs/mac-signing.md) has the steps to replac
 - `src/preload`: the bridges between the windows and the main process
 - `src/renderer`: the interface (React)
 - `src/shared`: chat format, streaming, the server's reply events, and address handling, covered by `test/`
+- `ios`: an iPhone app around the same interface, with [a README of its own](ios/README.md)

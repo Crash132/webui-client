@@ -21,18 +21,30 @@ export function SignIn() {
   const [recovery, setRecovery] = useState(false)
   const [busy, setBusy] = useState<'' | 'form' | 'browser'>('')
   const [error, setError] = useState(notice ?? '')
+  const [unreachable, setUnreachable] = useState(app.server ? '' : app.serverUrl)
 
   const features = server?.config.features ?? {}
   const passwords = features.enable_login_form !== false
   const providers = Object.values(server?.config.oauth?.providers ?? {})
 
   useEffect(() => { setMethod(passwords ? 'password' : features.enable_ldap ? 'ldap' : 'password') }, [server])
+  // A phone gets to a server again once someone is back home, or has turned on a VPN in another app.
+  useEffect(() => {
+    if (!isPhone || step !== 'server' || busy || !url || url !== unreachable) return
+    const again = (): void => { if (!document.hidden) void connect() }
+    document.addEventListener('visibilitychange', again)
+    addEventListener('online', again)
+    return () => {
+      document.removeEventListener('visibilitychange', again)
+      removeEventListener('online', again)
+    }
+  }, [step, busy, url, unreachable])
 
   async function connect(): Promise<void> {
     setBusy('form'); setError('')
     const result = await window.app.connect(url)
     setBusy('')
-    if (result.status === 'error') return setError(result.message)
+    if (result.status === 'error') { setUnreachable(url); return setError(result.message) }
     if (result.status === 'certificate') { setCertificate(result.certificate); return setStep('certificate') }
     setServer(result.server)
     setUrl(result.server.url)

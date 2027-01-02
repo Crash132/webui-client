@@ -63,6 +63,8 @@ test('it can also finish it without anyone noticing', async (t) => {
   await fetch(url + '/return')
   await back
   assert.equal(await saved(chatId), 'You said: Wait. That is all.')
+  await fetch(url + '/leave')
+  await assert.rejects(saved(chatId))
 })
 
 test('it gives back a picture that it got, and says how large it is', async (t) => {
