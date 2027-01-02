@@ -13,12 +13,13 @@ export function ModelPicker() {
   const preferred = useStore((s) => s.app?.settings.defaultModel)
   const [query, setQuery] = useState('')
   const model = models.find((m) => m.id === selected)
+  const name = model?.name ?? (code ? codeModelName(chat) : selected || (error ? 'Models unavailable' : 'No models'))
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = models.filter((m) => words.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)))
 
   return (
-    <Popup label="Choose a model" className="model-picker" panelClass="models" opensOn="models:open" sheet
-      button={<><span>{model?.name ?? (code ? codeModelName(chat) : selected || (error ? 'Models unavailable' : 'No models'))}</span><ChevronDown size={15} /></>}>
+    <Popup label="Choose a model" name={`Model: ${name}`} className="model-picker" panelClass="models" opensOn="models:open" sheet
+      button={<><span>{name}</span><ChevronDown size={15} /></>}>
       {(close) => <>
         {models.length > 6 && <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a model" aria-label="Find a model" spellCheck={false}
           onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { chooseModel(shown[0].id); setQuery(''); close() } }} />}

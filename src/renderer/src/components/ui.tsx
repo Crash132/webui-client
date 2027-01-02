@@ -55,10 +55,11 @@ const keptAt = (side: 'top' | 'right' | 'bottom' | 'left'): number =>
 
 /**
  * A button with a popup below or above it. Closes on Escape, on an outside click, and when focus leaves. An event
- * called `opensOn` opens it from elsewhere. What is too much for a small popup on a phone is a `sheet` there.
+ * called `opensOn` opens it from elsewhere. What is too much for a small popup on a phone is a `sheet` there. `name` is
+ * what the button is called if it also shows what was chosen.
  */
-export function Popup({ label, button, className = '', panelClass = '', opensOn, sheet = false, children }: {
-  label: string; button: ReactNode; className?: string; panelClass?: string; opensOn?: string; sheet?: boolean; children: (close: () => void) => ReactNode
+export function Popup({ label, name = label, button, className = '', panelClass = '', opensOn, sheet = false, children }: {
+  label: string; name?: string; button: ReactNode; className?: string; panelClass?: string; opensOn?: string; sheet?: boolean; children: (close: () => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -110,7 +111,7 @@ export function Popup({ label, button, className = '', panelClass = '', opensOn,
           e.preventDefault()
         }
       }}>
-      <button ref={trigger} type="button" aria-label={label} aria-haspopup="true" aria-expanded={open}
+      <button ref={trigger} type="button" aria-label={name} aria-haspopup="true" aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>{button}</button>
       {open && (fromBelow ? <Dialog title={label} className={panelClass} onClose={() => setOpen(false)}>{children}</Dialog> : <>
         {/* Takes the tap that closes it, or that would also press whatever is there. */}

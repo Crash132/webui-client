@@ -29,16 +29,16 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <section>
         <h3>Appearance</h3>
         <Row label="Theme">
-          <Choice value={settings.theme} options={{ system: `Match ${systemName}`, light: 'Light', dark: 'Dark' }} onChange={(theme) => change({ theme })} />
+          <Choice label="Theme" value={settings.theme} options={{ system: `Match ${systemName}`, light: 'Light', dark: 'Dark' }} onChange={(theme) => change({ theme })} />
         </Row>
         <Row label="Text size">
-          <Choice value={settings.textSize} options={{ small: 'Small', medium: 'Medium', large: 'Large' }} onChange={(textSize) => change({ textSize })} />
+          <Choice label="Text size" value={settings.textSize} options={{ small: 'Small', medium: 'Medium', large: 'Large' }} onChange={(textSize) => change({ textSize })} />
         </Row>
       </section>
       <section>
         <h3>Chat</h3>
         <Row label="Model for new chats">
-          <select value={settings.defaultModel} onChange={(e) => change({ defaultModel: e.target.value })}>
+          <select aria-label="Model for new chats" value={settings.defaultModel} onChange={(e) => change({ defaultModel: e.target.value })}>
             <option value="">Server's default</option>
             {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
@@ -106,9 +106,9 @@ const Check = ({ checked, onChange, label, text }: { checked: boolean; onChange:
   <label className="switch">{text}<input type="checkbox" role="switch" checked={checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} /></label>
 )
 
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: Record<T, string>; onChange: (value: T) => void }) {
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Record<T, string>; onChange: (value: T) => void }) {
   return (
-    <div className="choice">
+    <div className="choice" role="group" aria-label={label}>
       {(Object.keys(options) as T[]).map((key) => <button key={key} aria-pressed={key === value} onClick={() => onChange(key)}>{options[key]}</button>)}
     </div>
   )

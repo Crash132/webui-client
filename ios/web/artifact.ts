@@ -36,8 +36,9 @@ if (window === top) {
   })
 } else {
   if (parent === top) post({ type: 'frame' })
-  // A page can send events like these itself. Those aren't trusted.
-  for (const type of ['pointerdown', 'keydown']) addEventListener(type, ({ isTrusted }) => { if (isTrusted) post({ type: 'touch' }) }, true)
+  // A page can send events like these itself. Those aren't trusted. Not every tap comes with a `pointerdown`, for example
+  // not one by VoiceOver, but always with what a mouse would do.
+  for (const type of ['pointerdown', 'mousedown', 'keydown']) addEventListener(type, ({ isTrusted }) => { if (isTrusted) post({ type: 'touch' }) }, true)
   addEventListener('securitypolicyviolation', ({ isTrusted, blockedURI }) => { if (isTrusted) post({ type: 'blocked', url: blockedURI }) }, true)
   addEventListener('yavlo:print', () => post({ type: 'print' }))
   Object.assign(window, { copy })

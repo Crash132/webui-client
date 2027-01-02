@@ -68,6 +68,38 @@ struct ClientTests {
         #expect(store.auth == nil)
     }
 
+    @Test func asksForTheCodeOfATwoStepSignIn() async throws {
+        var codes: [Object] = []
+        let server = try await LocalServer { request in
+            switch request.path {
+            case "/api/config": return .json(sessions)
+            case "/api/v1/auths/ldap": return .json(#"{"next_step": "verify", "challenge_token": "c1", "expires_in": 300}"#)
+            case "/api/v1/auths/mfa/verify":
+                codes.append((try? JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? Object) ?? [:])
+                return codes.count == 1 ? .json(#"{"detail": "Invalid or already used code."}"#, status: 401) : .json(#"{"token": "first"}"#)
+            case "/api/v1/auths/sessions": return .json(#"{"token": "new", "refresh_token": "r1", "expires_at": \#(Date.now.timeIntervalSince1970 + 3600)}"#)
+            default: return request.token == "Bearer new" ? .json(me) : .json("{}", status: 401)
+            }
+        }
+        let store = freshStore()
+        let client = Client(store: store)
+        _ = try await client.connect([server.url])
+        let first = try await client.signIn(["method": "ldap", "user": "me", "password": "x"])
+        #expect(first["status"] as? String == "mfa")
+        #expect(server.asked.last?.body.contains(#""user":"me""#) == true)
+        #expect(store.auth == nil)
+
+        // After a wrong code there is another try.
+        let refused = await failure { try await client.verifyCode("000000", recovery: false) }
+        #expect(refused?.body?.contains("already used") == true)
+        let second = try await client.verifyCode("abc", recovery: true)
+        #expect(second["status"] as? String == "ok")
+        #expect(store.auth?.token == "new")
+        #expect(codes.map { $0["code"] as? String } == ["000000", "abc"])
+        #expect(codes.map { $0["recovery"] as? Bool } == [false, true])
+        #expect(codes.allSatisfy { $0["challenge_token"] as? String == "c1" })
+    }
+
     @Test func anotherServerNeverGetsTheSignIn() async throws {
         let first = try await server(), second = try await server()
         let store = freshStore()

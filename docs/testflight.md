@@ -70,6 +70,8 @@ open ios/Yavlo.xcodeproj
 - **"No suitable application records were found"**: App Store Connect has no iOS app with the bundle ID `app.yavlo.ios`.
 - **"The bundle version must be higher than the previously uploaded version"**: run the workflow again. Every run has a
   higher number than the one before.
+- **"Your team has no devices from which to generate a provisioning profile"**, in Xcode: connect an iPhone to the Mac
+  once and choose it next to the name of the app. Xcode then adds it to your account.
 - **"A required agreement is missing or has expired"**: sign in at <https://developer.apple.com/account> and accept the
   new agreement.
 - **A key may have leaked**: revoke it on the page where you made it, and make a new one.
