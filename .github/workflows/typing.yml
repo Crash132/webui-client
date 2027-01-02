@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# The unit tests again.
+# The unit tests again, with the swipe.
 name: iPhone experiment (temporary)
 
 on:
