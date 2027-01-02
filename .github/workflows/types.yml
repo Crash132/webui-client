@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Which swipes from the edge are noticed on iOS 18.5.
+# What iOS 18.5 says about its sheet for sharing, and the hostile artifact's test with its question.
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [swipe] }
+      matrix: { way: [share18] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -122,19 +122,20 @@ jobs:
                   page.buttons["Send"].tap()
                   _ = wait(for: text("That is all.", in: page))
                   caret("sent", 8)
+                  // Sending puts the keyboard away.
                   XCUIDevice.shared.orientation = .landscapeLeft
                   sleep(3)
-                  caret("lying down with the keyboard", 8)
+                  caret("lying down", 8)
+                  enter()
+                  caret("lying, tap", 8)
                   gap()
                   picture("lying down")
                   leave()
                   caret("lying, left", 4)
                   enter()
-                  caret("lying, tap", 8)
-                  gap()
                   XCUIDevice.shared.orientation = .portrait
                   sleep(3)
-                  caret("upright again", 8)
+                  caret("upright again with the keyboard", 8)
                   gap()
                   XCUIDevice.shared.press(.home)
                   sleep(3)
@@ -382,6 +383,44 @@ jobs:
               }
           }
           END
+          cat > /tmp/share.swift <<'END'
+
+              /// What iOS says when someone starts something in the share sheet, drops it, and closes the sheet.
+              @MainActor func testShare() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  continueAfterFailure = true
+                  func there(_ name: String) {
+                      picture(name)
+                      let lines = app.debugDescription.split(separator: "\n").filter { line in ["Button", "NavigationBar", "Sheet", "Cell"].contains { line.contains($0) } }
+                      for line in lines.prefix(40) { print("NOTE there, \(name): \(line.trimmingCharacters(in: .whitespaces).prefix(170))") }
+                  }
+                  for round in 1...2 {
+                      choose("Save as PDF…", in: app)
+                      sleep(8)
+                      there("share \(round)")
+                      let save = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
+                      print("NOTE Save to Files is there: \(save.exists)")
+                      if save.exists { save.tap() }
+                      sleep(6)
+                      there("files \(round)")
+                      let cancel = app.buttons["Cancel"].firstMatch
+                      print("NOTE Cancel is there: \(cancel.exists)")
+                      if cancel.exists { cancel.tap() }
+                      sleep(4)
+                      there("cancelled \(round)")
+                      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                      sleep(3)
+                      there("closed \(round)")
+                      print("NOTE round \(round): the app is in state \(app.state.rawValue)")
+                  }
+                  app.buttons["Back to chat"].tap()
+                  print("NOTE back in the chat: \(app.textViews["Message"].waitForExistence(timeout: 20))")
+              }
+          }
+          END
           cat > /tmp/patch.py <<'END'
           # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
           import sys
@@ -404,6 +443,8 @@ jobs:
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
           if way.startswith('dark'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
+          if way.startswith('share'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/share.swift').read()
           if way.startswith('swipe'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/swipes.swift').read()
               old='        app.launch()\n        let page = app.webViews.firstMatch\n'; assert s.count(old)==1
@@ -443,6 +484,7 @@ jobs:
                 ('    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {\n','''    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
                   NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
           '''))
+          edit('ios/Yavlo/Screen.swift',('{ [weak self] _, isDone, _, _ in self?.endSharing(isDone) }','{ [weak self] what, isDone, _, error in\n            NSLog("YAVLO shared %@ %d, somebody waits %d, error %@", what?.rawValue ?? "nothing", isDone ? 1 : 0, self?.sharing == nil ? 0 : 1, String(describing: error))\n            self?.endSharing(isDone)\n        }'))
           if way.startswith('swipe'):
               edit('ios/Yavlo/Artifact.swift',
                 ('import UIKit\n','import UIKit\nimport UIKit.UIGestureRecognizerSubclass\n'),
@@ -861,7 +903,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          swipe) only="-only-testing:YavloUITests/AppTests/testSwipesAsBefore -only-testing:YavloUITests/AppTests/testSwipesForSure -only-testing:YavloUITests/AppTests/testSwipesOnTheScreen";;
+          share18) only="-only-testing:YavloUITests/AppTests/testShare -only-testing:YavloUITests/AppTests/testHostileArtifact";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
