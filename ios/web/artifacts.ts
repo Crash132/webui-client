@@ -200,7 +200,10 @@ export const artifacts = (fileName: (title: string, extension: string) => string
     remember(shown)
   },
   printArtifact: (key) => reply(() => ifOpen(key, () => native('printArtifact', document.title))),
-  saveArtifact: (key, title) => reply(() => ifOpen(key, () => native('saveArtifact', fileName(title, 'pdf')))),
+  saveArtifact: (key, title) => reply(async () => {
+    await ifOpen(key, () => native('saveArtifact', fileName(title, 'pdf')))
+    return false // What became of it is between iOS and the person, and needs no message from us.
+  }),
   closeArtifact: close,
   onArtifact(handler) {
     hearing.add(handler)

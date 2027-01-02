@@ -101,6 +101,19 @@ input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select {
 .ask label { padding-block: 6px; }
 .artifact-card { padding: 13px 16px; border-radius: 16px; width: 100%; }
 
+/* An artifact is in a view of its own behind this page (ios/Yavlo/Artifact.swift), so nothing may be drawn where that is.
+   What is behind both has the color of the page. */
+body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
+.workspace.covered > main { transition: none; }
+.artifact { padding: 0 var(--safe-right) max(0px, var(--safe-bottom) - 12px) var(--safe-left); }
+.workspace.covered .artifact .top { padding-inline: 6px; }
+.artifact h2 { font-size: 1.06em; margin: 0 2px; }
+.all-artifacts { padding: 12px 16px; font-size: .88em; gap: 10px; }
+.site-bar { padding: 12px 16px; }
+.site-bar .actions { width: 100%; }
+.site-bar .actions .button { flex: 1; }
+.artifact-list { padding: 6px 16px; }
+
 /* An empty chat: a greeting in the middle, and everything for a start where the thumbs are. */
 .chat.empty { padding: 0; overflow: hidden; }
 .chat.empty .dock { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: max(8px, var(--safe-bottom)); }

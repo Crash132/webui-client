@@ -1,6 +1,7 @@
-import { AppWindow, ArrowLeft, ExternalLink, FileDown, LoaderCircle, Printer, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, Ellipsis, ExternalLink, FileDown, LoaderCircle, Printer, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useCovered } from '../lib/covers'
+import { isPhone } from '../lib/platform'
 import { answerArtifact, artifactAddress, closeArtifact, listArtifacts, printArtifact, refreshArtifact, restyleArtifact, useStore } from '../lib/store'
 import type { ArtifactQuestion, OpenArtifact } from '../lib/artifacts'
 import { AccessDialog, SiteBar, useSettled } from './ArtifactAccess'
@@ -16,20 +17,23 @@ export function ArtifactPanel({ over }: { over: boolean }) {
       <header className="top drag">
         {over && <BackToChat />}
         <h2>Artifacts in this chat</h2>
-        <button className="icon" aria-label="Close artifacts" title="Close" onClick={closeArtifact}><X size={18} /></button>
+        {!isPhone && <button className="icon" aria-label="Close artifacts" title="Close" onClick={closeArtifact}><X size={18} /></button>}
       </header>
       <ChatArtifacts />
     </aside>
   )
 }
 
-const BackToChat = () => <button className="button back" onClick={closeArtifact}><ArrowLeft size={16} /> Back to chat</button>
+const BackToChat = () => isPhone ? <button className="icon" aria-label="Back to chat" onClick={closeArtifact}><ArrowLeft size={18} /></button>
+  : <button className="button back" onClick={closeArtifact}><ArrowLeft size={16} /> Back to chat</button>
 
 function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean }) {
   const [access, setAccess] = useState(false)
   const made = useChatArtifacts()
   const textSize = useStore((s) => s.app?.settings.textSize)
   const { id, title, loading, problem, question, sites, tools } = artifact
+  const paper = !loading && !problem
+  const openInBrowser = (): void => window.app.openExternal(artifactAddress(id))
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -43,16 +47,22 @@ function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean })
       <header className="top drag">
         {over && <BackToChat />}
         <h2 title={title}>{title}</h2>
-        <button className="icon" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => refreshArtifact()}><RefreshCw size={17} /></button>
-        <button className="icon" aria-label="Open in browser" title="Open in browser, where its connections aren't blocked" onClick={() => window.app.openExternal(artifactAddress(id))}><ExternalLink size={17} /></button>
-        {!loading && !problem && <Popup label="Print or save as PDF" className="print" panelClass="menu" button={<span className="icon" title="Print or save as PDF"><Printer size={17} /></span>}>
+        {isPhone ? <Popup label="More about this artifact" className="chat-menu" panelClass="menu" button={<Ellipsis size={18} />}>
           {(close) => <>
-            <button onClick={() => { close(); void printArtifact('print') }}><Printer size={15} /> Print…</button>
-            <button onClick={() => { close(); void printArtifact('pdf') }}><FileDown size={15} /> Save as PDF…</button>
+            <button disabled={loading} onClick={() => { close(); void refreshArtifact() }}><RefreshCw size={15} /> Refresh</button>
+            {!problem && <button onClick={() => { close(); setAccess(true) }}><ShieldCheck size={15} /> Permissions</button>}
+            {paper && <PaperButtons close={close} />}
+            <button onClick={() => { close(); openInBrowser() }}><ExternalLink size={15} /> Open in browser</button>
           </>}
-        </Popup>}
-        {!problem && <button className="icon" aria-label="Permissions" title="Permissions" onClick={() => setAccess(true)}><ShieldCheck size={17} /></button>}
-        <button className="icon" aria-label="Close artifact" title="Close" onClick={closeArtifact}><X size={18} /></button>
+        </Popup> : <>
+          <button className="icon" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => refreshArtifact()}><RefreshCw size={17} /></button>
+          <button className="icon" aria-label="Open in browser" title="Open in browser, where its connections aren't blocked" onClick={openInBrowser}><ExternalLink size={17} /></button>
+          {paper && <Popup label="Print or save as PDF" className="print" panelClass="menu" button={<span className="icon" title="Print or save as PDF"><Printer size={17} /></span>}>
+            {(close) => <PaperButtons close={close} />}
+          </Popup>}
+          {!problem && <button className="icon" aria-label="Permissions" title="Permissions" onClick={() => setAccess(true)}><ShieldCheck size={17} /></button>}
+          <button className="icon" aria-label="Close artifact" title="Close" onClick={closeArtifact}><X size={18} /></button>
+        </>}
       </header>
       {made.length > 1 && made.some((one) => one.id === id) && <button className="all-artifacts" onClick={listArtifacts}><ArrowLeft size={14} /> All {made.length} artifacts in this chat</button>}
       {!problem && !loading && <SiteBar sites={sites} />}
@@ -64,6 +74,11 @@ function Artifact({ artifact, over }: { artifact: OpenArtifact; over: boolean })
     </aside>
   )
 }
+
+const PaperButtons = ({ close }: { close: () => void }) => <>
+  <button onClick={() => { close(); void printArtifact('print') }}><Printer size={15} /> Print…</button>
+  <button onClick={() => { close(); void printArtifact('pdf') }}><FileDown size={15} /> Save as PDF…</button>
+</>
 
 /** Holds the place in the window where the main process puts the artifact. */
 function Page({ title }: { title: string }) {

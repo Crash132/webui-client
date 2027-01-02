@@ -356,7 +356,7 @@ private final class Paper: NSObject, WKNavigationDelegate {
 }
 
 /// Paper the way it is usual where someone lives, for a PDF.
-private final class Sheets: UIPrintPageRenderer {
+private nonisolated final class Sheets: UIPrintPageRenderer {
     static let paper = Locale.current.measurementSystem == .us ? CGSize(width: 612, height: 792) : CGSize(width: 595.28, height: 841.89)
 
     init(_ formatter: UIPrintFormatter) {

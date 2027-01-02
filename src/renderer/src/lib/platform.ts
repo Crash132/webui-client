@@ -6,6 +6,9 @@ const isApple = isMac || isPhone
 /** What the system calls itself, for texts such as "Match Windows". */
 export const systemName = isPhone ? 'iOS' : isMac ? 'macOS' : 'Windows'
 
+/** For texts such as "It is on this computer." */
+export const thisDevice = isPhone ? 'this iPhone' : 'this computer'
+
 /** A keyboard shortcut the way this system writes it: "Ctrl+N" or "⌘N". */
 export const shortcut = (key: string): string => isApple ? `⌘${key}` : `Ctrl+${key}`
 

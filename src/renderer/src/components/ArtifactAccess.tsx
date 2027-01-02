@@ -1,6 +1,7 @@
 import { Check, ShieldAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { ArtifactTool, Never, Site } from '../../../shared/artifacts'
+import { thisDevice } from '../lib/platform'
 import { chooseSites, forgetTools, toolsAllowed, useStore } from '../lib/store'
 import { Dialog } from './ui'
 
@@ -9,8 +10,8 @@ import { Dialog } from './ui'
  */
 
 const WHY: Record<Never, string> = {
-  network: 'It is on this computer or your own network.', plain: "The connection wouldn't be encrypted.", server: 'It is your Open WebUI server.',
-  tools: "Artifacts with tools can't connect to other sites.", proxy: "This computer uses a proxy, so Yavlo can't check where it leads.",
+  network: `It is on ${thisDevice} or your own network.`, plain: "The connection wouldn't be encrypted.", server: 'It is your Open WebUI server.',
+  tools: "Artifacts with tools can't connect to other sites.", proxy: `A proxy is in use on ${thisDevice}, so Yavlo can't check where it leads.`,
   odd: "It isn't a normal address."
 }
 
