@@ -3,14 +3,20 @@ import WebKit
 
 /// The whole app on screen: one web view with the interface that the desktop app has too.
 final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    /// Without the bar that iOS puts on top of the keyboard. Its arrows and ✓ are for forms, and it takes room from the chat.
     private final class Page: WKWebView {
+        /// Where it leaves room for what is behind it.
+        var gap: CGRect?
+
+        /// Without the bar that iOS puts on top of the keyboard. Its arrows and ✓ are for forms, and it takes room from the chat.
         override var inputAccessoryView: UIView? { nil }
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            gap?.contains(point) != true && super.point(inside: point, with: event)
+        }
     }
 
     private let store: Store
     private let bridge: Bridge
-    private let web: WKWebView
+    private let web: Page
     private lazy var endAtKeyboard = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
 
     init() {
@@ -95,15 +101,32 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate {
         return front
     }
 
-    /// Offers a file to other apps, or to be saved. Returns whether anything came of it.
-    func share(_ name: String, _ base64: String) async throws -> Bool {
-        // It stays there until the next one, because an app may only read it later.
+    /// Puts an artifact behind the page, which covers it until there is a gap for it.
+    func show(_ artifact: UIView) {
+        artifact.frame = view.bounds
+        artifact.accessibilityElementsHidden = true
+        view.insertSubview(artifact, belowSubview: web)
+    }
+
+    /// Without a gap, something of ours is in front of the artifact, or it is about to go.
+    func place(_ artifact: UIView?, in gap: CGRect?) {
+        web.gap = gap
+        artifact?.accessibilityElementsHidden = gap == nil
+        if let gap { artifact?.frame = gap } else { artifact?.endEditing(true) }
+    }
+
+    /// Where to put a file that is to be shared. It stays there until the next one, because an app may only read it later.
+    static func place(for name: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Shared", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: name.replacing("/", with: "-"), directoryHint: .notDirectory)
-        try Data(base64Encoded: base64)?.write(to: file)
-        return await withCheckedContinuation { done in
+        return folder.appending(path: name.replacing("/", with: "-"), directoryHint: .notDirectory)
+    }
+
+    /// Offers a file to other apps, or to be saved. Returns whether anything came of it.
+    @discardableResult
+    func share(_ file: URL) async -> Bool {
+        await withCheckedContinuation { done in
             let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
             sheet.completionWithItemsHandler = { _, isDone, _, _ in done.resume(returning: isDone) }
             front.present(sheet, animated: true)

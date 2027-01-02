@@ -1,11 +1,9 @@
 import { BlockList, isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import type { Never } from '../shared/artifacts'
+import { whyNever as why } from '../shared/sites'
 
-/**
- * Which places on the web an artifact may be allowed to connect to. A site is a name, with its port unless that is
- * the usual one, and `http://` in front when the connection wouldn't be encrypted.
- */
+export { siteOf } from '../shared/sites'
 
 const list = (...ranges: string[]): BlockList => {
   const blocked = new BlockList()
@@ -58,24 +56,5 @@ export function isPublic(address: string): boolean {
   return !RESERVED.check(address, type) && !nearby().check(address, type)
 }
 
-/** The site that a request goes to, or null when it doesn't go over a network. */
-export function siteOf(url: string): string | null {
-  if (!/^(https?|wss?):/i.test(url) || !URL.canParse(url)) return null
-  const { protocol, hostname, port } = new URL(url)
-  return `${/^(https|wss):$/.test(protocol) ? '' : 'http://'}${hostname.replace(/\.$/, '')}${port && `:${port}`}`
-}
-
-const LOCAL_NAME = /(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp|private|home\.arpa)$/
-
-/**
- * Why a site can't be allowed, as far as its name tells. Looking a name up already tells its owner something, so
- * where it leads is only found out once the person has allowed it.
- */
-export function whyNever(site: string): Never | undefined {
-  const [, plain, host = ''] = /^(http:\/\/)?(\[.*\]|[^:]*)/.exec(site)!
-  const address = host.replace(/^\[|\]$/g, '')
-  if (isIP(address) ? !isPublic(address) : !host.includes('.') || LOCAL_NAME.test(host)) return 'network'
-  // Browsers take more for a name than there is, such as "*", which would mean every site in a list of allowed ones.
-  if (isIP(address) !== 4 && !/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(host)) return 'odd'
-  return plain ? 'plain' : undefined
-}
+/** Why a site can't be allowed, as far as its name tells. */
+export const whyNever = (site: string): Never | undefined => why(site, isPublic)

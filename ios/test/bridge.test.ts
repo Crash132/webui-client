@@ -7,7 +7,7 @@ const found = (text: string, pattern: RegExp): string[] => [...new Set([...text.
 
 // TypeScript makes sure that the page's side of the bridge is complete, but nothing else compares it with Swift.
 test('Swift answers exactly the calls that the page makes', () => {
-  const made = found(read('../web/bridge.ts'), /\bnative\('(\w+)'/g)
+  const made = found(['bridge.ts', 'native.ts', 'artifacts.ts'].map((name) => read(`../web/${name}`)).join(), /\bnative\('(\w+)'/g)
   assert.ok(made.length > 5)
   assert.deepEqual(found(read('../Yavlo/Bridge.swift'), /\bcase "(\w+)"/g), made)
 })

@@ -220,6 +220,15 @@ final class Client {
         return "data:\(answer.1.mimeType ?? "application/octet-stream");base64,\(data.base64EncodedString())"
     }
 
+    /// One of an artifact's own files. Its address works as the sign-in to it, so the token isn't needed and stays here.
+    func artifactFile(_ path: String, method: String, range: String?) async throws -> (Data, HTTPURLResponse) {
+        var request = try prepare(path, method: method, timeout: 120)
+        request.setValue(range, forHTTPHeaderField: "Range")
+        let (data, response) = try await wire.send(request)
+        guard response.url == request.url else { throw Failure(message: "The server sent this request somewhere else.") }
+        return (data, response)
+    }
+
     func addToUpload(_ id: String, _ base64: String) throws {
         guard let data = Data(base64Encoded: base64) else { throw Failure(message: "This part of the file makes no sense.") }
         uploads[id, default: Data()].append(data)

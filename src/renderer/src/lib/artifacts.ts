@@ -214,6 +214,21 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     }
   }
 
+  async function print(how: 'print' | 'pdf'): Promise<void> {
+    const mine = page
+    if (!mine) return
+    // Paper is white.
+    const light = look().theme === 'dark'
+    if (light) {
+      mine.tell('context', { context: { ...look(), theme: 'light' } })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    const reply = await (how === 'pdf' ? window.app.saveArtifact(mine.key, get()?.title ?? 'Artifact') : window.app.printArtifact(mine.key))
+    if (light) mine.tell('context', { context: look() })
+    if (!reply.ok) toast(`Couldn't ${how === 'pdf' ? 'save' : 'print'} the artifact. ${reply.message}`)
+    else if (reply.data === true) toast('Saved as PDF.')
+  }
+
   return {
     async open(id: string, title = 'Artifact'): Promise<void> {
       if (get()?.id === id) return check()
@@ -263,20 +278,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
     /** The app looks different now, such as dark. */
     restyle: (): void => page?.tell('context', { context: look() }),
 
-    async print(how: 'print' | 'pdf'): Promise<void> {
-      const mine = page
-      if (!mine) return
-      // Paper is white.
-      const light = look().theme === 'dark'
-      if (light) {
-        mine.tell('context', { context: { ...look(), theme: 'light' } })
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      }
-      const reply = await (how === 'pdf' ? window.app.saveArtifact(mine.key, get()?.title ?? 'Artifact') : window.app.printArtifact(mine.key))
-      if (light) mine.tell('context', { context: look() })
-      if (!reply.ok) toast(`Couldn't ${how === 'pdf' ? 'save' : 'print'} the artifact. ${reply.message}`)
-      else if (reply.data === true) toast('Saved as PDF.')
-    },
+    print,
 
     /** From the view that shows it. */
     async news(news: ArtifactNews): Promise<void> {
@@ -291,6 +293,7 @@ export function artifactPanel({ get, set, where, api, toast }: App) {
         return mine.tell('connected', { state: mine.state })
       }
       if (news.type === 'message') return void answerPage(mine, news.page, news.data)
+      if (news.type === 'print') return print('print')
       // A page can't pile these up: each takes a click, and the question is on top of the page.
       if (await ask(mine, { kind: 'link', url: news.url })) window.app.openExternal(news.url)
     },

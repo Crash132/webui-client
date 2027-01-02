@@ -7,6 +7,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     private let store: Store
     private let pages = SignInSheets()
     private let notices = Notices()
+    private var artifact: Artifact?
     /// Picks up where the last run left off. The page waits for it before it shows anything.
     private let resumed: Task<Void, Never>
 
@@ -17,7 +18,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         super.init()
         pages.front = { [weak self] in self?.screen?.front }
         pages.trusts = { store.trusts($0) }
-        client.onSignedOut = { [weak self] in self?.screen?.tell("signed-out", $0) }
+        client.onSignedOut = { [weak self] in
+            self?.closeArtifact()
+            self?.screen?.tell("signed-out", $0)
+        }
         client.live.tell = { [weak self] in self?.screen?.tell("live", $0) }
     }
 
@@ -39,7 +43,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// The page has to start over.
-    func forgetPage() { client.forgetPage() }
+    func forgetPage() {
+        closeArtifact()
+        client.forgetPage()
+    }
 
     func leaveScreen() {
         if store.notifies, client.isReplying { notices.leaveDuringReply() }
@@ -61,7 +68,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 "serverUrl": store.serverUrl, "server": client.server?.forPage as Any? ?? NSNull(),
                 "user": client.user as Any? ?? NSNull(), "problem": client.problem?.forPage as Any? ?? NSNull(),
-                "settings": store.settings, "liveId": client.live.id as Any? ?? NSNull()
+                "settings": store.settings, "sites": store.sites, "liveId": client.live.id as Any? ?? NSNull()
             ] as Object
         case "connect": return try await client.connect(args.value(0))
         case "trustCertificate": client.trust(try args.value(1), on: try args.value(0))
@@ -69,7 +76,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "verifyCode": return try await client.verifyCode(args.value(0), recovery: args.value(1))
         case "browserSignIn": return try await client.signIn(on: pages)
         case "cancelBrowserSignIn": pages.cancel()
-        case "signOut": await client.signOut()
+        case "signOut":
+            closeArtifact()
+            await client.signOut()
         case "request": return try await client.request(args.value(0), args.value(1), body: args.optional(2))
         case "dataUrl": return try await client.dataUrl(args.value(0))
         case "addToUpload": try client.addToUpload(args.value(0), args.value(1))
@@ -83,12 +92,49 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             screen?.applyTheme()
         case "askToNotify": return await notices.ask()
         case "notify": await notices.tell(try args.value(0), try args.value(1))
-        case "share": return try await screen?.share(args.value(0), args.value(1))
+        case "share":
+            let file = try Screen.place(for: args.value(0))
+            try Data(base64Encoded: args.value(1) as String)?.write(to: file)
+            return await screen?.share(file)
         case "openExternal":
             if let url = URL(string: try args.value(0)) { screen?.open(url) }
+
+        // For ios/web/artifacts.ts.
+        case "isPublic": return Address(try args.value(0))?.isPublic ?? false
+        case "saveSites": store.sites = try args.value(0)
+        case "openArtifact": try await openArtifact(args.value(0), args.value(1))
+        case "placeArtifact":
+            let gap: [Double]? = args.optional(0)
+            screen?.place(artifact?.web, in: gap.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil })
+        case "tellArtifact": artifact?.hear(try args.value(0), try args.value(1))
+        case "follow":
+            if let url = URL(string: try args.value(0)) { return await artifact?.follow(url) }
+        case "printArtifact": try await artifact?.print(args.value(0))
+        case "saveArtifact": return try await artifact?.save(args.value(0))
+        case "closeArtifact": closeArtifact()
+
         default: throw Failure(message: "There is no call named \(call).")
         }
         return nil
+    }
+
+    private func openArtifact(_ id: String, _ page: Object) async throws {
+        closeArtifact()
+        guard let screen, let page = ArtifactPage(page) else { throw Failure(message: "That isn't an artifact.") }
+        let artifact = try Artifact(page, client: client) { [weak self] in self?.screen?.tell("artifact", $0) }
+        self.artifact = artifact
+        artifact.screen = screen
+        screen.show(artifact.web)
+        client.live.watch(id)
+        try await artifact.open()
+    }
+
+    private func closeArtifact() {
+        guard let artifact else { return }
+        self.artifact = nil
+        client.live.watch(nil)
+        screen?.place(nil, in: nil)
+        artifact.close()
     }
 }
 

@@ -62,6 +62,12 @@ final class Store {
         (try? JSONSerialization.jsonObject(with: Data(settings.utf8)) as? Object)?[name] as? Value
     }
 
+    /// Which sites artifacts may connect to, as JSON. Only the page knows what it means.
+    var sites: String {
+        get { defaults.string(forKey: "artifactSites") ?? "{}" }
+        set { defaults.set(newValue, forKey: "artifactSites") }
+    }
+
     /// By host, the fingerprint of a certificate to trust although iOS doesn't.
     private var trusted: [String: String] {
         get { defaults.dictionary(forKey: "trustedCertificates") as? [String: String] ?? [:] }

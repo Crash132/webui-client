@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// The server passed a request on to another address, where it was not sent.
 struct Redirected: Error {
@@ -23,10 +24,15 @@ final class Wire: NSObject, URLSessionTaskDelegate {
     var trusts: (Certificate) -> Bool = { _ in false }
     /// By origin, the last one that was turned down.
     private var refused: [String: Certificate] = [:]
-    private let session = Wire.makeSession()
+    private let proxy: ProxyConfiguration?
+    private lazy var session = makeSession()
 
-    private static func makeSession() -> URLSession {
+    /// With a proxy, everything goes through that.
+    init(through proxy: ProxyConfiguration? = nil) { self.proxy = proxy }
+
+    private func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
+        if let proxy { configuration.proxyConfigurations = [proxy] }
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
@@ -39,7 +45,7 @@ final class Wire: NSObject, URLSessionTaskDelegate {
     /// With `once`, the request gets a connection of its own. One that was used before may have been closed by the server
     /// in the meantime. Then there is no telling whether the server got the request, so it can't just be sent again.
     func send(_ request: URLRequest, once: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        let own = once ? Self.makeSession() : nil
+        let own = once ? makeSession() : nil
         defer { own?.finishTasksAndInvalidate() }
         return try await explained(request) {
             let (data, response) = try await (own ?? session).data(for: request, delegate: self)
@@ -49,7 +55,7 @@ final class Wire: NSObject, URLSessionTaskDelegate {
 
     /// Sends a request once, and gives the answer bit by bit.
     func open(_ request: URLRequest) async throws -> (Pieces, HTTPURLResponse) {
-        let session = Self.makeSession()
+        let session = makeSession()
         defer { session.finishTasksAndInvalidate() }
         return try await explained(request) {
             let (bytes, response) = try await session.bytes(for: request, delegate: self)

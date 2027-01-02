@@ -17,56 +17,19 @@ final class Callback {
     static let scheme = "yavlo"
 
     private let state: String
-    private var listener: NWListener?
-    private var port = NWEndpoint.Port.any
-    private var comeBack: (any NSObjectProtocol)?
-    var address: String { "http://127.0.0.1:\(port.rawValue)/callback" }
+    private var port: LocalPort?
+    var address: String { "http://127.0.0.1:\(port?.number.rawValue ?? 0)/callback" }
 
     /// `state` is a secret that only the server gets, so nobody else can make up an answer.
     init(state: String) async throws {
         self.state = state
-        try await listen()
-        // iOS can close it while someone looks up a code in another app.
-        comeBack = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { _ = Task { try? await self?.listen() } }
+        port = try await LocalPort { [weak self] connection in
+            connection.start(queue: .main)
+            self?.read(connection, Data())
         }
     }
 
-    func close() {
-        listener?.cancel()
-        if let comeBack { NotificationCenter.default.removeObserver(comeBack) }
-    }
-
-    private func listen() async throws {
-        listener?.cancel()
-        let parameters = NWParameters.tcp
-        parameters.allowLocalEndpointReuse = true
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port) // Nothing for the network.
-        let listener = try NWListener(using: parameters)
-        self.listener = listener
-        listener.newConnectionHandler = { [weak self] connection in
-            MainActor.assumeIsolated {
-                connection.start(queue: .main)
-                self?.read(connection, Data())
-            }
-        }
-        for await state in Self.states(of: listener) {
-            if case .failed(let error) = state { throw error }
-            guard case .ready = state else { continue }
-            port = listener.port ?? port
-            return
-        }
-    }
-
-    private static func states(of listener: NWListener) -> AsyncStream<NWListener.State> {
-        AsyncStream { states in
-            listener.stateUpdateHandler = { state in
-                states.yield(state)
-                if case .cancelled = state { states.finish() }
-            }
-            listener.start(queue: .main)
-        }
-    }
+    func close() { port?.close() }
 
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 14) { [weak self] data, _, isDone, _ in

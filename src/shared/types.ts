@@ -153,6 +153,8 @@ export type ArtifactNews = { key: string } & (
   | { type: 'sites'; sites: Site[] }
   /** A link was clicked. Its address could carry something off, so the person gets to see it first. */
   | { type: 'link'; url: string }
+  /** It wants to be printed. On the desktop, that happens without us. */
+  | { type: 'print' }
   | { type: 'failed'; message: string }
 )
 

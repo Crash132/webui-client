@@ -36,6 +36,7 @@ final class Live {
     private var loop: Task<Void, Never>?
     private var line: Line?
     private var asked = 0
+    private var artifact: String?
     private lazy var events = Batch { [weak self] in self?.tell(["events": $0]) }
 
     private static let separator: Character = "\u{1e}"
@@ -87,6 +88,23 @@ final class Live {
             // The only message that asks for an answer, so the number doesn't matter.
             send("420" + Self.json(["user-join", ["auth": ["token": token]]]), on: line)
         }
+    }
+
+    /// Asks for news about one artifact, or about none.
+    func watch(_ artifact: String?) {
+        guard self.artifact != artifact else { return }
+        if let old = self.artifact { emit("artifact:leave", ["artifact_id": old]) }
+        self.artifact = artifact
+        joinArtifact()
+    }
+
+    private func joinArtifact() {
+        if let artifact { emit("artifact:join", ["artifact_id": artifact]) }
+    }
+
+    /// Nobody but the server has to hear of this, and it only knows who is asking while there is an `id`.
+    private func emit(_ name: String, _ what: Object) {
+        if let line, id != nil { send("42" + Self.json([name, what]), on: line) }
     }
 
     /// `value` is JSON.
@@ -237,6 +255,7 @@ final class Live {
         events.flush()
         self.id = id
         tell(["id": id as Any? ?? NSNull()])
+        joinArtifact() // The server has forgotten about it in the meantime.
     }
 
     private static func json(_ value: Any) -> String {

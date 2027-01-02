@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -8,5 +9,12 @@ const pressed: Plugin = { name: 'pressed', enforce: 'pre', transform: (code, id)
 export default defineConfig({
   base: './',
   plugins: [pressed, react()],
-  build: { outDir: '../dist', emptyOutDir: true, target: 'safari18' }
+  build: {
+    outDir: '../dist', emptyOutDir: true, target: 'safari18',
+    rollupOptions: {
+      // The other two go into artifacts; see ios/Yavlo/Artifact.swift, which needs to know their names.
+      input: ['index.html', 'artifact.ts', 'artifact-page.ts'].map((name) => fileURLToPath(new URL(name, import.meta.url))),
+      output: { entryFileNames: ({ name }) => (name.startsWith('artifact') ? '[name].js' : 'assets/[name]-[hash].js') }
+    }
+  }
 })
