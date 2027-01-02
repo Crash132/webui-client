@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# The keyboard, the cursor and a link in an artifact, again.
+# the everyday test, the clock, what Xcode says about each screen, and large text
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [caret, everyday1, everyday2, artifact] }
+      matrix: { way: [everyday, artifact, audit, large] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -147,6 +147,68 @@ jobs:
               }
           }
           END
+          cat > /tmp/polish.swift <<'END'
+
+              /// What Xcode finds to say about a screen.
+              @MainActor private func audit(_ screen: String, _ app: XCUIApplication) {
+                  picture(screen)
+                  do {
+                      try app.performAccessibilityAudit { issue in
+                          let what = issue.element.map { "\($0.elementType.rawValue) '\($0.label.prefix(70))' \($0.frame)" } ?? "nothing named"
+                          print("NOTE audit \(screen): \(issue.compactDescription) | \(what)")
+                          return true
+                      }
+                      print("NOTE audit \(screen) done")
+                  } catch { print("NOTE audit \(screen) stopped: \(error)") }
+              }
+
+              /// Goes through the app's screens.
+              @MainActor private func tour(_ look: (String, XCUIApplication) -> Void) throws {
+                  var (app, page, _) = try connect(to: 0)
+                  _ = wait(for: page.buttons["Use an API key"])
+                  look("sign in", app)
+                  signIn(to: page)
+                  _ = wait(for: page.textViews["Message"])
+                  look("empty chat", app)
+                  send("Hi", in: page)
+                  _ = wait(for: text("Hello.", in: page))
+                  sleep(1)
+                  look("chat", app)
+                  page.buttons["Choose a model"].tap()
+                  sleep(1)
+                  look("models", app)
+                  page.buttons["Close"].firstMatch.tap()
+                  sleep(1)
+                  app.descendants(matching: .any)["Options for Hi"].firstMatch.tap()
+                  sleep(1)
+                  look("menu", app)
+                  page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+                  sleep(1)
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  sleep(1)
+                  look("list", app)
+                  page.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch.tap()
+                  sleep(1)
+                  look("settings", app)
+                  page.swipeUp()
+                  sleep(1)
+                  look("settings, end", app)
+                  (app, page, _) = try connect(to: 4)
+                  signIn(to: page)
+                  wait(for: app.buttons["Show sidebar"]).tap()
+                  wait(for: app.buttons["Plan the team trip"]).tap()
+                  _ = wait(for: button("Team calendar", in: app))
+                  sleep(1)
+                  look("cards", app)
+                  button("Packing list", in: app).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  sleep(1)
+                  look("artifact", app)
+              }
+              @MainActor func testAudit() throws { try tour { self.audit($0, $1) } }
+              @MainActor func testTour() throws { try tour { name, _ in self.picture(name) } }
+          }
+          END
           cat > /tmp/patch.py <<'END'
           # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
           import sys
@@ -163,6 +225,8 @@ jobs:
           if way.startswith('everyday'):
               old='        message.typeText(" again")\n'; assert s.count(old)==1
               s=s.replace(old,'        caret("before typing", 60)\n'+old)
+          if way.startswith('audit') or way.startswith('large'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/polish.swift').read()
           if way.startswith('caret') or way.startswith('everyday'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
           if way.startswith('artifact'):
@@ -198,6 +262,7 @@ jobs:
                 ('    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {\n','''    @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
                   NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
           '''))
+          edit('ios/Yavlo/Screen.swift',('        if web.gap == nil { web.evaluateJavaScript(Self.goToTop)','        NSLog("YAVLO clock, gap %d", web.gap == nil ? 0 : 1)\n        if web.gap == nil { web.evaluateJavaScript(Self.goToTop)'))
           edit('ios/Yavlo/Screen.swift',('        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }\n','''        UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }
                   let name = news.name.rawValue, focus = web.hasFocus
                   DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -565,12 +630,13 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR" > /dev/null
           echo "BOOTED $(date -u +%T)"
           calm
+          case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          caret) only="-only-testing:YavloUITests/AppTests/testCaret";;
-          everyday1) only="-only-testing:YavloUITests/AppTests/testEveryday";;
-          everyday2) only="-only-testing:YavloUITests/AppTests/testEveryday";;
+          everyday) only="-only-testing:YavloUITests/AppTests/testEveryday";;
           artifact) only="-only-testing:YavloUITests/AppTests/testArtifact";;
+          audit) only="-only-testing:YavloUITests/AppTests/testAudit";;
+          large) only="-only-testing:YavloUITests/AppTests/testTour";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
