@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Pasting a picture on iOS 18.5.
+# Flicks on iOS 18.5.
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [paste18] }
+      matrix: { way: [finger18] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -342,6 +342,10 @@ jobs:
                       ("slowly", 1, 0.1, 350, 430, .slow, 0, true),
                       ("quickly", 1, 0, 350, 430, .fast, 0, true),
                       ("a short flick", 1, 0, 110, 430, .fast, 0, true),
+                      ("another", 1, 0, 110, 430, .fast, 0, true),
+                      ("a third one", 1, 0, 90, 430, .fast, 0, true),
+                      ("a gentle one", 1, 0, 110, 430, .default, 0, true),
+                      ("a flick that rests", 1, 0, 90, 430, .fast, 0.5, false),
                       ("from 10", 10, 0.1, 350, 430, .default, 0, true),
                       ("from 20", 20, 0, 350, 440, .default, 0, true),
                       ("from 40", 40, 0, 350, 430, .default, 0, false),
@@ -507,9 +511,15 @@ jobs:
 
                   at(200, 300).press(forDuration: 0, thenDragTo: at(200, 650))
                   sleep(2)
-                  let before = lines.frame.minY
-                  sleep(2)
-                  let after = lines.frame.minY
+                  /// The words are replaced all the time, so they can be missing for a moment.
+                  func start() -> CGFloat {
+                      for _ in 0..<20 where !lines.exists { usleep(100_000) }
+                      let places = (0..<5).map { _ in lines.frame.minY }
+                      return places.first { $0.isFinite } ?? .infinity
+                  }
+                  let before = start()
+                  sleep(3)
+                  let after = start()
                   print("NOTE after scrolling up: the reply begins at \(before), then at \(after), still writing \(stop.exists), which is \(abs(after - before) < 2 ? "right" : "WRONG")")
                   picture("scrolled up")
                   XCTAssertTrue(abs(after - before) < 2, "The chat moves although somebody reads further up.")
@@ -714,7 +724,7 @@ jobs:
                   guard place.x <= 24 else { return false }
           '''),
             ('        // One that rests first is about to select text.\n','''        // One that rests first is about to select text.
-                  NSLog("YAVLO finger at %.0f, %.0f after %.3f, heard after %.3f", place.x, place.y, finger.moved - fingerDown.at, ProcessInfo.processInfo.systemUptime - fingerDown.at)
+                  NSLog("YAVLO finger at %.0f, %.0f after %.3f, heard after %.3f", place.x, place.y, finger.at - fingerDown.at, ProcessInfo.processInfo.systemUptime - fingerDown.at)
           '''))
           END
           python3 -I /tmp/patch.py "$WAY" && git diff --stat
@@ -1075,7 +1085,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          paste18) only="-only-testing:YavloUITests/AppTests/testPaste";;
+          finger18) only="-only-testing:YavloUITests/AppTests/testFingers";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
