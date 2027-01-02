@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# What iOS says about its sheet for sharing, and the artifacts' tests with what it really shows.
+# A photo that is stored lying on its side, and the keyboard with the iPhone lying down.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [share26] }
+      matrix: { way: [photo2, caret2] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -438,6 +438,16 @@ jobs:
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/polish.swift').read()
           if way.startswith('caret') or way.startswith('everyday'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
+          if way.startswith('photo'):
+              old="""        press(wait(for: app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch))\n"""; assert s.count(old)==1
+              s=s.replace(old,"""        let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '"))
+                  _ = wait(for: photos.firstMatch)
+                  sleep(3)
+                  print("NOTE photos: \\(photos.allElementsBoundByIndex.map(\\.label))")
+                  press(photos.element(boundBy: photos.count - 1))
+          """)
+              old="""        picture("photo in a chat")\n"""; assert s.count(old)==1
+              s=s.replace(old,old+"""        print("NOTE the server got: \\(text("2048", in: page).label)")\n""")
           if way.startswith('dark'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
           if way.startswith('share'):
@@ -900,7 +910,8 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          share26) only="-only-testing:YavloUITests/AppTests/testShare -only-testing:YavloUITests/AppTests/testArtifact -only-testing:YavloUITests/AppTests/testHostileArtifact";;
+          photo2) only="-only-testing:YavloUITests/AppTests/testPhoto";;
+          caret2) only="-only-testing:YavloUITests/AppTests/testCaret";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
