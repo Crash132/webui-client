@@ -48,5 +48,5 @@ jobs:
           set -o pipefail
           # Xcode's errors can have the name in them that the account is under, and anyone can read this log.
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$APPLE_API_KEY_ID" -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "${APPLE_API_KEY_ID//[[:space:]]/}" -authenticationKeyIssuerID "${APPLE_API_ISSUER_ID//[[:space:]]/}" \
             2>&1 | sed -E 's/[Tt]eam "[^"]*"/the team/g'
