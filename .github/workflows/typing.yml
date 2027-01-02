@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# Everyday use, now with the right name of the chat.
+# The dark theme and everyday use, with the right name of the chat.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [all26] }
+      matrix: { way: [dark2] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -298,7 +298,7 @@ jobs:
               @MainActor func testDark() throws {
                   let app = try connectToArtifacts()
                   wait(for: app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch).tap()
-                  wait(for: app.buttons["Dark"]).tap()
+                  wait(for: app.descendants(matching: .any)["Dark"].firstMatch).tap()
                   sleep(2)
                   picture("dark settings")
                   app.buttons["Close"].firstMatch.tap()
@@ -429,7 +429,7 @@ jobs:
               open(p,'w').write(s)
           tests='ios/YavloUITests/AppTests.swift'
           s=open(tests).read(); a='            picture("instead")\n'; assert s.count(a)==2
-          heard='XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch.label'
+          heard='{ let heard = XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch; return heard.exists ? heard.label : "nothing" }()'
           s=s.replace(a,a+'            print("NOTE heard \\(%s)")\n            print("NOTE heard \\(%s)")\n' % (heard%'LOG',heard%'CARET'))
           if way.startswith('everyday'):
               old='        message.typeText(" again")\n'; assert s.count(old)==1
@@ -910,7 +910,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          all26) only="-only-testing:YavloUITests/AppTests/testEveryday";;
+          dark2) only="-only-testing:YavloUITests/AppTests/testDark -only-testing:YavloUITests/AppTests/testEveryday";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
