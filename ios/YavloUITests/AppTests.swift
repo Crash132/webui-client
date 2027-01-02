@@ -41,13 +41,17 @@ final class AppTests: XCTestCase {
         return (app, page, String(servers[server]))
     }
 
-    /// Types once the keyboard is there, as people do. To a test, a box is ready as soon as the page has its cursor in it.
-    /// WebKit only asks for the keyboard after that, and until then what is typed gets lost. On a slow machine that takes a while.
-    @MainActor private func type(_ text: String, into box: XCUIElement) {
+    /// To a test, a box is ready as soon as the page has its cursor in it. WebKit only asks for the keyboard after that, and
+    /// until then what is typed gets lost. On a slow machine that takes a while.
+    @MainActor private func bringUpKeyboard(for box: XCUIElement) {
         let keyboard = XCUIApplication().keyboards.firstMatch
         box.tap()
         if !keyboard.waitForExistence(timeout: 20) { box.tap() } // As people would.
         _ = wait(for: keyboard)
+    }
+
+    @MainActor private func type(_ text: String, into box: XCUIElement) {
+        bringUpKeyboard(for: box)
         box.typeText(text)
         check(box, has: text)
     }
@@ -248,11 +252,11 @@ final class AppTests: XCTestCase {
             UIColor.systemTeal.setFill()
             $0.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
         }
-        let message = wait(for: page.textViews["Message"])
-        message.tap()
-        _ = wait(for: app.keyboards.firstMatch)
+        let message = wait(for: page.textViews["Message"]), paste = app.descendants(matching: .any)["Paste"].firstMatch
+        bringUpKeyboard(for: message)
         message.press(forDuration: 1.5)
-        wait(for: app.descendants(matching: .any)["Paste"].firstMatch).tap()
+        if !paste.waitForExistence(timeout: 20) { message.press(forDuration: 1.5) }
+        wait(for: paste).tap()
         _ = wait(for: button("Remove ", in: app))
         page.buttons["Attach files"].tap()
         wait(for: app.buttons["Photo Library"]).tap()
