@@ -1,4 +1,5 @@
-# Temporary: the iPhone workflow several times at once. To be deleted again.
+# Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
+# A real Open WebUI.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,20 +10,17 @@ permissions:
   contents: read
 
 jobs:
-  app:
-    name: real${{ matrix.n }}
-    continue-on-error: true
+  rehearsal:
+    name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 50
+    continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { for: [simulator], n: [1, 2, 3] }
+      matrix: { way: [realsign] }
     steps:
       - uses: actions/checkout@v7
-      # It takes minutes to start on these machines, so that goes on during the rest.
-      - if: matrix.for == 'simulator'
-        run: |
-          # There is one of each name for every version of iOS. The last one has the newest.
+      - run: |
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
           xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
@@ -33,71 +31,575 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npm ci --prefix ios/test
-      - run: npx tsc -p ios/web
-      - run: node --test ios/test/*.test.ts
       - run: npx vite build ios/web
+      - name: What the real server needs
+        if: startsWith(matrix.way, 'real')
+        run: |
+          mkdir -p real
+          cat > real/mac.txt <<'END'
+          aiodns==3.6.1
+          aiofiles==25.1.0
+          aiohappyeyeballs==2.7.1
+          aiohttp==3.14.5
+          aiosignal==1.4.0
+          aiosqlite==0.22.1
+          alembic==1.18.4
+          annotated-doc==0.0.7
+          annotated-types==0.9.0
+          anthropic==0.86.0
+          anyio==4.17.0
+          argon2-cffi==25.1.0
+          argon2-cffi-bindings==26.2.0
+          asyncssh==2.24.1
+          attrs==26.2.0
+          authlib==1.9.11
+          av==14.0.1
+          azure-ai-documentintelligence==1.0.2
+          azure-core==1.41.0
+          azure-identity==1.25.3
+          azure-storage-blob==12.29.0
+          bcrypt==5.0.0
+          beautifulsoup4==4.14.3
+          bidict==0.24.1
+          boto3==1.42.62
+          botocore==1.42.97
+          brotli==1.2.1
+          build==1.6.1
+          certifi==2026.11.20
+          cffi==2.1.1
+          chardet==7.4.3
+          charset-normalizer==3.5.3
+          chromadb==1.5.9
+          click==8.5.1
+          colorlog==6.12.0
+          cryptography==48.0.1
+          ctranslate2==4.9.5
+          datasets==4.0.0
+          ddgs==9.14.4
+          defusedxml==0.7.1
+          dill==0.3.8
+          distro==1.9.0
+          docstring-parser==0.18.0
+          durationpy==0.12
+          einops==0.8.2
+          events==0.5
+          fake-useragent==2.2.0
+          fastapi==0.163.2
+          faster-whisper==1.2.1
+          filelock==4.7.0
+          flatbuffers==26.12.11
+          frozenlist==1.8.0
+          fsspec==2025.3.0
+          ftfy==6.3.1
+          google-api-core==2.46.2
+          google-auth==2.63.7
+          google-cloud-core==2.9.2
+          google-cloud-storage==3.9.0
+          google-crc32c==1.9.1
+          google-re2==1.1.20251105
+          google-resumable-media==2.11.1
+          googleapis-common-protos==1.76.0
+          greenlet==3.5.6
+          grpcio==1.86.1
+          h11==0.16.0
+          h2==4.4.1
+          hf-xet==1.8.2
+          hiredis==3.4.2
+          hpack==4.2.0
+          httpcore==1.0.9
+          httpcore2==2.16.0
+          httptools==0.9.0
+          httpx==0.28.1
+          httpx2==2.16.0
+          huggingface-hub==1.33.0
+          hyperframe==6.2.1
+          icalendar==7.3.0
+          idna==3.22
+          importlib-resources==7.1.0
+          isodate==0.7.2
+          itsdangerous==2.2.0
+          jiter==0.19.0
+          jmespath==1.1.0
+          joserfc==1.7.7
+          jsonschema==4.26.0
+          jsonschema-specifications==2025.9.1
+          kubernetes==36.0.3
+          ldap3==2.9.1
+          loguru==0.7.3
+          lxml==6.1.1
+          mako==1.4.3
+          markdown==3.11.4
+          markdown-it-py==4.4.0
+          markupsafe==3.0.4
+          mcp==2.3.0
+          mcp-types==2.3.0
+          mdurl==0.1.2
+          mmh3==5.3.2
+          msal==1.40.0
+          msal-extensions==1.3.1
+          msoffcrypto-tool==6.0.0
+          multidict==7.3.0
+          multiprocess==0.70.16
+          numpy==2.6.0
+          oauthlib==4.0.1
+          olefile==0.47
+          omegaconf==2.4.0
+          onnxruntime==1.26.0
+          openai==2.29.0
+          opencv-python-headless==4.13.0.92
+          opensearch-protobufs==1.2.0
+          opensearch-py==3.2.0
+          opentelemetry-api==1.46.2
+          opentelemetry-exporter-otlp-common==0.67b2
+          opentelemetry-exporter-otlp-proto-common==1.46.2
+          opentelemetry-exporter-otlp-proto-grpc==1.46.2
+          opentelemetry-proto==1.46.2
+          opentelemetry-sdk==1.46.2
+          opentelemetry-semantic-conventions==0.67b2
+          orjson==3.13.0
+          overrides==7.7.0
+          packaging==26.4
+          pandas==3.0.3
+          pillow==13.0.0
+          primp==2.1.0
+          propcache==0.5.4
+          proto-plus==1.29.0
+          protobuf==7.37.1
+          psycopg==3.3.4
+          psycopg-binary==3.3.4
+          pyarrow==20.0.0
+          pyasn1==0.6.5
+          pyasn1-modules==0.4.2
+          pybase64==1.6.0
+          pycares==4.11.0
+          pyclipper==1.4.0
+          pycparser==3.13
+          pycrdt==0.14.8
+          pydantic==2.13.4
+          pydantic-core==2.46.4
+          pydantic-monty==1.6.0
+          pydantic-monty-client==1.6.0
+          pydantic-monty-runtime==1.6.0
+          pydantic-settings==2.17.0
+          pygments==2.21.1
+          pyjwt==2.15.1
+          pyotp==2.9.0
+          pypdf==6.21.4
+          pypika==0.51.1
+          pyproject-hooks==1.3.3
+          python-calamine==0.10.0
+          python-dateutil==2.9.0.post0
+          python-dotenv==1.2.5
+          python-engineio==4.16.1
+          python-multipart==0.0.32
+          python-socketio==5.16.2
+          python3-saml==1.16.0
+          pyyaml==6.0.5
+          qrcode==8.2
+          rapidocr==3.10.0
+          redis==8.2.1
+          referencing==0.37.0
+          regex==2026.5.9
+          requests==2.34.2
+          requests-oauthlib==2.0.0
+          rich==13.9.4
+          rpds-py==2026.12.2
+          s3transfer==0.16.1
+          safetensors==0.8.0
+          sentencepiece==0.2.1
+          shapely==2.2.0
+          shellingham==1.5.4
+          simple-websocket==1.3.2
+          six==1.17.0
+          sniffio==1.3.1
+          snowballstemmer==3.2.1
+          socksio==1.0.0
+          soundfile==0.13.1
+          soupsieve==4.1.6
+          sqlalchemy==2.0.59
+          sse-starlette==5.0.1
+          starlette==1.11.2
+          starlette-compress==1.7.1
+          starsessions==2.2.1
+          tenacity==9.2.1
+          tiktoken==0.13.0
+          tokenizers==0.22.2
+          tqdm==4.70.2
+          transformers==5.5.4
+          truststore==0.10.5
+          typer==0.35.0
+          typing-extensions==4.16.0
+          typing-inspection==0.4.5
+          tzdata==2026.6
+          urllib3==2.8.1
+          uvicorn==0.54.0
+          uvloop==0.24.0
+          validators==0.35.0
+          watchfiles==1.3.0
+          wcwidth==0.9.7
+          websocket-client==1.9.2
+          websockets==17.4
+          wsproto==1.3.2
+          xmlsec==1.3.18
+          xxhash==4.1.0
+          yarl==1.25.1
+          youtube-transcript-api==1.2.4
+          zstandard==0.26.0
+          END
+      - name: Start the real server
+        if: startsWith(matrix.way, 'real')
+        run: |
+          mkdir -p real/data
+          cat > real/model.mjs <<'END'
+          // Stands in for an AI model behind Open WebUI: it answers like OpenAI's API, word by word. Prints nothing but its address.
+          import { createServer } from 'node:http'
+          const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+          const text = (content) => typeof content === 'string' ? content : (content ?? []).map((part) => part.text ?? '').join(' ')
+          const pictures = (content) => typeof content === 'string' ? 0 : (content ?? []).filter((part) => part.type === 'image_url').length
+          let asked = 0
+          createServer(async (request, response) => {
+            const body = Buffer.concat(await Array.fromAsync(request)).toString()
+            const send = (value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+            const { pathname } = new URL(request.url, 'http://x')
+            if (pathname === '/v1/models') return send({ object: 'list', data: [{ id: 'parrot', object: 'model', owned_by: 'openai', name: 'Parrot' }, { id: 'owl', object: 'model', owned_by: 'openai', name: 'Owl' }] })
+            if (pathname === '/v1/embeddings') return send({ data: [].concat(JSON.parse(body).input).map((_, index) => ({ index, embedding: Array(8).fill(0.1) })) })
+            if (pathname !== '/v1/chat/completions') { console.error('ASKED FOR', request.method, request.url); return response.writeHead(404).end('{}') }
+            const { messages, stream, tools = [], model } = JSON.parse(body)
+            const last = messages.findLast(({ role }) => role === 'user')
+            const question = text(last?.content)
+            console.error('ASKED', model, stream ? 'live' : 'at once', JSON.stringify(question.slice(0, 90)), tools.map((t) => t.function.name).join(",").slice(0, 3000))
+            const id = `reply-${++asked}`
+            if (question.startsWith('### Task:')) {
+              const about = question.includes('title') ? '{ "title": "Talking to a parrot" }' : question.includes('tags') ? '{ "tags": ["Birds"] }' : question.includes('follow') ? '{ "follow_ups": ["What else can you say?", "Can you sing?"] }' : '{}'
+              return send({ id, object: 'chat.completion', model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: about } }] })
+            }
+            const answered = messages.at(-1).role === 'tool'
+            const calls = []
+            if (!answered && question.startsWith('Make a list') && tools.some((t) => t.function.name === 'manage_artifact')) {
+              const page = '<!doctype html><title>Packing list</title><style>body { font: 17px system-ui; margin: 20px }</style><h1>Packing list</h1><button id="b">Tick</button> <output></output><p>Socks</p><script type="module">const out = document.querySelector("output"); const app = window.openwebui; app.watch("ticks", (n) => { out.textContent = `Ticked ${n ?? 0}` }); document.querySelector("#b").onclick = async () => { try { await app.set("ticks", ((await app.get("ticks")) ?? 0) + 1) } catch (e) { out.textContent = `Not saved: ${e.message}` } }<\/script>'
+              calls.push({ index: 0, id: `call-${asked}`, type: 'function', function: { name: 'manage_artifact', arguments: JSON.stringify({ method: 'create', title: 'Packing list', operations: [{ op: 'put', path: 'index.html', content: page }], open: true }) } })
+            }
+            const words = calls.length ? [] : (answered ? 'Here it is.' : `You said: ${question}${pictures(last.content) ? ` with ${pictures(last.content)} picture` : ''}. And that is **all** there is to it.`).split(/(?<= )/)
+            if (!stream) return send({ id, object: 'chat.completion', model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: words.join('') } }] })
+            response.writeHead(200, { 'content-type': 'text/event-stream' })
+            const piece = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
+            piece({ role: 'assistant', content: '' })
+            if (question.startsWith('Think')) for (const thought of 'Hmm, let me see. A parrot thinks twice.'.split(/(?<= )/)) { await pause(60); piece({ reasoning_content: thought }) }
+            const slow = question.startsWith('Slowly') ? 1500 : 60
+            for (const word of words) { await pause(slow); piece({ content: word }) }
+            if (calls.length) piece({ tool_calls: calls })
+            piece({}, calls.length ? 'tool_calls' : 'stop')
+            response.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model, choices: [], usage: { prompt_tokens: 12, completion_tokens: words.length, total_tokens: 12 + words.length } })}\n\n`)
+            response.end('data: [DONE]\n\n')
+          }).listen(9100, '127.0.0.1')
+          END
+          cat > real/up.sh <<'END'
+          # The real Open WebUI with a stand-in model: up.sh, then http://127.0.0.1:8080. Everything is in the folder data.
+          cd "$(dirname "$0")"; . ./env.sh
+          node model.mjs > model.log 2>&1 &
+          ${SERVE:-venv/bin/open-webui} serve --host 127.0.0.1 --port 8080 > serve.log 2>&1 &
+          for i in $(seq 1 90); do sleep 1; curl -s -m 2 --noproxy '*' http://127.0.0.1:8080/api/config | grep -q version && break; done
+          echo "UP after ${i}s"
+          END
+          cat > real/env.sh <<'END'
+          export DATA_DIR=$PWD/data WEBUI_SECRET_KEY=for-tests-only WEBUI_AUTH=true ENV=prod PORT=8080 HOST=127.0.0.1
+          export ENABLE_OLLAMA_API=false ENABLE_OPENAI_API=true OPENAI_API_BASE_URL=http://127.0.0.1:9100/v1 OPENAI_API_KEY=none
+          export RAG_EMBEDDING_ENGINE=openai RAG_OPENAI_API_BASE_URL=http://127.0.0.1:9100/v1 RAG_OPENAI_API_KEY=none AUDIO_STT_ENGINE=openai
+          export HF_HUB_OFFLINE=1 OFFLINE_MODE=true ANONYMIZED_TELEMETRY=false DO_NOT_TRACK=true SCARF_NO_ANALYTICS=true ENABLE_VERSION_UPDATE_CHECK=false
+          export ENABLE_SIGNUP=true ENABLE_API_KEYS=true ENABLE_PERSISTENT_CONFIG=true
+          END
+          cd real
+          (pipx install uv || brew install uv || pip3 install --break-system-packages uv) > uv.log 2>&1
+          export PATH="$PATH:$HOME/.local/bin"
+          SECONDS=0
+          uv venv -q -p 3.12 venv && uv pip install -q -p venv/bin/python --no-deps --only-binary :all: -r mac.txt open-webui==0.14.3
+          echo "INSTALLED with $? after ${SECONDS}s"
+          nohup bash up.sh > up.log 2>&1 < /dev/null &
+          for i in $(seq 1 100); do grep -q UP up.log && break; sleep 1; done
+          cat up.log; tail -5 serve.log
+          curl -s -X POST http://127.0.0.1:8080/api/v1/auths/signup -H 'content-type: application/json' -d '{"name":"Test Person","email":"test@example.com","password":"parrot-1234"}' | head -c 60; echo
+      - name: Add its tests
+        if: startsWith(matrix.way, 'real')
+        run: |
+          sed -i '' -e '$ d' -e 's/^import XCTest/import CryptoKit; import XCTest/' ios/YavloUITests/AppTests.swift
+          cat >> ios/YavloUITests/AppTests.swift <<'END'
 
-      - name: Build the app and its tests
-        if: matrix.for == 'simulator'
+              /// A real Open WebUI, with a stand-in only for the model behind it.
+              @MainActor func testRealServer() throws {
+                  let (app, page, _) = try connect(to: 6)
+                  let email = wait(for: page.textFields.firstMatch)
+                  picture("real sign in")
+                  type("test@example.com", into: email)
+                  type("parrot-1234", into: page.secureTextFields.firstMatch)
+                  picture("real filled in")
+                  page.buttons["Sign in"].tap()
+
+                  send("Hello there", in: page)
+                  _ = wait(for: text("there is to it", in: page))
+                  picture("real reply")
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  _ = wait(for: page.buttons["Talking to a parrot"])
+                  picture("real list")
+                  wait(for: page.buttons["Hide sidebar"]).tap()
+
+                  send("Think about it", in: page)
+                  _ = wait(for: text("You said: Think about it", in: page))
+                  picture("real thoughts")
+
+                  // This reply takes about 18 seconds, and ends while the app is out of sight.
+                  send("Slowly please", in: page)
+                  _ = wait(for: page.buttons["Stop"])
+                  XCUIDevice.shared.press(.home)
+                  sleep(28)
+                  app.activate()
+                  let allow = system.buttons["Allow"]
+                  print("NOTE iOS asks about notifications: \(allow.waitForExistence(timeout: 30))")
+                  picture("real back")
+                  if allow.exists { allow.tap() }
+                  _ = wait(for: text("You said: Slowly please", in: page))
+                  XCTAssertTrue(page.buttons["Stop"].waitForNonExistence(timeout: 30))
+                  picture("real back with the reply")
+
+                  send("Slowly again", in: page)
+                  sleep(5)
+                  wait(for: page.buttons["Stop"]).tap()
+                  XCTAssertTrue(page.buttons["Stop"].waitForNonExistence(timeout: 30))
+                  picture("real stopped")
+
+                  send("Make a list", in: page)
+                  let tick = wait(for: app.webViews.buttons["Tick"])
+                  sleep(2)
+                  picture("real artifact")
+                  // Open WebUI closes a connection that nothing has used for five seconds. That may be just when the next tick comes.
+                  for (count, pause) in [0, 4_700_000, 4_850_000, 5_000_000, 5_150_000, 4_600_000].enumerated() {
+                      usleep(UInt32(pause))
+                      tick.tap()
+                      _ = wait(for: app.webViews.staticTexts["Ticked \(count + 1)"])
+                  }
+                  picture("real artifact ticked")
+                  page.buttons["Back to chat"].tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.webViews.staticTexts["Ticked 6"])
+                  picture("real artifact again")
+                  page.buttons["Back to chat"].tap()
+
+                  wait(for: page.buttons["Attach files"]).tap()
+                  wait(for: app.buttons["Photo Library"]).tap()
+                  press(wait(for: app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch))
+                  press(wait(for: app.buttons["Add"]))
+                  _ = wait(for: button("Remove ", in: app))
+                  send("Look at this", in: page)
+                  _ = wait(for: text("with 1 picture", in: page))
+                  picture("real photo")
+
+                  // Started anew, the app is still signed in, and goes on where it was.
+                  XCUIDevice.shared.press(.home)
+                  sleep(3)
+                  app.terminate()
+                  app.launch()
+                  _ = wait(for: text("with 1 picture", in: page))
+                  picture("real started anew")
+              }
+
+              /// The real server's own pages for signing in an app.
+              @MainActor func testRealBrowser() throws {
+                  let (app, page, _) = try connect(to: 6)
+                  wait(for: page.buttons["Sign in with browser"]).tap()
+                  wait(for: system.buttons["Continue"]).tap()
+                  /// On the browser's page, and not on the app's own behind it, which a test takes for hittable too.
+                  func there(_ elements: XCUIElementQuery, _ label: String) -> XCUIElement? {
+                      let what = NSPredicate(format: "label BEGINSWITH %@ OR placeholderValue BEGINSWITH %@", label, label)
+                      let own = page.descendants(matching: .any).matching(what).allElementsBoundByIndex.map(\.frame)
+                      return elements.matching(what).allElementsBoundByIndex.last { $0.isHittable && !own.contains($0.frame) }
+                  }
+                  func tap(_ what: XCUIElementQuery, _ label: String) {
+                      for _ in 0..<60 {
+                          if let it = there(what, label) { return it.tap() }
+                          sleep(1)
+                      }
+                      picture("instead of \(label)")
+                      XCTFail("There is no \(label): \(app.webViews.buttons.allElementsBoundByIndex.map(\.label)) \(app.webViews.staticTexts.allElementsBoundByIndex.map(\.label))")
+                  }
+                  _ = wait(for: app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Enter Your Email'")).firstMatch)
+                  sleep(2)
+                  picture("real browser")
+                  tap(app.textFields, "Enter Your Email")
+                  _ = wait(for: app.keyboards.firstMatch)
+                  app.typeText("test@example.com")
+                  let whole = app.textFields.matching(NSPredicate(format: "value == 'test@example.com'")).firstMatch
+                  _ = wait(for: whole)
+                  tap(app.secureTextFields, "Enter Your Password")
+                  sleep(3)
+                  app.typeText("parrot-1234")
+                  sleep(5)
+                  picture("real browser filled in")
+                  tap(app.buttons, "Sign in")
+                  sleep(8)
+                  picture("real browser asks")
+                  print("NOTE then: \(app.webViews.buttons.allElementsBoundByIndex.map(\.label)) \(app.webViews.staticTexts.allElementsBoundByIndex.map(\.label))")
+                  if let it = there(app.buttons, "Sign in") {
+                      print("NOTE allowing it at \(it.frame)")
+                      it.tap()
+                  }
+                  _ = wait(for: page.textViews["Message"])
+                  send("Hello there", in: page)
+                  _ = wait(for: text("there is to it", in: page))
+                  picture("real browser signed in")
+              }
+              /// A call to the real server that the app has no part in.
+              private func ask(_ path: String, _ body: [String: Any]? = nil, token: String? = nil) throws -> [String: Any] {
+                  final class Answer: @unchecked Sendable { var data = Data() }
+                  var request = URLRequest(url: URL(string: "http://127.0.0.1:8080" + path)!)
+                  if let body {
+                      request.httpMethod = "POST"
+                      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                  }
+                  if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                  let done = DispatchSemaphore(value: 0), answer = Answer()
+                  URLSession.shared.dataTask(with: request) { data, _, _ in
+                      answer.data = data ?? Data()
+                      done.signal()
+                  }.resume()
+                  done.wait()
+                  print("NOTE \(path): \(String(decoding: answer.data.prefix(60), as: UTF8.self))")
+                  return try XCTUnwrap(JSONSerialization.jsonObject(with: answer.data) as? [String: Any])
+              }
+
+              /// What an authenticator app shows.
+              private func code(_ key: String, at time: Date = .now) -> String {
+                  let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+                  var secret: [UInt8] = [], bits = 0, count = 0
+                  for letter in key {
+                      bits = (bits << 5 | letters.firstIndex(of: letter)!) & 0xfff
+                      count += 5
+                      if count >= 8 { count -= 8; secret.append(UInt8(bits >> count & 0xff)) }
+                  }
+                  let step = UInt64(time.timeIntervalSince1970 / 30)
+                  let mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: withUnsafeBytes(of: step.bigEndian) { Data($0) }, using: SymmetricKey(data: secret)))
+                  let at = Int(mac[19] & 15)
+                  let number = (Int(mac[at] & 0x7f) << 24 | Int(mac[at + 1]) << 16 | Int(mac[at + 2]) << 8 | Int(mac[at + 3])) % 1_000_000
+                  return String(format: "%06d", number)
+              }
+
+              /// Two-step sign-in, which counts for everyone once it is on. So this has to come last.
+              @MainActor func testRealTwoSteps() throws {
+                  let me = ["email": "test@example.com", "password": "parrot-1234"]
+                  let token = try ask("/api/v1/auths/signin", me)["token"] as? String
+                  var config = try ask("/api/v1/auths/admin/config", token: token)
+                  config["ENABLE_MFA"] = true
+                  _ = try ask("/api/v1/auths/admin/config", config, token: token)
+                  let challenge = try XCTUnwrap(ask("/api/v1/auths/signin", me)["challenge_token"] as? String)
+                  let key = try XCTUnwrap(ask("/api/v1/auths/mfa/enroll/start", ["challenge_token": challenge])["manual_key"] as? String)
+                  let spare = try XCTUnwrap(ask("/api/v1/auths/mfa/enroll/confirm", ["challenge_token": challenge, "code": code(key)])["recovery_codes"] as? [String])
+
+                  let (_, page, _) = try connect(to: 6)
+                  type("test@example.com", into: wait(for: page.textFields.firstMatch))
+                  type("parrot-1234", into: page.secureTextFields.firstMatch)
+                  page.buttons["Sign in"].tap()
+                  let box = wait(for: page.textFields["Code"])
+                  picture("real code")
+                  type("000000", into: box)
+                  page.buttons["Verify"].tap()
+                  _ = wait(for: text("already used code", in: page))
+                  picture("real wrong code")
+                  // Every code works once, and the one of these 30 seconds may be used up.
+                  // Behind the text. Otherwise a test taps on its first letter.
+                  box.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                  _ = wait(for: XCUIApplication().keyboards.firstMatch)
+                  box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+                  sleep(2)
+                  print("NOTE the code box after deleting: \(String(describing: box.value))")
+                  box.typeText(code(key, at: .now + 30))
+                  page.buttons["Verify"].tap()
+                  _ = wait(for: page.textViews["Message"])
+                  picture("real two steps")
+
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Person'")).firstMatch).tap()
+                  picture("real account")
+                  wait(for: button("Sign out", in: XCUIApplication())).tap()
+                  picture("real signed out")
+                  type("test@example.com", into: wait(for: page.textFields.firstMatch))
+                  type("parrot-1234", into: page.secureTextFields.firstMatch)
+                  page.buttons["Sign in"].tap()
+                  wait(for: page.buttons["Use a recovery code"]).tap()
+                  type(spare[0], into: wait(for: page.textFields["Recovery code"]))
+                  picture("real recovery code")
+                  page.buttons["Verify"].tap()
+                  _ = wait(for: page.textViews["Message"])
+                  picture("real recovered")
+              }
+          }
+          END
+      - name: Try
         working-directory: ios
+        env: { WAY: '${{ matrix.way }}' }
         run: |
-          set -o pipefail
-          xcodebuild build-for-testing -project Yavlo.xcodeproj -scheme Yavlo -destination "platform=iOS Simulator,id=$SIMULATOR" \
-            | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
-
-      # For minutes after it has started, opening an app or the keyboard in it can take so long that tests give up.
-      - name: Wait for the simulator to settle down
-        if: matrix.for == 'simulator'
-        run: |
-          xcrun simctl bootstatus "$SIMULATOR"
-          quick=0
-          until [ $quick -eq 3 ] || [ $SECONDS -gt 600 ]; do
-            start=$SECONDS
-            if xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null && [ $((SECONDS - start)) -le 2 ]; then quick=$((quick + 1)); else quick=0; fi
-            sleep 10
-          done
-          # The keyboard is a program of its own. In a new simulator it can stop seconds after its first start, and then
-          # what a test types gets lost. So that start happens here, in an app that opens with the keyboard.
-          xcrun simctl openurl "$SIMULATOR" sms: && sleep 60
-          xcrun simctl terminate "$SIMULATOR" com.apple.MobileSMS || true
-          echo "It took $SECONDS seconds."
-
-      - name: Test the app
-        if: matrix.for == 'simulator'
-        working-directory: ios
-        run: |
+          set +e
           node test/server.mjs > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
-          # After a failure Xcode would collect so much about it that there is nothing left for the next test.
-          TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test-without-building -project Yavlo.xcodeproj -scheme Yavlo \
-            -parallel-testing-enabled NO -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-            -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult"
+          export TEST_RUNNER_YAVLO_SERVERS="$(cat "$RUNNER_TEMP/servers") http://127.0.0.1:8080"
+          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
+          echo "BUILD begins $(date -u +%T)"
+          xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
+          built=$?
+          echo "TEST BUILD ended with $built at $(date -u +%T)"
+          grep -E "(error|warning):" "$RUNNER_TEMP/build" | grep -v "not stripping binary" | sort -u | head -40
+          [ $built -eq 0 ] || exit 0
 
-      - name: Build for a real iPhone, without signing it
-        if: matrix.for == 'iphone'
-        working-directory: ios
-        run: xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
-
-      - name: Say why the app stopped
-        if: failure() && matrix.for == 'simulator'
-        run: tail -n +2 ~/Library/Logs/DiagnosticReports/Yavlo-*.ips | head -c 20000 || true
-      - name: Save the pictures of the screen
-        if: always() && matrix.for == 'simulator'
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path shots
-      - uses: actions/upload-artifact@v7
-        if: always() && matrix.for == 'simulator'
-        with: { name: "screenshots-${{ matrix.n }}", path: shots/, if-no-files-found: ignore }
-      - name: Show the pictures
-        if: always()
-        run: |
-          python3 -I -c '
-          import json
+          calm() {  # Waits until starting something in the simulator is quick, three times in a row.
+            began=$SECONDS; quick=0
+            while [ $quick -lt 3 ] && [ $((SECONDS - began)) -lt 540 ]; do
+              before=$SECONDS; xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null 2>&1; took=$((SECONDS - before))
+              if [ $took -le 2 ]; then quick=$((quick + 1)); else quick=0; fi
+              echo "SPAWN $(date -u +%T) ${took}s"
+              sleep 10
+            done
+            echo "CALM after $((SECONDS - began))s"
+          }
+          pictures() {  # Of a result, those with a name like this.
+            rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
+            python3 -I -c '
+          import json,sys
           for test in json.load(open("shots/manifest.json")):
               for a in test["attachments"]:
                   name=a["suggestedHumanReadableName"].rsplit("_",2)[0]
-                  if a["exportedFileName"].endswith("png"): print(a["exportedFileName"], test["testIdentifier"].split("/")[-1].strip("()")+"-"+name.replace(" ","-"))
-          ' | while read -r file name; do
-            sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
-            echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
-          done
-# The third try.
+                  if a["exportedFileName"].endswith("png") and sys.argv[1] in name: print(a["exportedFileName"], test["testIdentifier"].split("/")[-1].strip("()")+"-"+name.replace(" ","-"))
+          ' "$2" | while read -r file name; do
+              sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
+              echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
+            done
+          }
+
+          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          echo "BOOTED $(date -u +%T)"
+          calm
+          sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
+          case "$WAY" in
+          realsign) only="-only-testing:YavloUITests/AppTests/testRealBrowser -only-testing:YavloUITests/AppTests/testRealTwoSteps";;
+          esac
+          echo "ROUND 1 begins $(date -u +%T)"
+          xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -resultBundlePath "$RUNNER_TEMP/round1.xcresult" > "$RUNNER_TEMP/round1.log" 2>&1
+          code=$?
+          echo "ROUND 1 ended with $code at $(date -u +%T)"
+          grep -E "^(NOTE|Test Case)|error:|✘|✔|Test run with|skipped" "$RUNNER_TEMP/round1.log" | cut -c1-700
+          echo "NAMES LOOKED UP: $(grep -oE '(A|AAAA|HTTPS|Type65)[?] [^ ]+' "$RUNNER_TEMP/names" | awk '{print $2}' | sort | uniq -c | sort -rn | head -60 | tr '\n' ' ')"
+          echo "NAMES OF THE ARTIFACT: $(grep -c 'example[.]com' "$RUNNER_TEMP/names")"
+          echo "STEPS of round 1"; grep -E "^ +t = " "$RUNNER_TEMP/round1.log" | cut -c1-210
+          pictures "$RUNNER_TEMP/round1.xcresult" ""
+          for f in shots/*.txt; do echo "TEXT $f"; head -c 30000 "$f"; done 2>/dev/null
+          if [ "${WAY#real}" != "$WAY" ]; then echo "MODEL"; cut -c1-110 ../real/model.log | tail -40; echo "SAVED $(grep -c state/update ../real/serve.log)"; echo "SERVER"; grep -vE '" 200$' ../real/serve.log | tail -60 | cut -c1-260; fi
+          if [ $code -ne 0 ]; then
+            echo "WHAT IOS SAYS"
+            logs() { xcrun simctl spawn "$SIMULATOR" log show --last 25m --style compact --predicate "$1" 2> /dev/null | cut -c1-"$2" | tail -"$3"; }
+            echo "TAPS, AS WEBKIT SEES THEM"
+            logs 'process == "Yavlo" AND subsystem == "com.apple.WebKit" AND category IN {"ViewGestures", "TextInput", "TextInteraction"}' 220 260
+            echo "WHAT MY CODE SAYS"
+            logs 'process == "Yavlo" AND eventMessage BEGINSWITH "YAVLO "' 700 200
+          fi
+          echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
+          tail -n +2 $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | head -1) 2>/dev/null | head -c 9000
+          true
