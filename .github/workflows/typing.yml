@@ -1,4 +1,4 @@
-# Temporary: experiments with the iPhone app and its test, which are to be deleted again. See the commit that removes them.
+# Temporary: a dress rehearsal of the next change to the iPhone app, which is to be deleted again. See the commit that removes it.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,41 +9,40 @@ permissions:
   contents: read
 
 jobs:
-  experiment:
+  rehearsal:
     name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 70
+    timeout-minutes: 75
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [layout, old-1, new-1, old-2, new-2] }
+      matrix: { way: [layout] }
     steps:
       - uses: actions/checkout@v7
-      - run: |
+      - if: matrix.way != 'iphone'
+        run: |
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
           xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
-      - run: npm ci --prefix ios/test
-      - run: npx vite build ios/web
-      - name: Change the app and the test
+      - name: Apply the change
+        run: |
+          base64 -d > "$RUNNER_TEMP/change" <<'CHANGE'
+
+          CHANGE
+          if [ -s "$RUNNER_TEMP/change" ]; then git apply "$RUNNER_TEMP/change"; fi
+          git status --short
+      - name: Have it take notes
+        if: matrix.way != 'iphone'
         working-directory: ios
         run: |
-          cat > "$RUNNER_TEMP/patch.py" <<'PATCH'
-          import sys
-          way=sys.argv[1]
+          cat > "$RUNNER_TEMP/note.py" <<'PATCH'
+          """Has the app write down what its keyboard and page do. For experiments only."""
           def edit(path,*pairs):
               t=open(path).read()
               for a,b in pairs:
                   assert t.count(a)==1,(path,t.count(a),a)
                   t=t.replace(a,b)
               open(path,'w').write(t)
-
           open('Yavlo/Note.swift','w').write(r'''import os
           import UIKit
           import WebKit
@@ -67,31 +66,11 @@ jobs:
               """
               func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { note("PAGE \(message.body)") }
           }
-
-          final class Barless: WKWebView {
-              override var inputAccessoryView: UIView? { nil }
-          }
           ''')
           edit('Yavlo/Screen.swift',
             ('        web = WKWebView(frame: .zero, configuration: configuration)\n','''        configuration.userContentController.addUserScript(WKUserScript(source: Noter.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
                   configuration.userContentController.add(Noter(), name: "note")
-                  web = layout == "nobar" ? Barless(frame: .zero, configuration: configuration) : WKWebView(frame: .zero, configuration: configuration)
-          '''),
-            ('    private let web: WKWebView\n','''    private let web: WKWebView
-              private let layout = ProcessInfo.processInfo.environment["YAVLO_LAYOUT"] ?? "old"
-              private var above: NSLayoutConstraint!, rest: NSLayoutConstraint!
-          '''),
-            ('            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),\n            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)\n        ])\n','''            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
-                  ])
-                  above = web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
-                  rest = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
-                  switch layout {
-                  case "toggle":
-                      rest.priority = .defaultHigh
-                      rest.isActive = true
-                  case "notify": rest.isActive = true
-                  default: web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor).isActive = true
-                  }
+                  web = WKWebView(frame: .zero, configuration: configuration)
           '''),
             ('        applyTheme()\n        let center = NotificationCenter.default\n','''        applyTheme()
                   let center = NotificationCenter.default
@@ -106,13 +85,7 @@ jobs:
                   let time = news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
                   let shows = news.name == UIResponder.keyboardWillShowNotification, hides = news.name == UIResponder.keyboardWillHideNotification
                   let guide = view.keyboardLayoutGuide.layoutFrame
-                  note("KEYBOARD \\(news.name.rawValue) to \\(end.map { "\\($0.minY) high \\($0.height)" } ?? "-") in \\(time) guide \\(guide.minY) high \\(guide.height) web \\(web.frame.maxY) bar \\(web.inputAccessoryView.map { "\\($0.frame)" } ?? "-")")
-                  if layout == "toggle", shows || hides { above.isActive = shows }
-                  if layout == "notify", shows || hides || news.name == UIResponder.keyboardWillChangeFrameNotification, let end {
-                      let top = hides ? CGFloat.infinity : view.convert(end, from: nil).minY
-                      rest.constant = min(0, top - view.safeAreaLayoutGuide.layoutFrame.maxY)
-                      UIView.animate(withDuration: time) { self.view.layoutIfNeeded() }
-                  }
+                  note("KEYBOARD \\(news.name.rawValue) to \\(end.map { "\\($0.minY) high \\($0.height)" } ?? "-") in \\(time) guide \\(guide.minY) high \\(guide.height) web \\(web.frame.maxY)")
                   guard shows || hides else { return }
                   Task {
                       var path: [String] = []
@@ -126,36 +99,6 @@ jobs:
               }
 
               @objc private func leaveScreen() {'''))
-
-          old_typing='''        box.tap()
-                  _ = wait(for: XCUIApplication().keyboards.firstMatch)
-                  box.typeText(text)
-          '''
-          say='''        func say(_ what: String) { print("TYPED \\(String(format: "%.3f", Date().timeIntervalSince1970)) \\(text.prefix(11)): \\(what)") }
-          '''
-          new={'old':say+'''        say("tap")
-                  box.tap()
-                  say("type")
-                  box.typeText(text)
-                  say("typed")
-          ''','new':say+'''        let keyboard = XCUIApplication().keyboards.firstMatch
-                  var taps = 0
-                  repeat {
-                      say("tap, keyboard \\(keyboard.exists)")
-                      box.tap()
-                      taps += 1
-                  } while !keyboard.waitForExistence(timeout: 10) && taps < 6
-                  say("keyboard after \\(taps) \\(taps == 1 ? "tap" : "TAPS")")
-                  box.typeText(text)
-                  say("typed")
-          '''}
-          kind='old' if way.startswith('old') else 'new'
-          edit('YavloUITests/AppTests.swift',
-            (old_typing,new[kind]),
-            ('        if XCTWaiter().wait(for: [typed], timeout: 60) != .completed {\n            picture("instead")\n','''        if XCTWaiter().wait(for: [typed], timeout: 20) == .completed { say("whole") } else {
-                      say("LOST, has \\(String(describing: box.value))")
-                      picture("instead")
-          '''))
           PATCH
           cat > YavloUITests/Layout.swift <<'TEST'
           import XCTest
@@ -163,54 +106,103 @@ jobs:
           final class Layout: XCTestCase {
               @MainActor func testLayout() throws {
                   let environment = ProcessInfo.processInfo.environment
-                  guard let layout = environment["YAVLO_LAYOUT"], let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
+                  guard environment["YAVLO_LAYOUT"] != nil, let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
                   continueAfterFailure = true
                   let app = XCUIApplication(), page = app.webViews.firstMatch, keyboard = app.keyboards.firstMatch, bar = app.toolbars.firstMatch
                   app.launchEnvironment["YAVLO_PROFILE"] = "layout-\(UUID().uuidString)"
-                  app.launchEnvironment["YAVLO_LAYOUT"] = layout
                   app.launch()
 
                   func measure(_ when: String) {
                       Thread.sleep(forTimeInterval: 2)
-                      print("LAYOUT \(layout) \(when): page ends at \(page.frame.maxY), keyboard \(keyboard.exists ? "from \(keyboard.frame.minY)" : "-"), bar \(bar.exists ? "\(bar.frame)" : "-")")
+                      let screen = app.frame, ends = page.frame.maxY, top = bar.exists ? bar.frame.minY : keyboard.exists ? keyboard.frame.minY : screen.maxY
+                      print("LAYOUT \(when): screen \(screen.width)x\(screen.height), page ends at \(ends), \(screen.maxY - ends) above the bottom, \(top - ends) above \(bar.exists ? "the bar" : keyboard.exists ? "the keyboard" : "nothing")")
                       let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                      picture.name = "\(layout) \(when)"
+                      picture.name = "layout \(when)"
                       picture.lifetime = .keepAlways
                       add(picture)
                   }
-                  func type(_ text: String, into box: XCUIElement) {
-                      for _ in 0..<6 {
+                  func open(_ box: XCUIElement) {
+                      for n in 1...6 {
                           box.tap()
                           if keyboard.waitForExistence(timeout: 10) { break }
+                          print("LAYOUT no keyboard after tap \(n)")
                       }
-                      box.typeText(text)
+                  }
+                  func close() {
+                      print("LAYOUT bar has \(bar.buttons.allElementsBoundByIndex.map(\.label))")
+                      if bar.buttons["Done"].exists { bar.buttons["Done"].tap() } else { bar.buttons.allElementsBoundByIndex.last?.tap() }
+                      _ = keyboard.waitForNonExistence(timeout: 10)
                   }
 
                   let address = page.textFields["Server address"], box = page.textViews["Message"]
                   _ = address.waitForExistence(timeout: 120)
                   measure("start")
-                  type(String(server), into: address)
-                  measure("address")
+                  open(address)
+                  address.typeText(String(server))
                   page.buttons["Connect"].tap()
                   _ = box.waitForExistence(timeout: 60)
-                  for n in 1...2 {
-                      type("Message \(n)", into: box)
-                      measure("typing \(n)")
-                      page.buttons["Send"].tap()
-                      _ = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: Message \(n). That is all.")).firstMatch.waitForExistence(timeout: 60)
-                      measure("sent \(n)")
-                  }
+                  open(box)
+                  box.typeText("Message")
+                  measure("typing")
+                  page.buttons["Send"].tap()
+                  _ = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: Message. That is all.")).firstMatch.waitForExistence(timeout: 60)
+                  measure("sent")
+
+                  open(box)
+                  measure("typing again")
+                  XCUIDevice.shared.orientation = .landscapeLeft
+                  measure("sideways with keyboard")
+                  close()
+                  measure("sideways")
+                  open(box)
+                  measure("sideways with keyboard again")
+                  XCUIDevice.shared.orientation = .portrait
+                  measure("upright with keyboard")
+                  close()
+                  measure("upright")
+                  XCUIDevice.shared.orientation = .landscapeRight
+                  measure("the other way")
+                  XCUIDevice.shared.orientation = .portrait
+                  measure("upright again")
+
+                  open(box)
+                  box.typeText("Half a mess")
+                  measure("half a message")
                   XCUIDevice.shared.press(.home)
-                  Thread.sleep(forTimeInterval: 3)
+                  Thread.sleep(forTimeInterval: 4)
                   app.activate()
                   _ = box.waitForExistence(timeout: 60)
-                  measure("back")
+                  measure("back in the middle")
+                  if keyboard.exists { close() }
+                  measure("closed after that")
+                  open(box)
+                  measure("open after that")
+                  box.typeText("age")
+                  print("LAYOUT box has \(String(describing: box.value))")
               }
           }
           TEST
-          python3 "$RUNNER_TEMP/patch.py" ${{ matrix.way }}
-          git diff --stat
+          python3 "$RUNNER_TEMP/note.py"
+          git status --short
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm ci --prefix ios/test
+      - run: npx tsc -p ios/web
+      - run: node --test ios/test/*.test.ts
+      - run: npx vite build ios/web
+      - name: Build for a real iPhone
+        if: matrix.way == 'iphone'
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
+          echo "RELEASE BUILD ended with $?"
       - name: Try
+        if: matrix.way != 'iphone'
         working-directory: ios
         env: { WAY: '${{ matrix.way }}' }
         run: |
@@ -223,13 +215,12 @@ jobs:
           xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
           echo "TEST BUILD ended with $?"
           grep -E "error:" "$RUNNER_TEMP/build" | sort -u | head -40
-          plutil -extract CFBundleVersion raw "$(xcrun simctl getenv "$SIMULATOR" SIMULATOR_ROOT)/System/Library/Frameworks/WebKit.framework/Info.plist" | sed 's/^/WEBKIT /'
 
           fresh() {
             xcrun simctl shutdown "$SIMULATOR"; xcrun simctl erase "$SIMULATOR"; xcrun simctl boot "$SIMULATOR"
             xcrun simctl bootstatus "$SIMULATOR" > /dev/null
           }
-          notes() { xcrun simctl spawn "$SIMULATOR" log show --last "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | sed -E 's/^(.{23}).*NOTE /\1 NOTE /' | cut -c1-330; }
+          notes() { xcrun simctl spawn "$SIMULATOR" log show --start "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | sed -E 's/^(.{23}).*NOTE /\1 NOTE /' | cut -c1-330; }
           pictures() {  # Of a result, those with a name like this.
             rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
             python3 -I -c '
@@ -243,33 +234,32 @@ jobs:
               echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
             done
           }
-          round() {  # A name for it, and which tests.
+          round() {  # A name for it, and which tests, if not all.
             echo "ROUND $1 begins $(date -u +%T), up $(uptime | sed 's/.*up//')"
+            began=$(date "+%Y-%m-%d %H:%M:%S")
             xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 "-only-testing:YavloUITests/$2" \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 ${2:+"-only-testing:$2"} ${3:+"-skip-testing:$3"} \
               -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
             code=$?
             echo "ROUND $1 ended with $code at $(date -u +%T)"
-            grep -E "^(TYPED|LAYOUT|Test Case)|error:" "$RUNNER_TEMP/$1.log" | cut -c1-500
+            grep -E "^(TYPED|LAYOUT|Test Case)|error:|✘|Test run with|skipped" "$RUNNER_TEMP/$1.log" | cut -c1-500
           }
 
           if [ "$WAY" = layout ]; then
-            for layout in old toggle nobar notify; do
-              export TEST_RUNNER_YAVLO_LAYOUT=$layout
-              round "layout-$layout" Layout
-              pictures "$RUNNER_TEMP/layout-$layout.xcresult" "$layout"
-              echo "NOTES $layout"; notes 5m | grep -v PAGE
-            done
+            export TEST_RUNNER_YAVLO_LAYOUT=1
+            round layout YavloUITests/Layout
+            pictures "$RUNNER_TEMP/layout.xcresult" layout
+            echo "NOTES of round layout"; notes "$began" | grep -v PAGE
           else
             n=0
-            while [ $SECONDS -lt 2700 ] && [ $n -lt 12 ]; do
+            while [ $SECONDS -lt 2700 ] && [ $n -lt 15 ]; do
               n=$((n + 1))
               [ $n -gt 1 ] && fresh
-              round "round$n" AppTests
+              round "round$n" "" YavloUITests/Layout
               if [ $code -ne 0 ] || [ $n = 1 ]; then
                 echo "STEPS of round $n"; grep -E "^ +t = " "$RUNNER_TEMP/round$n.log" | cut -c1-210
-                echo "NOTES of round $n"; notes 6m
-                pictures "$RUNNER_TEMP/round$n.xcresult" instead
+                echo "NOTES of round $n"; notes "$began"
+                pictures "$RUNNER_TEMP/round$n.xcresult" "$([ $code = 0 ] || echo instead)"
               fi
               rm -rf "$RUNNER_TEMP/round$n.xcresult"
             done
