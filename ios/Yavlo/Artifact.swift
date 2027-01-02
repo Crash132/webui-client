@@ -6,6 +6,14 @@ import WebKit
 /// A finger that pulls something. In a web view, some recognizers of WebKit are done after a tenth of a second, such as the one
 /// for what a tap highlights. Any other recognizer would end there, and this one goes on.
 private final class Pull: UIPanGestureRecognizer {
+    /// When the finger last moved, in seconds since the iPhone was started. The app may only hear of it later.
+    private(set) var moved: TimeInterval = 0
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        moved = event.timestamp
+        super.touchesMoved(touches, with: event)
+    }
+
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
@@ -34,7 +42,7 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var isClosed = false
     /// When someone last touched it or typed something, unless that has been used up.
     private var touched = Date.distantPast
-    /// Where a finger came down at the edge of the screen, and when, in seconds since the iPhone was started.
+    /// Where a finger came down at the edge of the screen, and when; see `Pull.moved`.
     private var fingerDown = (place: CGPoint.zero, at: TimeInterval.zero)
     /// Where the artifact's own page is, and not one that it has in a frame.
     private var frame: WKFrameInfo?
@@ -139,9 +147,10 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     }
 
     func gestureRecognizerShouldBegin(_ finger: UIGestureRecognizer) -> Bool {
+        guard let finger = finger as? Pull else { return false }
         let place = finger.location(in: screen?.view)
         // One that rests first is about to select text.
-        return place.x - fingerDown.place.x > abs(place.y - fingerDown.place.y) * 1.3 && ProcessInfo.processInfo.systemUptime - fingerDown.at < 0.5
+        return place.x - fingerDown.place.x > abs(place.y - fingerDown.place.y) * 1.3 && finger.moved - fingerDown.at < 0.5
     }
 
     /// Nothing in it scrolls before it is clear that the finger doesn't want that.
