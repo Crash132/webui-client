@@ -24,6 +24,9 @@ jobs:
       matrix: { for: [YavloTests, YavloUITests, iphone] }
     steps:
       - uses: actions/checkout@v7
+      # It takes minutes to start on these machines, so that goes on during the rest.
+      - if: matrix.for != 'iphone'
+        run: xcrun simctl boot 'iPhone 17'
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -42,7 +45,7 @@ jobs:
           until [ -s "$RUNNER_TEMP/server" ]; do sleep 1; done
           set -o pipefail
           TEST_RUNNER_YAVLO_SERVER=$(cat "$RUNNER_TEMP/server") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
-            -only-testing ${{ matrix.for }} -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -only-testing ${{ matrix.for }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 

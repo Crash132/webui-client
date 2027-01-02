@@ -3,7 +3,11 @@ import XCTest
 /// The app as someone uses it, against the stand-in server of ios/test/server.mjs. ios/README.md says how to start it.
 final class AppTests: XCTestCase {
     @MainActor private func wait(for element: XCUIElement) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element) isn't there")
+        if !element.waitForExistence(timeout: 30) {
+            picture("instead")
+            let texts = XCUIApplication().webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label)
+            XCTFail("\(element) isn't there. There is: \(texts)")
+        }
         return element
     }
 
