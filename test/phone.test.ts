@@ -52,6 +52,14 @@ Object.assign(window, { app: { ...bridgeTo(server, { features: { enable_artifact
 const { App } = await load<{ App: ComponentType }>('src/renderer/src/App.tsx')
 const store = await load<typeof import('../src/renderer/src/lib/store.ts')>('src/renderer/src/lib/store.ts')
 createRoot(document.getElementById('root')!).render(createElement(App))
+// Someone who knows where to tap does so as soon as there is anything.
+const firstTap = new window.MutationObserver(() => {
+  const show = document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')
+  if (!show) return
+  firstTap.disconnect()
+  show.click()
+})
+firstTap.observe(document, { childList: true, subtree: true })
 await store.start()
 await until('the list of chats', () => document.querySelectorAll('.sidebar .chat-title').length >= 2)
 await wait(50) // React hears of touches a moment after it has drawn all this.
@@ -75,6 +83,12 @@ async function pull(target: Element, x: number, y: number, from = 200): Promise<
   for (let step = 1; step <= 5; step++) { await wait(5); send('touchmove', step / 5) }
   send('touchend', 1)
 }
+
+test('a tap counts from the first moment on', async () => {
+  assert.ok(listIsOpen())
+  press('[aria-label="Hide sidebar"]')
+  await until('the list to go', () => !listIsOpen())
+})
 
 test('a finger pulls the list of chats in and out, and picking a chat puts it away', async () => {
   assert.equal(listIsOpen(), false)

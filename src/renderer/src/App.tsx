@@ -1,5 +1,5 @@
 import { Ghost, LoaderCircle, PanelLeft, SquarePen } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { ArtifactPanel } from './components/ArtifactPanel'
 import { Boundary } from './components/Boundary'
 import { ArtifactsButton } from './components/ChatArtifacts'
@@ -141,11 +141,12 @@ function Workspace() {
     narrow.addEventListener('change', change)
     return () => narrow.removeEventListener('change', change)
   }, [])
-  // On a narrow window the list covers the chat, so get it out of the way once something is picked.
+  // On a narrow window the list covers the chat, so get it out of the way once something is picked. Not any later than that
+  // is drawn: someone may have opened the list again by then.
   const opened = useStore((s) => s.artifact?.id)
   // Going to Code or back only changes the list, and nothing in it is picked yet.
   const inCode = useRef(!!chat.code)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const switched = inCode.current !== !!chat.code
     inCode.current = !!chat.code
     if (narrow && !switched) setSidebar(false)

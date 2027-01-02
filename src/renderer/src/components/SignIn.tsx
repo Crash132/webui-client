@@ -1,5 +1,5 @@
 import { ArrowLeft, Globe, KeyRound, LoaderCircle, ShieldAlert } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react'
 import { isUnencrypted } from '../../../shared/url'
 import type { CertificateProblem, Credentials, Server, SignInResult } from '../../../shared/types'
 import { isPhone, systemName } from '../lib/platform'
@@ -27,7 +27,8 @@ export function SignIn() {
   const passwords = features.enable_login_form !== false
   const providers = Object.values(server?.config.oauth?.providers ?? {})
 
-  useEffect(() => { setMethod(passwords ? 'password' : features.enable_ldap ? 'ldap' : 'password') }, [server])
+  // Before any of it is drawn, or this could undo what someone picks right away.
+  useLayoutEffect(() => { setMethod(passwords ? 'password' : features.enable_ldap ? 'ldap' : 'password') }, [server])
   // A phone gets to a server again once someone is back home, or has turned on a VPN in another app.
   useEffect(() => {
     if (!isPhone || step !== 'server' || busy || !url || url !== unreachable) return
