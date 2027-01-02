@@ -298,13 +298,13 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         printing.present(animated: true) { [weak self] _, _, _ in self?.paper = nil }
     }
 
-    /// Offers it as a PDF. Returns whether anything came of it.
-    func save(_ name: String) async throws -> Bool {
+    /// Offers it as a PDF.
+    func save(_ name: String) async throws {
         let formatter = try await formatter()
         let file = try Screen.place(for: name)
         try Sheets(formatter).pdf().write(to: file)
         paper = nil
-        return await screen?.share(file) ?? false
+        Task { await screen?.share(file) }
     }
 
     private func formatter() async throws -> UIPrintFormatter {

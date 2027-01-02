@@ -71,6 +71,13 @@ const SCRIPT = process.env.ARTIFACT_PAGE_SCRIPT ? readFileSync(process.env.ARTIF
   app.postMessage({ type: 'artifact:connect', path: location.pathname }, '*')
 }`
 
+/** What the tests on an iPhone need, which can only tap and read. */
+const BUTTONS = {
+  'Team calendar': `<button onclick="openwebui.call('gmail.send_email', { to: 'a@example.com' }).then(JSON.stringify, (e) => e.message).then((text) => (this.textContent = text))">Send</button>`,
+  'Hostile page': `<button onclick="getOut().then((n) => (this.textContent = 'Tried ' + n))">Get out</button>
+<button onclick="fetch('https://registry.npmjs.org/', { mode: 'no-cors' }).then(() => 'Reached', () => 'Out of reach').then((text) => (this.textContent = text))">Reach a site</button>`
+}
+
 const HTML = ({ title, tools }, more) => `<!doctype html><html><head><script>${SCRIPT}</script><style>
   body { margin: 24px; font: 15px system-ui; background: #fff; color: #1a2120 }
   [data-theme=dark] body { background: #171717; color: #e5e5e5 }
@@ -79,7 +86,9 @@ const HTML = ({ title, tools }, more) => `<!doctype html><html><head><script>${S
 </style></head><body>
 <h1>${title}</h1>
 <div class="bar"><button id="print" onclick="print()">Print</button> <button id="save" onclick="openwebui.set('ticked', 1)">Tick</button>
-<a id="link" href="https://example.com/here?a=1">A link</a> <a id="blank" target="_blank" href="https://example.com/there">Another one</a></div>
+<a id="link" href="https://example.com/here?a=1">A link</a> <a id="blank" target="_blank" href="https://example.com/there">Another one</a>
+${BUTTONS[title] ?? ''} <output></output></div>
+<script>openwebui.watch('ticked', (times) => (document.querySelector('output').textContent = times ? 'Ticked ' + times : ''))</script>
 ${Array.from({ length: tools.length ? 3 : ROWS }, (_, i) => `<p>Item ${i + 1} on the list</p>`).join('\n')}
 ${more}</body></html>`
 

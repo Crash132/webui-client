@@ -202,7 +202,7 @@ export const artifacts = (fileName: (title: string, extension: string) => string
   printArtifact: (key) => reply(() => ifOpen(key, () => native('printArtifact', document.title))),
   saveArtifact: (key, title) => reply(async () => {
     await ifOpen(key, () => native('saveArtifact', fileName(title, 'pdf')))
-    return false // What became of it is between iOS and the person, and needs no message from us.
+    return false // From here on it is between iOS and the person, and needs no message from us.
   }),
   closeArtifact: close,
   onArtifact(handler) {

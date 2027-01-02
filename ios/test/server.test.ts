@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { createSocket } from 'node:dgram'
 import { get } from 'node:https'
 import test, { type TestContext } from 'node:test'
 import { io } from 'socket.io-client'
 // @ts-expect-error It has no types.
-import { startNewServer, startSecretServer } from './server.mjs'
+import { setTrap, startNewServer, startSecretServer } from './server.mjs'
 
 async function connect(t: TestContext) {
   const { url, close } = await startNewServer()
@@ -70,4 +71,17 @@ test('a certificate of its own keeps everyone out who does not make an exception
     resolve(all)
   }).on('error', reject))
   assert.equal(JSON.parse(text).name, 'Test server')
+})
+
+test('the trap notices connections and calls', async (t) => {
+  const { trap, url, close } = await setTrap()
+  t.after(close)
+  const caught = async (): Promise<string> => (await fetch(url)).text()
+  assert.equal(await caught(), '')
+  await assert.rejects(fetch(`${trap}/image`))
+  const call = createSocket('udp4')
+  await new Promise((resolve) => { call.send('a', Number(new URL(trap).port), '127.0.0.1', resolve) })
+  call.close()
+  while (!(await caught()).includes('a call')) await new Promise((resolve) => { setTimeout(resolve, 10) })
+  assert.match(await caught(), /^a connection\nGET \/image HTTP/)
 })

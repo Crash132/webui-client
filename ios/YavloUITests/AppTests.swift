@@ -6,7 +6,11 @@ final class AppTests: XCTestCase {
         if !element.waitForExistence(timeout: 60) {
             if XCUIApplication().state != .runningForeground { XCTFail("The app stopped while waiting for \(element)") }
             picture("instead")
-            let texts = XCUIApplication().webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label)
+            let all = XCTAttachment(string: XCUIApplication().debugDescription)
+            all.name = "everything there is"
+            all.lifetime = .keepAlways
+            add(all)
+            let texts = XCUIApplication().webViews.staticTexts.allElementsBoundByIndex.map(\.label)
             XCTFail("\(element) isn't there. There is: \(texts)")
         }
         return element
@@ -58,16 +62,20 @@ final class AppTests: XCTestCase {
         page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Signs in to one of the older servers.
+    @MainActor private func signIn(to page: XCUIElement) {
+        wait(for: page.buttons["Use an API key"]).tap()
+        type("sk-test-key", into: wait(for: page.secureTextFields.firstMatch))
+        picture("sign in")
+        page.buttons["Sign in"].tap()
+    }
+
     /// iOS itself, for its questions and banners on top of the app.
     @MainActor private var system: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     @MainActor func testOldServer() throws {
         let (app, page, _) = try connect(to: 0)
-        wait(for: page.buttons["Use an API key"]).tap()
-        type("sk-test-key", into: wait(for: page.secureTextFields.firstMatch))
-        picture("sign in")
-        page.buttons["Sign in"].tap()
-
+        signIn(to: page)
         send("Hi", in: page)
         _ = wait(for: text("Hello.", in: page))
         picture("reply")
@@ -139,5 +147,124 @@ final class AppTests: XCTestCase {
         picture("signed in with the browser")
         send("Hi there", in: page)
         _ = wait(for: text("You said: Hi there. That is all.", in: page))
+    }
+
+    // MARK: - Artifacts
+
+    // An artifact is in a web view of its own, behind the one with everything else. So here it takes the app to find something.
+
+    /// The app, signed in to the server with artifacts.
+    @MainActor private func connectToArtifacts() throws -> XCUIApplication {
+        let (app, page, _) = try connect(to: 4)
+        signIn(to: page)
+        wait(for: app.buttons["Show sidebar"]).tap()
+        return app
+    }
+
+    /// Opens an artifact from the list of all of them.
+    @MainActor private func open(_ artifact: String, in app: XCUIApplication) {
+        wait(for: app.buttons["Artifacts"]).tap()
+        wait(for: app.buttons[artifact]).tap()
+    }
+
+    @MainActor private func choose(_ item: String, in app: XCUIApplication) {
+        wait(for: app.buttons["More about this artifact"]).tap()
+        wait(for: app.buttons[item]).tap()
+    }
+
+    /// The buttons of the stand-in artifacts say what came of them.
+    @MainActor private func button(_ start: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    /// For a moment, the app's questions about an artifact can't be answered, in case someone was about to tap there for another reason.
+    @MainActor private func allow(in app: XCUIApplication) {
+        let allow = wait(for: app.buttons["Allow"])
+        _ = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: allow)], timeout: 60)
+        allow.tap()
+    }
+
+    /// Ends something that iOS has put on top of the app.
+    @MainActor private func close(in app: XCUIApplication) {
+        wait(for: app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch).tap()
+    }
+
+    @MainActor func testArtifact() throws {
+        let app = try connectToArtifacts()
+        wait(for: app.buttons["Make me a packing list"]).tap()
+        wait(for: button("Packing list", in: app)).tap()
+        _ = wait(for: app.staticTexts["Item 1 on the list"])
+        picture("artifact")
+
+        // What it saves is there again once it starts over.
+        app.buttons["Tick"].tap()
+        let ticked = wait(for: app.staticTexts["Ticked 1"])
+        choose("Refresh", in: app)
+        XCTAssertTrue(ticked.waitForNonExistence(timeout: 60))
+        _ = wait(for: ticked)
+
+        app.links["A link"].tap()
+        _ = wait(for: text("https://example.com/here?a=1", in: app))
+        picture("link")
+        app.buttons["Cancel"].tap()
+
+        wait(for: app.buttons["Print"]).tap()
+        sleep(5)
+        picture("print")
+        close(in: app)
+
+        choose("Save as PDF…", in: app)
+        sleep(5)
+        picture("PDF")
+        close(in: app)
+        wait(for: app.buttons["Back to chat"]).tap()
+        _ = wait(for: app.textViews["Message"])
+        picture("back in the chat")
+    }
+
+    /// One that wants to use tools, which takes questions on top of it.
+    @MainActor func testArtifactWithTools() throws {
+        let app = try connectToArtifacts()
+        open("Team calendar", in: app)
+        wait(for: app.buttons["Send"]).tap()
+        _ = wait(for: text("Let this artifact use your tools?", in: app))
+        picture("question about tools")
+        allow(in: app)
+        _ = wait(for: text("Allow gmail.send_email?", in: app))
+        allow(in: app)
+        _ = wait(for: button(#"{"answered":"gmail.send_email"}"#, in: app))
+        picture("answer of the tool")
+    }
+
+    /// One that tries every way out there is. None may lead to an address on this computer, and the others lead to questions.
+    @MainActor func testHostileArtifact() throws {
+        let app = try connectToArtifacts()
+        open("Hostile page", in: app)
+        let report = try XCTUnwrap(URL(string: String(ProcessInfo.processInfo.environment["YAVLO_SERVERS"]!.split(separator: " ")[5])))
+        func escape() throws {
+            wait(for: app.buttons["Get out"]).tap()
+            _ = wait(for: button("Tried", in: app))
+            _ = wait(for: text("This artifact wants to connect to", in: app))
+            sleep(8) // Calls take a while to give up.
+            XCTAssertEqual(try String(contentsOf: report, encoding: .utf8), "")
+        }
+        func reach() -> String {
+            wait(for: app.buttons["Reach a site"]).tap()
+            return wait(for: app.buttons.matching(NSPredicate(format: "label IN {'Reached', 'Out of reach'}")).firstMatch).label
+        }
+        try escape()
+        picture("what it wanted")
+
+        choose("Refresh", in: app)
+        XCTAssertEqual(reach(), "Out of reach")
+        _ = wait(for: text("registry.npmjs.org", in: app))
+        picture("one site")
+        allow(in: app)
+        XCTAssertTrue(app.buttons["Allow"].waitForNonExistence(timeout: 60))
+        XCTAssertEqual(reach(), "Reached")
+        try escape()
+        choose("Permissions", in: app)
+        _ = wait(for: text("registry.npmjs.org", in: app))
+        picture("permissions")
     }
 }

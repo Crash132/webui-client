@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { createSocket } from 'node:dgram'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, request as ask } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
+import { createServer as createPort } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Server } from 'socket.io'
@@ -11,7 +14,8 @@ import { FakeServer } from '../../test/lib/server.ts'
 /**
  * Stands in for Open WebUI while the tests in ios/YavloUITests run. It prints the address of each server that they use:
  * an old one, which takes an API key; a new one without accounts; the old one behind a certificate that nobody knows;
- * and a new one where people sign in with the browser.
+ * a new one where people sign in with the browser; one with artifacts; and a page that says what the worst of those has
+ * managed to reach.
  */
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -98,7 +102,24 @@ export async function startSecretServer() {
   return { url: `https://127.0.0.1:${server.address().port}`, close: () => { server.close(); old.close() } }
 }
 
+/** Notices whoever connects to it or calls it. It stands for anything on someone's own network, which no artifact may reach. */
+export async function setTrap() {
+  const caught = []
+  const trap = createPort((socket) => {
+    caught.push('a connection')
+    socket.on('error', () => {})
+    socket.once('data', (data) => { caught.push(data.toString('latin1').slice(0, 80)); socket.destroy() })
+  }).listen(0, '127.0.0.1')
+  await once(trap, 'listening')
+  const { port } = trap.address()
+  const calls = createSocket('udp4').on('message', () => caught.push('a call')).bind(port, '127.0.0.1')
+  const report = createServer((_, response) => response.end(caught.join('\n'))).listen(0, '127.0.0.1')
+  await Promise.all([once(calls, 'listening'), once(report, 'listening')])
+  return { trap: `http://127.0.0.1:${port}`, url: `http://127.0.0.1:${report.address().port}`, close: () => [trap, calls, report].forEach((one) => one.close()) }
+}
+
 if (import.meta.main) {
-  const servers = [startServer(), startNewServer(), startSecretServer(), startNewServer({ accounts: true })]
+  const trap = await setTrap()
+  const servers = [startServer(), startNewServer(), startSecretServer(), startNewServer({ accounts: true }), startServer({ artifacts: true, trap: trap.trap }), trap]
   console.log((await Promise.all(servers)).map(({ url }) => url).join(' '))
 }

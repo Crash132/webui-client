@@ -110,7 +110,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "follow":
             if let url = URL(string: try args.value(0)) { return await artifact?.follow(url) }
         case "printArtifact": try await artifact?.print(args.value(0))
-        case "saveArtifact": return try await artifact?.save(args.value(0))
+        case "saveArtifact": try await artifact?.save(args.value(0))
         case "closeArtifact": closeArtifact()
 
         default: throw Failure(message: "There is no call named \(call).")
