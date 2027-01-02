@@ -1,9 +1,9 @@
 import { ArrowDown, LoaderCircle } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { siblings, thread } from '../../../shared/chat'
 import { isPhone } from '../lib/platform'
 import { currentChat, openChat, retrySave, sectionFor, useStore, type OpenChat } from '../lib/store'
-import { leaveText } from '../lib/touch'
+import { leaveText, watch } from '../lib/touch'
 import { Boundary } from './Boundary'
 import { CodeGreeting, CodeNotice } from './Code'
 import { Composer } from './Composer'
@@ -26,6 +26,11 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
     clearTimeout(held.current!.gliding)
     held.current!.gliding = setTimeout(() => { held.current = null }, 150)
   }
+  const finger = useCallback((e: TouchEvent): void => {
+    if (!held.current) return
+    if (e.type !== 'touchmove') glide()
+    else if (isPhone && Math.abs(e.touches[0]!.clientY - held.current.from) > 16) leaveText()
+  }, [])
   const [away, setAway] = useState(false)
 
   const toBottom = (smooth = false): void => {
@@ -54,9 +59,11 @@ export function ChatView({ plain = false }: { plain?: boolean }) {
         following.current = atBottom
         setAway(!atBottom)
         if (held.current?.gliding) glide()
-      }} onTouchStart={(e) => { clearTimeout(held.current?.gliding); held.current = { from: e.touches[0]!.clientY } }}
-        onTouchMove={(e) => { if (isPhone && held.current && Math.abs(e.touches[0]!.clientY - held.current.from) > 16) leaveText() }}
-        onTouchEnd={() => { if (held.current) glide() }} onTouchCancel={() => { if (held.current) glide() }}>
+      }} onTouchStart={(e) => {
+        clearTimeout(held.current?.gliding)
+        held.current = { from: e.touches[0]!.clientY }
+        watch(e.nativeEvent, finger, { passive: true })
+      }}>
         <div className="column" ref={column}>
           {chat.loading && <div className="center"><LoaderCircle className="spin" /></div>}
           {chat.loadError && <div className="center">Couldn't open this chat. {chat.loadError} <button className="link" onClick={() => openChat(chat.id!)}>Try again</button></div>}

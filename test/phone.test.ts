@@ -12,10 +12,17 @@ import { bridgeTo, FakeServer, until } from './lib/server.ts'
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true })
 const { window } = dom
 Object.defineProperty(window.navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' })
-for (const key of ['document', 'navigator', 'localStorage', 'HTMLElement', 'HTMLImageElement', 'Node', 'Event', 'CustomEvent', 'FormData']) {
+for (const key of ['document', 'navigator', 'localStorage', 'HTMLElement', 'HTMLImageElement', 'Node', 'Event', 'CustomEvent', 'FormData', 'AbortController']) {
   Object.defineProperty(globalThis, key, { value: (window as any)[key], configurable: true })
 }
-class ResizeObserver { observe(): void {} disconnect(): void {} }
+/** What hears that something got longer. */
+const observers = new Set<() => void>()
+class ResizeObserver {
+  tell: () => void
+  constructor(tell: () => void) { this.tell = tell }
+  observe(): void { observers.add(this.tell) }
+  disconnect(): void { observers.delete(this.tell) }
+}
 Object.assign(globalThis, {
   window, ResizeObserver, innerWidth: 402, innerHeight: 874,
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -24,7 +31,8 @@ Object.assign(globalThis, {
   dispatchEvent: window.dispatchEvent.bind(window),
   requestAnimationFrame: window.requestAnimationFrame.bind(window), cancelAnimationFrame: window.cancelAnimationFrame.bind(window)
 })
-window.HTMLElement.prototype.scrollTo = () => {}
+let scrolled = false
+window.HTMLElement.prototype.scrollTo = () => { scrolled = true }
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')) }
 Object.assign(window.Element.prototype, { animate: () => ({ finished: Promise.resolve() }) })
@@ -106,6 +114,27 @@ test('a finger pulls the list of chats in and out, and picking a chat puts it aw
   await until('the list', listIsOpen)
   press('.chat-title', 'Dinner')
   await until('the chat', () => !listIsOpen() && document.querySelector('main')!.textContent!.includes('text of a1'))
+})
+
+test('a finger still counts when the words under it are replaced, as in a reply that is being written', async () => {
+  const pullWords = async (x: number, meanwhile = (): void => {}): Promise<void> => {
+    const words = find('.message .markdown p')
+    const pulling = pull(words, x, 0)
+    await wait(8)
+    words.parentElement!.innerHTML = words.parentElement!.innerHTML
+    assert.ok(!words.isConnected)
+    meanwhile()
+    await pulling
+  }
+  await pullWords(150)
+  await until('the list', listIsOpen)
+  press('[aria-label="Hide sidebar"]')
+  await until('it to go', () => !listIsOpen())
+
+  const follows = (): boolean => { scrolled = false; for (const tell of observers) tell(); return scrolled }
+  await until('the chat to go along with a reply', follows)
+  await pullWords(0, () => assert.ok(!follows(), 'not under a finger'))
+  await until('it to go along again', follows)
 })
 
 test('nothing brings up the keyboard by itself', async () => {

@@ -17,11 +17,20 @@ interface Gesture {
   end(distance: number, flicked: 1 | -1 | 0): void
 }
 
+/**
+ * Tells `on` what becomes of the finger that came down with this. What is under a finger may be replaced while it is there,
+ * such as the words of a reply that is still being written. Then the page hears nothing more of it, only what was there does.
+ */
+export function watch(start: TouchEvent, on: (e: TouchEvent) => void, options: AddEventListenerOptions): void {
+  for (const type of ['touchmove', 'touchend', 'touchcancel']) start.target!.addEventListener(type, on as (e: Event) => void, options)
+}
+
 /** Follows a finger along one axis. Returns what to call to stop that. */
 function follow(area: HTMLElement, axis: 'x' | 'y', { begin, move, end }: Gesture): () => void {
   let touched: { id: number; x: number; y: number; at: number; target: Element } | null = null
   let going = false
   let trail: { to: number; at: number }[] = []
+  const over = new AbortController()
   const place = (touch: Touch): number => (axis === 'x' ? touch.clientX : touch.clientY)
   const mine = (e: TouchEvent): Touch | undefined => [...e.changedTouches].find((touch) => touch.identifier === touched?.id)
   const stop = (distance = 0, flicked: 1 | -1 | 0 = 0): void => {
@@ -38,6 +47,10 @@ function follow(area: HTMLElement, axis: 'x' | 'y', { begin, move, end }: Gestur
     // Two fingers, one that moves the ends of a selection, or one that moves the cursor.
     if (e.touches.length > 1 || !getSelection()!.isCollapsed || target === document.activeElement) return
     touched = { id: touch.identifier, x: touch.clientX, y: touch.clientY, at: e.timeStamp, target }
+    watch(e, onLost, { passive: false, signal: over.signal })
+  }
+  const onLost = (e: TouchEvent): void => {
+    if (!area.contains(e.target as Element)) (e.type === 'touchmove' ? onMove : onEnd)(e)
   }
   const onMove = (e: TouchEvent): void => {
     const touch = mine(e)
@@ -73,6 +86,7 @@ function follow(area: HTMLElement, axis: 'x' | 'y', { begin, move, end }: Gestur
   area.addEventListener('touchcancel', onEnd)
   return () => {
     stop()
+    over.abort()
     area.removeEventListener('touchstart', onStart)
     area.removeEventListener('touchmove', onMove)
     area.removeEventListener('touchend', onEnd)
