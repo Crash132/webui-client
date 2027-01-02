@@ -205,24 +205,29 @@ final class AppTests: XCTestCase {
         let name = wait(for: page.textFields["Chat name"])
         _ = wait(for: app.keyboards.firstMatch)
         name.typeText("Holiday")
+        check(name, has: "Holiday")
         picture("new name")
         page.buttons["Rename"].tap()
         wait(for: page.buttons["Show sidebar"]).tap()
         _ = wait(for: page.buttons["Holiday"])
 
         wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me'")).firstMatch).tap()
-        wait(for: page.buttons["Dark"]).tap()
+        // To a test, a button that stays pressed isn't a button either.
+        let dark = wait(for: app.descendants(matching: .any)["Dark"].firstMatch)
+        dark.tap()
         picture("settings")
         page.swipeUp()
-        goToTop(toSee: page.buttons["Dark"])
+        goToTop(toSee: dark)
         page.buttons["Close"].tap()
         wait(for: page.buttons["Hide sidebar"]).tap()
 
+        let width = page.frame.width
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(page.wait(for: \.frame.width, toEqual: app.frame.width, timeout: 60))
+        XCTAssertTrue(page.wait(for: \.frame.height, toEqual: width, timeout: 60))
         sleep(2)
         picture("lying down")
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(page.wait(for: \.frame.width, toEqual: width, timeout: 60))
 
         menu(of: "Holiday", "Delete")
         wait(for: page.buttons["Delete chat"]).tap()
