@@ -26,7 +26,11 @@ jobs:
       - uses: actions/checkout@v7
       # It takes minutes to start on these machines, so that goes on during the rest.
       - if: matrix.for != 'iphone'
-        run: xcrun simctl boot 'iPhone 17'
+        run: |
+          # There is one of each name for every version of iOS. The last one has the newest.
+          id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
+          xcrun simctl boot "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -43,10 +47,11 @@ jobs:
         run: |
           node test/server.mjs > "$RUNNER_TEMP/server" &
           until [ -s "$RUNNER_TEMP/server" ]; do sleep 1; done
+          xcrun simctl bootstatus "$SIMULATOR"
           set -o pipefail
           TEST_RUNNER_YAVLO_SERVER=$(cat "$RUNNER_TEMP/server") xcodebuild test -project Yavlo.xcodeproj -scheme Yavlo \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | grep -vE '^(    |\s*$|builtin-|CompileAssetCatalog|SwiftDriver|SwiftCompile|CopySwiftLibs|ProcessInfo|Ld |CodeSign|Touch |RegisterExecution)'
 
       - name: Build for a real iPhone, without signing it
