@@ -30,11 +30,15 @@ jobs:
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npx vite build ios/web
 
-      # Signing comes with the upload. At this point Xcode would want a certificate and an iPhone that the account knows.
+      # Signing comes with the upload. At this point Xcode would want a certificate and an iPhone that the account knows. But
+      # Xcode looks up which app this is in the signature that is there already. So it gets one that only says that.
       - name: Build the app
-        run: >-
-          xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS
-          -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER"
+        run: |
+          xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER"
+          echo "{\"application-identifier\": \"$TEAM.app.yavlo.ios\", \"com.apple.developer.team-identifier\": \"$TEAM\"}" |
+            plutil -convert xml1 -o "$RUNNER_TEMP/entitlements.plist" -
+          codesign --sign - --entitlements "$RUNNER_TEMP/entitlements.plist" "$RUNNER_TEMP/Yavlo.xcarchive/Products/Applications/Yavlo.app"
 
       - name: Sign and upload it
         env:
