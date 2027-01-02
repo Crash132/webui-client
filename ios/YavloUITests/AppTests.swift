@@ -200,8 +200,8 @@ final class AppTests: XCTestCase {
         page.buttons["Send"].tap()
         _ = wait(for: text("You said: Hi there again. That is all.", in: page))
 
-        menu(of: "New Chat", "Rename")
-        // Its name is selected, so typing replaces it.
+        // Until the server has named a chat, it goes by its first question. That name is selected, so typing replaces it.
+        menu(of: "Hi there", "Rename")
         let name = wait(for: page.textFields["Chat name"])
         _ = wait(for: app.keyboards.firstMatch)
         name.typeText("Holiday")
@@ -210,7 +210,7 @@ final class AppTests: XCTestCase {
         wait(for: page.buttons["Show sidebar"]).tap()
         _ = wait(for: page.buttons["Holiday"])
 
-        wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me '")).firstMatch).tap()
+        wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me'")).firstMatch).tap()
         wait(for: page.buttons["Dark"]).tap()
         picture("settings")
         page.swipeUp()

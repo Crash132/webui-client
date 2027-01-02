@@ -21,7 +21,8 @@ export function OpenChatMenu() {
         const to = String(new FormData(e.currentTarget).get('name')).trim()
         if (to && to !== name) void renameChat(id, to)
       }}>
-        <input name="name" autoFocus defaultValue={name} aria-label="Chat name" onFocus={(e) => e.target.select()} />
+        {/* React's own `autoFocus` comes too early for a dialog, which goes by the attribute. */}
+        <input name="name" ref={(box) => box?.setAttribute('autofocus', '')} defaultValue={name} aria-label="Chat name" onFocus={(e) => e.target.select()} />
         <div className="actions">
           <button type="button" className="button" onClick={() => setRenaming(false)}>Cancel</button>
           <button className="button primary">Rename</button>
