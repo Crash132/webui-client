@@ -243,9 +243,9 @@ final class Client {
             for try await piece in pieces { whole += piece }
             return tell("whole", String(decoding: try good((Data(whole.utf8), response)), as: UTF8.self))
         }
-        let batch = Batch<String> { tell("text", $0.joined()) }
+        let batch = Batch { tell("text", $0.compactMap { $0["text"] as? String }.joined()) }
         defer { batch.flush() }
-        for try await piece in pieces { batch.add(piece) }
+        for try await piece in pieces { batch.add(["text": piece]) }
     }
 
     func stopChat(_ id: String) {

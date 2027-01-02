@@ -69,3 +69,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && matrix.for == 'simulator'
         with: { name: screenshots-iphone, path: shots/, if-no-files-found: ignore }
+      - name: Temporary, show the pictures in the log
+        if: always() && matrix.for == 'simulator'
+        run: |
+          cat shots/manifest.json
+          for f in shots/*.png; do sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" > /dev/null; echo "PICTURE $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done

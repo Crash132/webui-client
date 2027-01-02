@@ -1,14 +1,16 @@
 /// Collects what comes in quickly. Words can arrive hundreds of times a second; the page needs far fewer updates.
-final class Batch<Item> {
-    private let send: ([Item]) -> Void
-    private var items: [Item] = []
+///
+/// Not for items of any type, because that makes the compiler of Xcode 26.6 crash in a release build.
+final class Batch {
+    private let send: ([Object]) -> Void
+    private var items: [Object] = []
     private var timer: Task<Void, Never>?
 
-    init(_ send: @escaping ([Item]) -> Void) {
+    init(_ send: @escaping ([Object]) -> Void) {
         self.send = send
     }
 
-    func add(_ item: Item) {
+    func add(_ item: Object) {
         items.append(item)
         guard timer == nil else { return }
         timer = Task {

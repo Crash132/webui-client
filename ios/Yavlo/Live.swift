@@ -36,7 +36,7 @@ final class Live {
     private var loop: Task<Void, Never>?
     private var line: Line?
     private var asked = 0
-    private lazy var events = Batch<Object> { [weak self] in self?.tell(["events": $0]) }
+    private lazy var events = Batch { [weak self] in self?.tell(["events": $0]) }
 
     private static let separator: Character = "\u{1e}"
 
