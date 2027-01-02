@@ -1,4 +1,4 @@
-# Temporary: a dress rehearsal of the next change to the iPhone app, which is to be deleted again. See the commit that removes it.
+# Temporary: how long a simulator needs to settle on these machines. To be deleted again; see the commit that removes it.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,260 +9,45 @@ permissions:
   contents: read
 
 jobs:
-  rehearsal:
+  experiment:
     name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 50
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [layout] }
+      matrix: { way: [alone, building] }
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.way != 'iphone'
-        run: |
+      - run: |
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
+          xcrun simctl list devices available | head -60
+          sysctl hw.ncpu hw.memsize
+          echo "BOOT $(date -u +%T)"
           xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
-      - name: Apply the change
-        run: |
-          base64 -d > "$RUNNER_TEMP/change" <<'CHANGE'
-
-          CHANGE
-          if [ -s "$RUNNER_TEMP/change" ]; then git apply "$RUNNER_TEMP/change"; fi
-          git status --short
-      - name: Have it take notes
-        if: matrix.way != 'iphone'
-        working-directory: ios
-        run: |
-          cat > "$RUNNER_TEMP/note.py" <<'PATCH'
-          """Has the app write down what its keyboard and page do. For experiments only."""
-          def edit(path,*pairs):
-              t=open(path).read()
-              for a,b in pairs:
-                  assert t.count(a)==1,(path,t.count(a),a)
-                  t=t.replace(a,b)
-              open(path,'w').write(t)
-          open('Yavlo/Note.swift','w').write(r'''import os
-          import UIKit
-          import WebKit
-
-          func note(_ what: String) {
-              Logger(subsystem: "app.yavlo.ios", category: "experiment").notice("NOTE \(what, privacy: .public)")
-          }
-
-          /// Writes down what happens in the page.
-          final class Noter: NSObject, WKScriptMessageHandler {
-              static let script = """
-              (() => {
-                const say = (what) => webkit.messageHandlers.note.postMessage(what)
-                const name = (e) => !e ? '-' : e === document ? 'document' : e === window ? 'window' : e.tagName + (e.ariaLabel ? '[' + e.ariaLabel + ']' : typeof e.className === 'string' && e.className ? '.' + e.className : '')
-                for (const type of ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'focusin', 'focusout', 'keydown', 'beforeinput', 'input', 'resize'])
-                  addEventListener(type, (e) => {
-                    const at = e.changedTouches ? e.changedTouches[0] : e
-                    say(Math.round(performance.now()) + ' ' + type + ' ' + name(e.target) + (at && at.clientX !== undefined ? ' at ' + Math.round(at.clientX) + ',' + Math.round(at.clientY) : '') + (e.data ? ' <' + e.data + '>' : '') + ' active ' + name(document.activeElement) + ' height ' + innerHeight)
-                  }, { capture: true, passive: true })
-              })()
-              """
-              func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { note("PAGE \(message.body)") }
-          }
-          ''')
-          edit('Yavlo/Screen.swift',
-            ('        web = WKWebView(frame: .zero, configuration: configuration)\n','''        configuration.userContentController.addUserScript(WKUserScript(source: Noter.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-                  configuration.userContentController.add(Noter(), name: "note")
-                  web = WKWebView(frame: .zero, configuration: configuration)
-          '''),
-            ('        applyTheme()\n        let center = NotificationCenter.default\n','''        applyTheme()
-                  let center = NotificationCenter.default
-                  for name in [
-                      UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification,
-                      UIResponder.keyboardDidHideNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
-                      UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification
-                  ] { center.addObserver(self, selector: #selector(measure), name: name, object: nil) }
-          '''),
-            ('    @objc private func leaveScreen() {','''    @objc private func measure(_ news: Notification) {
-                  let end = news.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
-                  let time = news.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
-                  let shows = news.name == UIResponder.keyboardWillShowNotification, hides = news.name == UIResponder.keyboardWillHideNotification
-                  let guide = view.keyboardLayoutGuide.layoutFrame
-                  note("KEYBOARD \\(news.name.rawValue) to \\(end.map { "\\($0.minY) high \\($0.height)" } ?? "-") in \\(time) guide \\(guide.minY) high \\(guide.height) web \\(web.frame.maxY)")
-                  guard shows || hides else { return }
-                  Task {
-                      var path: [String] = []
-                      for _ in 0..<18 {
-                          path.append(String(Int((web.layer.presentation() ?? web.layer).frame.maxY)))
-                          try? await Task.sleep(for: .milliseconds(40))
-                      }
-                      try? await Task.sleep(for: .seconds(1))
-                      note("MOVE \\(shows ? "shows" : "hides") \\(path.joined(separator: " ")) then \\(web.frame.maxY) guide \\(view.keyboardLayoutGuide.layoutFrame.minY)")
-                  }
-              }
-
-              @objc private func leaveScreen() {'''))
-          PATCH
-          cat > YavloUITests/Layout.swift <<'TEST'
-          import XCTest
-
-          final class Layout: XCTestCase {
-              @MainActor func testLayout() throws {
-                  let environment = ProcessInfo.processInfo.environment
-                  guard environment["YAVLO_LAYOUT"] != nil, let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
-                  continueAfterFailure = true
-                  let app = XCUIApplication(), page = app.webViews.firstMatch, keyboard = app.keyboards.firstMatch, bar = app.toolbars.firstMatch
-                  app.launchEnvironment["YAVLO_PROFILE"] = "layout-\(UUID().uuidString)"
-                  app.launch()
-
-                  func measure(_ when: String) {
-                      Thread.sleep(forTimeInterval: 2)
-                      let screen = app.frame, ends = page.frame.maxY, top = bar.exists ? bar.frame.minY : keyboard.exists ? keyboard.frame.minY : screen.maxY
-                      print("LAYOUT \(when): screen \(screen.width)x\(screen.height), page ends at \(ends), \(screen.maxY - ends) above the bottom, \(top - ends) above \(bar.exists ? "the bar" : keyboard.exists ? "the keyboard" : "nothing")")
-                      let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                      picture.name = "layout \(when)"
-                      picture.lifetime = .keepAlways
-                      add(picture)
-                  }
-                  func open(_ box: XCUIElement) {
-                      for n in 1...6 {
-                          box.tap()
-                          if keyboard.waitForExistence(timeout: 10) { break }
-                          print("LAYOUT no keyboard after tap \(n)")
-                      }
-                  }
-                  func close() {
-                      print("LAYOUT bar has \(bar.buttons.allElementsBoundByIndex.map(\.label))")
-                      if bar.buttons["Done"].exists { bar.buttons["Done"].tap() } else { bar.buttons.allElementsBoundByIndex.last?.tap() }
-                      _ = keyboard.waitForNonExistence(timeout: 10)
-                  }
-
-                  let address = page.textFields["Server address"], box = page.textViews["Message"]
-                  _ = address.waitForExistence(timeout: 120)
-                  measure("start")
-                  open(address)
-                  address.typeText(String(server))
-                  page.buttons["Connect"].tap()
-                  _ = box.waitForExistence(timeout: 60)
-                  open(box)
-                  box.typeText("Message")
-                  measure("typing")
-                  page.buttons["Send"].tap()
-                  _ = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: Message. That is all.")).firstMatch.waitForExistence(timeout: 60)
-                  measure("sent")
-
-                  open(box)
-                  measure("typing again")
-                  XCUIDevice.shared.orientation = .landscapeLeft
-                  measure("sideways with keyboard")
-                  close()
-                  measure("sideways")
-                  open(box)
-                  measure("sideways with keyboard again")
-                  XCUIDevice.shared.orientation = .portrait
-                  measure("upright with keyboard")
-                  close()
-                  measure("upright")
-                  XCUIDevice.shared.orientation = .landscapeRight
-                  measure("the other way")
-                  XCUIDevice.shared.orientation = .portrait
-                  measure("upright again")
-
-                  open(box)
-                  box.typeText("Half a mess")
-                  measure("half a message")
-                  XCUIDevice.shared.press(.home)
-                  Thread.sleep(forTimeInterval: 4)
-                  app.activate()
-                  _ = box.waitForExistence(timeout: 60)
-                  measure("back in the middle")
-                  if keyboard.exists { close() }
-                  measure("closed after that")
-                  open(box)
-                  measure("open after that")
-                  box.typeText("age")
-                  print("LAYOUT box has \(String(describing: box.value))")
-              }
-          }
-          TEST
-          python3 "$RUNNER_TEMP/note.py"
-          git status --short
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
-      - run: npm ci --prefix ios/test
-      - run: npx tsc -p ios/web
-      - run: node --test ios/test/*.test.ts
-      - run: npx vite build ios/web
-      - name: Build for a real iPhone
-        if: matrix.way == 'iphone'
-        working-directory: ios
-        run: |
-          set +e
-          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
-          echo "RELEASE BUILD ended with $?"
-      - name: Try
-        if: matrix.way != 'iphone'
-        working-directory: ios
+      - name: Watch
         env: { WAY: '${{ matrix.way }}' }
         run: |
           set +e
-          node test/server.mjs > "$RUNNER_TEMP/servers" &
-          until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
-          export TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers")
-          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
-          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
-          xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
-          echo "TEST BUILD ended with $?"
-          grep -E "error:" "$RUNNER_TEMP/build" | sort -u | head -40
-
-          fresh() {
-            xcrun simctl shutdown "$SIMULATOR"; xcrun simctl erase "$SIMULATOR"; xcrun simctl boot "$SIMULATOR"
-            xcrun simctl bootstatus "$SIMULATOR" > /dev/null
-          }
-          notes() { xcrun simctl spawn "$SIMULATOR" log show --start "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | sed -E 's/^(.{23}).*NOTE /\1 NOTE /' | cut -c1-330; }
-          pictures() {  # Of a result, those with a name like this.
-            rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
-            python3 -I -c '
-          import json,sys
-          for test in json.load(open("shots/manifest.json")):
-              for a in test["attachments"]:
-                  name=a["suggestedHumanReadableName"].rsplit("_",2)[0]
-                  if a["exportedFileName"].endswith("png") and sys.argv[1] in name: print(a["exportedFileName"], name.replace(" ","-"))
-          ' "$2" | while read -r file name; do
-              sips -s format jpeg -s formatOptions 60 -Z 700 "shots/$file" --out small.jpg > /dev/null
-              echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
-            done
-          }
-          round() {  # A name for it, and which tests, if not all.
-            echo "ROUND $1 begins $(date -u +%T), up $(uptime | sed 's/.*up//')"
-            began=$(date "+%Y-%m-%d %H:%M:%S")
-            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 ${2:+"-only-testing:$2"} ${3:+"-skip-testing:$3"} \
-              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
-            code=$?
-            echo "ROUND $1 ended with $code at $(date -u +%T)"
-            grep -E "^(TYPED|LAYOUT|Test Case)|error:|✘|Test run with|skipped" "$RUNNER_TEMP/$1.log" | cut -c1-500
-          }
-
-          if [ "$WAY" = layout ]; then
-            export TEST_RUNNER_YAVLO_LAYOUT=1
-            round layout YavloUITests/Layout
-            pictures "$RUNNER_TEMP/layout.xcresult" layout
-            echo "NOTES of round layout"; notes "$began" | grep -v PAGE
-          else
-            n=0
-            while [ $SECONDS -lt 2700 ] && [ $n -lt 15 ]; do
-              n=$((n + 1))
-              [ $n -gt 1 ] && fresh
-              round "round$n" "" YavloUITests/Layout
-              if [ $code -ne 0 ] || [ $n = 1 ]; then
-                echo "STEPS of round $n"; grep -E "^ +t = " "$RUNNER_TEMP/round$n.log" | cut -c1-210
-                echo "NOTES of round $n"; notes "$began"
-                pictures "$RUNNER_TEMP/round$n.xcresult" "$([ $code = 0 ] || echo instead)"
-              fi
-              rm -rf "$RUNNER_TEMP/round$n.xcresult"
-            done
+          if [ "$WAY" = building ]; then
+            (
+              export ELECTRON_SKIP_BINARY_DOWNLOAD=1
+              npm ci > /dev/null 2>&1 && npx vite build ios/web > /dev/null 2>&1
+              cd ios && xcodebuild build-for-testing -project Yavlo.xcodeproj -scheme Yavlo -destination "id=$SIMULATOR" > "$RUNNER_TEMP/build" 2>&1
+              echo "BUILD ended with $? at $(date -u +%T)"
+            ) &
           fi
-          echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
-          true
+          (xcrun simctl bootstatus "$SIMULATOR" > /dev/null; echo "BOOTED at $(date -u +%T)") &
+          for ((i = 0; i < 70; i++)); do
+            begin=$(date +%s)
+            top -l 2 -s 4 -n 9 -o cpu -stats command,cpu,threads,state > "$RUNNER_TEMP/top"
+            # The first sample only has averages since the start.
+            last=$(awk '/^Processes:/ {n++} n == 2' "$RUNNER_TEMP/top")
+            before=$(date +%s)
+            xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null 2>&1
+            took=$(($(date +%s) - before))
+            echo "SAMPLE $(date -u +%T) $(grep '^CPU usage' <<< "$last") $(grep '^Load Avg' <<< "$last") spawn ${took}s $(grep '^PhysMem' <<< "$last")"
+            tail -n 9 <<< "$last" | awk '{printf "   TOP %s", $0; print ""}'
+            sleep $((20 - ($(date +%s) - begin) > 0 ? 20 - ($(date +%s) - begin) : 1))
+          done
