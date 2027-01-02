@@ -1,5 +1,5 @@
-# Temporary: tells within a minute or two what Swift thinks of the iPhone app's code. To be deleted again.
-# Round t4
+# Temporary: what is in the app that would go to TestFlight, and how large it is. To be deleted again.
+# Round t5
 name: iPhone types (temporary)
 
 on:
@@ -12,13 +12,24 @@ permissions:
 jobs:
   types:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npx vite build ios/web
       - run: |
           set +e
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          swift --version
-          xcrun swiftc -emit-sil -o /dev/null -whole-module-optimization -sdk "$sdk" -target arm64-apple-ios18.0-simulator -swift-version 6 -default-isolation MainActor -module-name Yavlo ios/Yavlo/*.swift 2>&1 | tail -250
-          echo "APP CHECKED with ${PIPESTATUS[0]}"
+          xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=7 2>&1 | tail -60
+          echo "ARCHIVED with ${PIPESTATUS[0]}"
+          app="$RUNNER_TEMP/Yavlo.xcarchive/Products/Applications/Yavlo.app"
+          ls -la "$app"
+          du -sh "$app"
+          xcrun assetutil --info "$app/Assets.car" | grep -E '"(Name|AssetType|PixelWidth)"' | sort | uniq -c | head -30
+          plutil -p "$app/Info.plist"
