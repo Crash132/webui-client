@@ -1,5 +1,5 @@
 # Temporary: tells within a minute or two what Swift thinks of the iPhone app's code. To be deleted again.
-# Round t2
+# Round t3
 name: iPhone types (temporary)
 
 on:
@@ -22,3 +22,47 @@ jobs:
           swift --version
           xcrun swiftc -emit-sil -o /dev/null -whole-module-optimization -sdk "$sdk" -target arm64-apple-ios18.0-simulator -swift-version 6 -default-isolation MainActor -module-name Yavlo ios/Yavlo/*.swift 2>&1 | tail -250
           echo "APP CHECKED with ${PIPESTATUS[0]}"
+
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+    - name: Make a key up
+      run: |
+        openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt > "$RUNNER_TEMP/made-up.p8"
+        echo 'APPLE_API_KEY_ID=ABC1234567' >> "$GITHUB_ENV"
+        echo 'APPLE_API_ISSUER_ID=57246542-96fe-1a63-e053-0824d011072a' >> "$GITHUB_ENV"
+        echo 'TEAM=ABCDE12345' >> "$GITHUB_ENV"
+    - name: Ask App Store Connect who the app belongs to
+      run: |-
+        export APPLE_API_KEY_P8="$(cat "$RUNNER_TEMP/made-up.p8")"
+        node ios/find-team.mjs
+      continue-on-error: true
+    - run: npm ci
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    - run: npx vite build ios/web
+    - name: Build the app
+      run: xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER"
+    - name: Look at the archive
+      run: cd "$RUNNER_TEMP/Yavlo.xcarchive"; plutil -p Info.plist; plutil -p Products/Applications/Yavlo.app/Info.plist; du -sh Products/Applications/Yavlo.app; find Products -type f | head -60; find dSYMs -maxdepth 1; codesign -dv Products/Applications/Yavlo.app 2>&1 | head -5; true
+    - name: Sign and upload it
+      run: |
+        export APPLE_API_KEY_P8="$(cat "$RUNNER_TEMP/made-up.p8")"
+        printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+        echo "{\"method\": \"app-store-connect\", \"destination\": \"upload\", \"signingStyle\": \"automatic\", \"teamID\": \"$TEAM\"}" |
+          plutil -convert xml1 -o "$RUNNER_TEMP/options.plist" -
+        set -o pipefail
+        # Xcode's errors can have the name in them that the account is under, and anyone can read this log.
+        xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
+          -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$APPLE_API_KEY_ID" -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID" \
+          2>&1 | sed -E 's/[Tt]eam "[^"]*"/the team/g'
+      continue-on-error: true
+    - name: What Xcode wrote down
+      run: for d in $(ls -dt "$TMPDIR"/*.xcdistributionlogs /var/folders/*/*/T/*.xcdistributionlogs 2>/dev/null | sort -u | head -2); do echo "LOGS $d"; ls "$d"; grep -vE "^\s*$" "$d/IDEDistribution.standard.log" | cut -c1-500 | tail -60; done; true
