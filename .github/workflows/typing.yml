@@ -1,4 +1,4 @@
-# Temporary: an experiment about the iPhone app's test, which is to be deleted again. See the commit that removes it.
+# Temporary: a dress rehearsal of the next change to the iPhone app, which is to be deleted again. See the commit that removes it.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,20 +9,50 @@ permissions:
   contents: read
 
 jobs:
-  experiment:
+  rehearsal:
     name: ${{ matrix.way }}
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 75
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [at-once, keyboard, away] }
+      matrix: { way: [calm, busy, swamped, unfixed, iphone] }
     steps:
       - uses: actions/checkout@v7
-      - run: |
+      - if: matrix.way != 'iphone'
+        run: |
           id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
           xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - name: Apply the change
+        run: |
+          base64 -d > "$RUNNER_TEMP/change" <<'CHANGE'
+          ZGlmZiAtLWdpdCBhL2lvcy9ZYXZsby9TY3JlZW4uc3dpZnQgYi9pb3MvWWF2bG8vU2NyZWVuLnN3aWZ0CmluZGV4IDRlNzE0MjAuLmVjZjk4NGUgMTAwNjQ0Ci0tLSBhL2lvcy9ZYXZsby9TY3JlZW
+          4uc3dpZnQKKysrIGIvaW9zL1lhdmxvL1NjcmVlbi5zd2lmdApAQCAtMzYsMTEgKzM2LDE3IEBAIGZpbmFsIGNsYXNzIFNjcmVlbjogVUlWaWV3Q29udHJvbGxlciwgV0tOYXZpZ2F0aW9uRGVsZWdh
+          dGUsIFdLVUlEZWxlZ2F0ZSB7CiAgICAgICAgIHdlYi50cmFuc2xhdGVzQXV0b3Jlc2l6aW5nTWFza0ludG9Db25zdHJhaW50cyA9IGZhbHNlCiAgICAgICAgIHZpZXcuYWRkU3Vidmlldyh3ZWIpCi
+          AgICAgICAgIC8vIEtlZXBzIHRoZSBwYWdlIGNsZWFyIG9mIHRoZSBub3RjaCBhbmQgdGhlIGtleWJvYXJkLCBzbyBpdCBuZWVkcyB0byBrbm93IGFib3V0IG5laXRoZXIuCisgICAgICAgIGxldCBz
+          YWZlID0gdmlldy5zYWZlQXJlYUxheW91dEd1aWRlLCBrZXlib2FyZCA9IHZpZXcua2V5Ym9hcmRMYXlvdXRHdWlkZQorICAgICAgICAvLyBPciBlbHNlIGl0IGNvdW50cyB0aGUgc3RyaXAgYXQgdG
+          hlIGJvdHRvbSBvZiB0aGUgc2NyZWVuIHR3aWNlLCBvbmNlIGEga2V5Ym9hcmQgaGFzIGNvbWUgYW5kIGdvbmUuCisgICAgICAgIGtleWJvYXJkLnVzZXNCb3R0b21TYWZlQXJlYSA9IGZhbHNlCisg
+          ICAgICAgIGxldCBib3R0b20gPSB3ZWIuYm90dG9tQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogc2FmZS5ib3R0b21BbmNob3IpCisgICAgICAgIGJvdHRvbS5wcmlvcml0eSA9IC5kZWZhdWx0SG
+          lnaCAvLyBUaGUga2V5Ym9hcmQgZ29lcyBmaXJzdC4KICAgICAgICAgTlNMYXlvdXRDb25zdHJhaW50LmFjdGl2YXRlKFsKLSAgICAgICAgICAgIHdlYi50b3BBbmNob3IuY29uc3RyYWludChlcXVh
+          bFRvOiB2aWV3LnNhZmVBcmVhTGF5b3V0R3VpZGUudG9wQW5jaG9yKSwKLSAgICAgICAgICAgIHdlYi5sZWFkaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogdmlldy5zYWZlQXJlYUxheW91dE
+          d1aWRlLmxlYWRpbmdBbmNob3IpLAotICAgICAgICAgICAgd2ViLnRyYWlsaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogdmlldy5zYWZlQXJlYUxheW91dEd1aWRlLnRyYWlsaW5nQW5jaG9y
+          KSwKLSAgICAgICAgICAgIHdlYi5ib3R0b21BbmNob3IuY29uc3RyYWludChlcXVhbFRvOiB2aWV3LmtleWJvYXJkTGF5b3V0R3VpZGUudG9wQW5jaG9yKQorICAgICAgICAgICAgd2ViLnRvcEFuY2
+          hvci5jb25zdHJhaW50KGVxdWFsVG86IHNhZmUudG9wQW5jaG9yKSwKKyAgICAgICAgICAgIHdlYi5sZWFkaW5nQW5jaG9yLmNvbnN0cmFpbnQoZXF1YWxUbzogc2FmZS5sZWFkaW5nQW5jaG9yKSwK
+          KyAgICAgICAgICAgIHdlYi50cmFpbGluZ0FuY2hvci5jb25zdHJhaW50KGVxdWFsVG86IHNhZmUudHJhaWxpbmdBbmNob3IpLAorICAgICAgICAgICAgYm90dG9tLAorICAgICAgICAgICAgd2ViLm
+          JvdHRvbUFuY2hvci5jb25zdHJhaW50KGxlc3NUaGFuT3JFcXVhbFRvOiBrZXlib2FyZC50b3BBbmNob3IpCiAgICAgICAgIF0pCiAgICAgICAgIGFwcGx5VGhlbWUoKQogICAgICAgICBsZXQgY2Vu
+          dGVyID0gTm90aWZpY2F0aW9uQ2VudGVyLmRlZmF1bHQKZGlmZiAtLWdpdCBhL2lvcy9ZYXZsb1VJVGVzdHMvQXBwVGVzdHMuc3dpZnQgYi9pb3MvWWF2bG9VSVRlc3RzL0FwcFRlc3RzLnN3aWZ0Cm
+          luZGV4IDg2ZWZmNTAuLjgyNmE0MTIgMTAwNjQ0Ci0tLSBhL2lvcy9ZYXZsb1VJVGVzdHMvQXBwVGVzdHMuc3dpZnQKKysrIGIvaW9zL1lhdmxvVUlUZXN0cy9BcHBUZXN0cy5zd2lmdApAQCAtODMs
+          NiArODMsOCBAQCBmaW5hbCBjbGFzcyBBcHBUZXN0czogWENUZXN0Q2FzZSB7CiAgICAgICAgIHNlbmQoIkhpIHRoZXJlIiwgaW46IHBhZ2UpCiAgICAgICAgIF8gPSB3YWl0KGZvcjogdGV4dCgiWW
+          91IHNhaWQ6IEhpIHRoZXJlLiBUaGF0IGlzIGFsbC4iLCBpbjogcGFnZSkpCiAgICAgICAgIHBpY3R1cmUoImxpdmUgcmVwbHkiKQorICAgICAgICAvLyBXaXRoIHRoZSBrZXlib2FyZCBnb25lLCB0
+          aGVyZSBpcyBvbmx5IHRoZSBzdHJpcCBiZWxvdyB0aGUgcGFnZSB0aGF0IGlPUyBrZWVwcyBmb3IgaXRzZWxmLgorICAgICAgICBYQ1RBc3NlcnRUcnVlKHBhZ2Uud2FpdChmb3I6IFwuZnJhbWUubW
+          F4WSwgdG9FcXVhbDogYXBwLmZyYW1lLm1heFkgLSAzNCwgdGltZW91dDogNjApLCAiVGhlIHBhZ2UgZW5kcyBhdCBcKHBhZ2UuZnJhbWUubWF4WSkuIikKIAogICAgICAgICBzZW5kKCJXYWl0IGZv
+          ciBtZSIsIGluOiBwYWdlKQogICAgICAgICBfID0gd2FpdChmb3I6IHBhZ2UuYnV0dG9uc1siU3RvcCJdKQo=
+          CHANGE
+          git apply "$RUNNER_TEMP/change"
+          # Does the test notice what the app did wrong before?
+          if [ ${{ matrix.way }} = unfixed ]; then git checkout HEAD -- ios/Yavlo/Screen.swift; fi
+          git status --short
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -30,173 +60,67 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npm ci --prefix ios/test
+      - run: npx tsc -p ios/web
+      - run: node --test ios/test/*.test.ts
       - run: npx vite build ios/web
-      - name: Change the app and add the test
+      - name: Build for a real iPhone
+        if: matrix.way == 'iphone'
         working-directory: ios
         run: |
-          cat > "$RUNNER_TEMP/patch.py" <<'PATCH'
-          import sys,re
-          way=sys.argv[1]
-          def edit(path,*pairs):
-              t=open(path).read()
-              for a,b in pairs:
-                  assert t.count(a)==1,(path,t.count(a),a)
-                  t=t.replace(a,b)
-              open(path,'w').write(t)
-          open('Yavlo/Note.swift','w').write('''import os
-
-          func note(_ what: String) {
-              Logger(subsystem: "app.yavlo.ios", category: "experiment").notice("NOTE \\(what, privacy: .public)")
-          }
-          ''')
-          edit('Yavlo/Client.swift',
-            ('            self?.live.pause()\n            self?.endErrand()\n','            note("AWAY the time is up")\n            self?.live.pause()\n            self?.endErrand()\n'),
-            ('        if errand == .invalid { live.pause() }\n','        note("AWAY left, with \\(UIApplication.shared.backgroundTimeRemaining) seconds")\n        if errand == .invalid { live.pause() }\n'),
-            ('    func comeBack() {\n','    func comeBack() {\n        note("AWAY back")\n'))
-          edit('Yavlo/Screen.swift',
-            ('        applyTheme()\n        let center = NotificationCenter.default\n','''        applyTheme()
-                  let center = NotificationCenter.default
-                  for name in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidHideNotification, UIApplication.didBecomeActiveNotification] {
-                      center.addObserver(self, selector: #selector(measure), name: name, object: nil)
-                  }
-          '''),
-            ('    @objc private func leaveScreen() {','''    @objc private func measure(_ news: Notification) {
-                  let when = news.name.rawValue
-                  Task {
-                      try? await Task.sleep(for: .seconds(1))
-                      let page = try? await web.evaluateJavaScript("[innerHeight, visualViewport.height, visualViewport.offsetTop, document.documentElement.clientHeight].join(' ')")
-                      note("LAYOUT \\(when) web \\(web.frame) keyboard \\(view.keyboardLayoutGuide.layoutFrame) safe \\(view.safeAreaLayoutGuide.layoutFrame) insets \\(web.safeAreaInsets) \\(web.scrollView.adjustedContentInset) page \\(String(describing: page))")
-                  }
-              }
-
-              @objc private func leaveScreen() {'''))
-          if way=='keyboard':
-              edit('Yavlo/Screen.swift',
-                ('        NSLayoutConstraint.activate([\n','''        view.keyboardLayoutGuide.usesBottomSafeArea = false
-                  let rest = web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
-                  rest.priority = .defaultHigh
-                  NSLayoutConstraint.activate([
-                      rest,
-          '''),
-                ('            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)\n','            web.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)\n'))
-              edit('Yavlo.xcodeproj/xcshareddata/xcschemes/Yavlo.xcscheme',('<TestAction buildConfiguration = "Debug"','<TestAction buildConfiguration = "Debug" systemAttachmentLifetime = "keepNever"'))
-          PATCH
-          cat > YavloUITests/Experiment.swift <<'TEST'
-          import XCTest
-
-          final class Experiment: XCTestCase {
-              @MainActor func testTyping() throws {
-                  let environment = ProcessInfo.processInfo.environment
-                  guard let way = environment["YAVLO_WAY"], let server = environment["YAVLO_SERVERS"]?.split(separator: " ").last else { throw XCTSkip("Only for the experiment.") }
-                  continueAfterFailure = true
-                  var start = Date()
-                  func since() -> String { String(format: "%.1f", Date().timeIntervalSince(start)) }
-                  func say(_ what: String) { print("TYPED \(way) \(what)") }
-
-                  let app = XCUIApplication()
-                  app.launchEnvironment["YAVLO_PROFILE"] = environment["YAVLO_KEEP"] ?? "experiment-\(UUID().uuidString)"
-                  app.launch()
-                  say("launched after \(since())")
-                  let page = app.webViews.firstMatch, keyboard = app.keyboards.firstMatch
-                  let address = page.textFields["Server address"]
-                  say("page there: \(address.waitForExistence(timeout: 120)) after \(since())")
-
-                  func type(_ text: String, into box: XCUIElement) {
-                      let before = keyboard.exists
-                      box.tap()
-                      start = Date()
-                      var shown = "not waited for"
-                      if way != "at-once" { shown = keyboard.waitForExistence(timeout: 60) ? "after \(since())" : "never" }
-                      box.typeText(text)
-                      let at = since()
-                      var value = box.value as? String
-                      let limit = Date(timeIntervalSinceNow: 20)
-                      while value != text, Date() < limit {
-                          Thread.sleep(forTimeInterval: 0.2)
-                          value = box.value as? String
-                      }
-                      say("\(text) \(value == text ? "WHOLE" : "LOST, has \(value ?? "nothing")") after \(since()), typed after \(at), keyboard before: \(before), shown: \(shown), now: \(keyboard.exists), done: \(app.buttons["Done"].exists), box \(box.frame) page \(page.frame)")
-                  }
-
-                  type(String(server), into: address)
-                  page.buttons["Connect"].tap()
-                  let box = page.textViews["Message"]
-                  say("chat there: \(box.waitForExistence(timeout: 60)), box \(box.frame) page \(page.frame)")
-                  let fine = page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'make mistakes'")).firstMatch
-                  for n in 1...(Int(environment["YAVLO_COUNT"] ?? "") ?? 10) {
-                      let message = "Message \(n)"
-                      type(message, into: box)
-                      if n == 1 {
-                          for line in app.debugDescription.split(separator: "\n") where ["Window", "Keyboard", "Toolbar", "WebView", "Done", "Key,"].contains(where: { line.contains($0) }) { print("TREE \(line)") }
-                      }
-                      if box.value as? String != message {
-                          // Once more, so that it can go on.
-                          box.tap()
-                          Thread.sleep(forTimeInterval: 5)
-                          box.typeText(message)
-                          Thread.sleep(forTimeInterval: 2)
-                      }
-                      page.buttons["Send"].tap()
-                      let reply = page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You said: \(message). That is all.")).firstMatch
-                      say("reply there: \(reply.waitForExistence(timeout: 60)), box \(box.frame) fine \(fine.exists ? "\(fine.frame)" : "-") page \(page.frame) keyboard \(keyboard.exists)")
-                  }
-                  XCUIDevice.shared.press(.home)
-                  Thread.sleep(forTimeInterval: 3)
-                  app.activate()
-                  say("back: \(box.waitForExistence(timeout: 60)), box \(box.frame) fine \(fine.exists ? "\(fine.frame)" : "-") page \(page.frame)")
-              }
-          }
-          TEST
-          python3 "$RUNNER_TEMP/patch.py" ${{ matrix.way }}
-          git diff --stat
+          set +e
+          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
+          echo "RELEASE BUILD ended with $?"
       - name: Try
+        if: matrix.way != 'iphone'
         working-directory: ios
         env: { WAY: '${{ matrix.way }}' }
         run: |
           set +e
-          LOUD=1 node test/server.mjs 2> "$RUNNER_TEMP/loud" > "$RUNNER_TEMP/servers" &
+          node test/server.mjs > "$RUNNER_TEMP/servers" &
           until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
-          common=(-project Yavlo.xcodeproj -scheme Yavlo -parallel-testing-enabled NO -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/built")
-          xcodebuild build-for-testing -quiet "${common[@]}" 2>&1 | tail -40
           xcrun simctl bootstatus "$SIMULATOR"
-          busiest() { uptime; top -l 2 -n 18 -o cpu -stats command,cpu,mem | tail -19; }
+          export TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers")
+          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR"
+          xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
+          echo "TEST BUILD ended with $?"
+          grep -E "(error|warning):" "$RUNNER_TEMP/build" | sort -u | head -40
+          only=()
+          case $WAY in
+            calm) hogs=0 rounds=8;;
+            busy) hogs=6 rounds=8;;
+            swamped) hogs=18 rounds=4;;
+            unfixed) hogs=0 rounds=1 only=(-only-testing:YavloUITests/AppTests/testNewServer);;
+          esac
+          for ((n = 0; n < hogs; n++)); do yes > /dev/null & done
           try() {
-            TEST_RUNNER_YAVLO_WAY=$WAY TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers") xcodebuild test-without-building "${common[@]}" \
-              -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
-              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" -only-testing:YavloUITests/Experiment/testTyping > "$RUNNER_TEMP/$1.log" 2>&1
-            grep -E 'TYPED|TREE|error:|Test Case|TEST|Tap "Message|Type .Message|Press' "$RUNNER_TEMP/$1.log" | cut -c1-420
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$1.xcresult" --output-path "$RUNNER_TEMP/$1-shots" > /dev/null 2>&1
-            echo "FILES $(ls "$RUNNER_TEMP/$1-shots" | sed 's/.*[.]//' | sort | uniq -c | tr '\n' ' ')"
+            echo "MACHINE $WAY $1: $(uptime)"
+            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -test-iterations $2 ${only[@]+"${only[@]}"} \
+              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
+            echo "ROUND $WAY $1 ended with $?"
+            grep -E "^(Test Case .*(passed|failed|skipped)|.*error:|\*\* TEST|.*Test run with|✘|.*(recorded|failed after))" "$RUNNER_TEMP/$1.log" | sort | uniq -c | sort -rn | cut -c1-400 | head -60
           }
-          notes() { xcrun simctl spawn "$SIMULATOR" log show --last "$1" --style compact --predicate 'subsystem == "app.yavlo.ios"' | grep NOTE | cut -c1-500; }
-          shot() {
-            xcrun simctl io "$SIMULATOR" screenshot "$RUNNER_TEMP/$1.png" > /dev/null 2>&1
-            sips -Z 900 -s format jpeg -s formatOptions 60 "$RUNNER_TEMP/$1.png" --out "$RUNNER_TEMP/$1.jpg" > /dev/null
-            echo "PICTURE $1.png $(base64 -i "$RUNNER_TEMP/$1.jpg" | tr -d '\n')"
-          }
-          echo "MACHINE $(sysctl -n hw.ncpu hw.memsize | tr '\n' ' ')"; busiest
-          if [ "$WAY" = away ]; then
-            export TEST_RUNNER_YAVLO_KEEP=keep TEST_RUNNER_YAVLO_COUNT=1
-            try first
-            unset TEST_RUNNER_YAVLO_KEEP TEST_RUNNER_YAVLO_COUNT
-            xcrun simctl terminate "$SIMULATOR" app.yavlo.ios
-            echo "STEP open $(date -u +%T)"; SIMCTL_CHILD_YAVLO_PROFILE=keep xcrun simctl launch "$SIMULATOR" app.yavlo.ios
-            sleep 25; shot opened
-            echo "STEP leave $(date -u +%T)"; xcrun simctl launch "$SIMULATOR" com.apple.Preferences
-            sleep 75; shot elsewhere
-            echo "STEP back $(date -u +%T)"; SIMCTL_CHILD_YAVLO_PROFILE=keep xcrun simctl launch "$SIMULATOR" app.yavlo.ios
-            sleep 15; shot back
-            echo LOUD; cat "$RUNNER_TEMP/loud"
-            notes 15m
-            xcrun simctl spawn "$SIMULATOR" log show --last 4m --style compact --predicate 'process == "runningboardd" AND eventMessage CONTAINS "app.yavlo.ios"' | grep -iE 'suspend|expir|invalidat|role|state' | cut -c1-260 | tail -60
-          else
-            for busy in 0 6 18; do
-              for i in $(seq $busy); do yes > /dev/null & done
-              echo "BUSY $busy $(date -u +%T)"
-              (sleep 45; echo "DURING $busy"; busiest) &
-              try "busy$busy"
-              killall yes
-            done
-            notes 30m
-          fi
+          try first $rounds
+          echo "MACHINE $WAY last: $(uptime)"
+          pkill yes
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/first.xcresult" --output-path shots > /dev/null
+          cat shots/manifest.json | python3 -I -c '
+          import json,sys
+          seen={}
+          for test in json.load(sys.stdin):
+              for a in test["attachments"]:
+                  name=a["suggestedHumanReadableName"].split("_")[0]
+                  ending=a["exportedFileName"].split(".")[-1]
+                  print("FILES", test["testIdentifier"], a.get("repetitionNumber"), name, ending, a.get("isAssociatedWithFailure"))
+                  if ending!="png": continue
+                  key=(name, )
+                  seen[key]=seen.get(key,0)+1
+                  if seen[key]<=(6 if name=="instead" else 1): print("SHOW", name.replace(" ","-")+str(seen[key]), a["exportedFileName"])
+          ' > "$RUNNER_TEMP/files"
+          grep FILES "$RUNNER_TEMP/files" | sort | uniq -c | sort -rn | head -40
+          grep SHOW "$RUNNER_TEMP/files" | while read -r _ name file; do
+            sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
+            echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
+          done
+          echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
           true
