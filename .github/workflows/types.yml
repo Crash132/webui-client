@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# A finger on a reply that is being written, on iOS 18.5
+# Pasting a picture on iOS 18.5.
 name: iPhone on iOS 18 (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [grow18] }
+      matrix: { way: [paste18] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -554,6 +554,81 @@ jobs:
               }
           }
           END
+          cat > /tmp/paste.swift <<'END'
+
+              /// A picture that was copied in another app goes into the message box. Text in a chat can be picked and copied.
+              @MainActor func testPaste() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  let message = wait(for: page.textViews["Message"])
+                  let paste = app.descendants(matching: .any)["Paste"].firstMatch
+                  /// Everything in iOS's own menu.
+                  func menu() -> [String] { app.menuItems.allElementsBoundByIndex.map(\.label) }
+                  func copy(_ width: CGFloat, _ height: CGFloat) {
+                      let format = UIGraphicsImageRendererFormat()
+                      format.scale = 1
+                      UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image {
+                          UIColor.systemTeal.setFill()
+                          $0.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                          UIColor.systemPink.setFill()
+                          $0.fill(CGRect(x: 40, y: 40, width: 90, height: 120))
+                      }
+                  }
+                  copy(320, 200)
+                  print("NOTE copied: \(UIPasteboard.general.types) strings \(UIPasteboard.general.hasStrings) urls \(UIPasteboard.general.hasURLs)")
+                  message.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  message.press(forDuration: 1.5)
+                  sleep(3)
+                  print("NOTE offered for a picture: \(paste.exists) \(menu())")
+                  picture("paste is offered")
+                  if !paste.exists { message.press(forDuration: 1.5) }
+                  wait(for: paste).tap()
+                  _ = wait(for: button("Remove ", in: app))
+                  sleep(1)
+                  picture("pasted picture")
+                  message.typeText("Look")
+                  check(message, has: "Look")
+                  page.buttons["Send"].tap()
+                  let answer = wait(for: text("You said: Look", in: page))
+                  print("NOTE the server got: \(answer.label)")
+                  picture("pasted picture in a chat")
+
+                  // With words around it, those are meant.
+                  UIPasteboard.general.string = "Words from elsewhere"
+                  message.tap()
+                  sleep(2)
+                  message.press(forDuration: 1.5)
+                  wait(for: paste).tap()
+                  check(message, has: "Words from elsewhere")
+                  picture("pasted words")
+
+                  // Text in a chat is still only there to be copied.
+                  copy(10, 10)
+                  for _ in 0..<2 {
+                      answer.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 1.2)
+                      sleep(3)
+                      print("NOTE for text: \(menu()) paste \(paste.exists) keyboard \(app.keyboards.firstMatch.exists)")
+                      picture("text in a chat")
+                      if app.menuItems["Copy"].exists { break }
+                  }
+                  if app.menuItems["Copy"].exists { app.menuItems["Copy"].tap() }
+                  sleep(1)
+                  print("NOTE copied from the chat: \(UIPasteboard.general.string ?? "nothing")")
+                  picture("text copied")
+
+                  // In the search box, a picture would be lost.
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  let search = wait(for: page.textFields["Search chats"])
+                  search.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  copy(10, 10)
+                  search.press(forDuration: 1.5)
+                  sleep(3)
+                  print("NOTE for the search box: \(menu()) paste \(paste.exists)")
+                  picture("search box")
+              }
+          }
+          END
           cat > /tmp/patch.py <<'END'
           # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
           import sys
@@ -594,6 +669,8 @@ jobs:
           if way.startswith('edit'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/edit.swift').read()
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/shared.swift').read()
+          if way.startswith('paste'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/paste.swift').read()
           if way.startswith('share'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/share.swift').read()
           if way.startswith('later'):
@@ -998,7 +1075,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          grow18) only="-only-testing:YavloUITests/AppTests/testGrowing";;
+          paste18) only="-only-testing:YavloUITests/AppTests/testPaste";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
