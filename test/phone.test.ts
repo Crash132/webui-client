@@ -86,15 +86,16 @@ await store.start()
 await until('the list of chats', () => document.querySelectorAll('.sidebar .chat-title').length >= 2)
 await wait(50) // React hears of touches a moment after it has drawn all this.
 
-/** A finger that comes down on something and goes some way. */
-async function pull(target: Element, x: number, y: number, from = 200): Promise<void> {
-  const send = (type: string, share: number): void => {
+/** A finger that comes down on something and goes some way, in so many milliseconds. It may rest there before it leaves. */
+async function pull(target: Element, x: number, y: number, from = 200, took = 50, rested = 0): Promise<void> {
+  const send = (type: string, share: number, at = took * share): void => {
     const touch = { identifier: 1, clientX: from + x * share, clientY: 400 + y * share }
-    target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }))
+    const event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] })
+    target.dispatchEvent(Object.defineProperty(event, 'timeStamp', { value: at }))
   }
   send('touchstart', 0)
-  for (let step = 1; step <= 5; step++) { await wait(5); send('touchmove', step / 5) }
-  send('touchend', 1)
+  for (let step = 1; step <= 10; step++) { await wait(3); send('touchmove', step / 10) }
+  send('touchend', 1, took + rested)
 }
 
 test('a tap counts from the first moment on, and nothing is said to be missing by then', async () => {
@@ -120,6 +121,24 @@ test('a finger pulls the list of chats in and out, and picking a chat puts it aw
   await until('the list', listIsOpen)
   press('.chat-title', 'Dinner')
   await until('the chat', () => !listIsOpen() && document.querySelector('main')!.textContent!.includes('text of a1'))
+})
+
+test('a finger has to go some way, or be fast', async () => {
+  Object.defineProperty(find('.sidebar'), 'offsetWidth', { value: 320, configurable: true })
+  const comes = async (...how: [x: number, took: number, rested?: number]): Promise<boolean> => {
+    await pull(find('main'), how[0], 0, 200, how[1], how[2])
+    await wait(20)
+    if (!listIsOpen()) return false
+    press('[aria-label="Hide sidebar"]')
+    await until('the list to go', () => !listIsOpen())
+    return true
+  }
+  assert.equal(await comes(200, 400, 200), true)
+  assert.equal(await comes(80, 100), true, 'a flick')
+  assert.equal(await comes(80, 200), true, 'a gentle one')
+  assert.equal(await comes(80, 800), false, 'slow and short')
+  assert.equal(await comes(80, 100, 200), false, 'it thought better of it')
+  delete (find('.sidebar') as { offsetWidth?: number }).offsetWidth
 })
 
 test('a finger still counts when the words under it are replaced, as in a reply that is being written', async () => {

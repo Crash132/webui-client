@@ -42,7 +42,7 @@ type News = { artifact: string } & (
   | { type: 'refused'; site: string; why: Never }
   | { type: 'link'; url: string }
   | { type: 'print' }
-  | { type: 'finger'; step: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel'; x: number; y: number }
+  | { type: 'finger'; step: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel'; x: number; y: number; at: number }
   /** `status` is what the server answered with, 0 if it didn't, or nothing if it isn't about the server. */
   | { type: 'failed'; status?: number }
 )
@@ -146,10 +146,12 @@ function tellSites(from: Shown): void {
 }
 
 /** A finger from the edge of the screen landed on the artifact, but is for what is around it: see `pullBack` in lib/touch.ts. */
-function passOn({ step, x, y }: { step: string; x: number; y: number }): void {
+function passOn({ step, x, y, at }: { step: string; x: number; y: number; at: number }): void {
   const touch = { identifier: -1, clientX: x, clientY: y }
   const touches = step === 'touchstart' || step === 'touchmove' ? [touch] : []
-  document.querySelector('.artifact')?.dispatchEvent(Object.assign(new Event(step, { bubbles: true, cancelable: true }), { touches, changedTouches: [touch] }))
+  const event = Object.assign(new Event(step, { bubbles: true, cancelable: true }), { touches, changedTouches: [touch] })
+  // When it was there, and not when the page hears of it. That makes a difference to how fast it was.
+  document.querySelector('.artifact')?.dispatchEvent(Object.defineProperty(event, 'timeStamp', { value: at }))
 }
 
 function remember({ sites, saved }: Shown): void {

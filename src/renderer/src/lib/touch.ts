@@ -2,8 +2,10 @@
 
 /** How far a finger goes before it is clear what it is up to. */
 const SLOP = 9
-/** In pixels per millisecond: a flick counts however short it was. */
-const FLICK = 0.35
+/** How far it pulls something away, in pixels. A flick counts for as far as it would have got. */
+const FAR = 150
+/** That is as far as it gets in so many milliseconds at the speed with which it left. iOS itself reckons like that. */
+const GOES_ON = 500
 /** So close to the side a finger means the list, or the way back to the chat, even on a wide table that could be scrolled. */
 const EDGE = 24
 /** The way iOS itself moves such things. */
@@ -13,8 +15,8 @@ interface Gesture {
   /** Whether it is for this, once its direction is clear: 1 for right and down, -1 for left and up. */
   begin(direction: 1 | -1, target: Element, from: number): boolean
   move(distance: number): void
-  /** `flicked` is the direction of a finger that was still fast when it left. */
-  end(distance: number, flicked: 1 | -1 | 0): void
+  /** `aim` is how far it would have got. */
+  end(distance: number, aim: number): void
 }
 
 /**
@@ -32,12 +34,13 @@ function follow(area: HTMLElement, axis: 'x' | 'y', { begin, move, end }: Gestur
   let trail: { to: number; at: number }[] = []
   const over = new AbortController()
   const place = (touch: Touch): number => (axis === 'x' ? touch.clientX : touch.clientY)
+  const lately = (e: TouchEvent): typeof trail => trail.filter(({ at }) => e.timeStamp - at < 100)
   const mine = (e: TouchEvent): Touch | undefined => [...e.changedTouches].find((touch) => touch.identifier === touched?.id)
-  const stop = (distance = 0, flicked: 1 | -1 | 0 = 0): void => {
+  const stop = (distance = 0, aim = 0): void => {
     touched = null
     if (!going) return
     going = false
-    end(distance, flicked)
+    end(distance, aim)
   }
 
   const onStart = (e: TouchEvent): void => {
@@ -67,17 +70,18 @@ function follow(area: HTMLElement, axis: 'x' | 'y', { begin, move, end }: Gestur
       touched = { ...touched, x: touch.clientX, y: touch.clientY }
     }
     e.preventDefault()
-    trail = [...trail.filter(({ at }) => e.timeStamp - at < 100), { to: place(touch), at: e.timeStamp }]
+    trail = [...lately(e), { to: place(touch), at: e.timeStamp }]
     move(place(touch) - touched[axis])
   }
   const onEnd = (e: TouchEvent): void => {
     const touch = mine(e)
     if (!touch || !touched) return
     if (e.type === 'touchcancel') return stop()
-    const since = trail[0]
+    const [since] = lately(e)
     const speed = since ? (place(touch) - since.to) / Math.max(1, e.timeStamp - since.at) : 0
     if (going) e.preventDefault() // Otherwise it would also be a tap on whatever is there now.
-    stop(place(touch) - touched[axis], Math.abs(speed) < FLICK ? 0 : speed > 0 ? 1 : -1)
+    const distance = place(touch) - touched[axis]
+    stop(distance, distance + speed * GOES_ON)
   }
 
   area.addEventListener('touchstart', onStart, { passive: true })
@@ -127,9 +131,9 @@ export function pullList(workspace: HTMLElement, open: boolean, settle: (open: b
       return true
     },
     move: (distance) => draw(shown(distance)),
-    end(distance, flicked) {
+    end(_, aim) {
       draw(null)
-      settle(flicked ? flicked > 0 : shown(distance) > 0.5)
+      settle(shown(aim) > 0.5)
     }
   })
 }
@@ -160,9 +164,8 @@ export function pullBack(cover: HTMLElement, close: () => void): () => void {
   const unfollow = follow(cover, 'x', {
     begin: (direction, target, from) => direction > 0 && from <= EDGE && !frame && !target.closest('dialog, .panel, .shade'),
     move: (distance) => draw(Math.max(0, distance)),
-    end(distance, flicked) {
-      const gone = flicked ? flicked > 0 : distance > cover.offsetWidth / 3
-      if (gone) glide(distance, cover.offsetWidth, close)
+    end(distance, aim) {
+      if (aim > FAR) glide(distance, cover.offsetWidth, close)
       else glide(Math.max(0, distance), 0)
     }
   })
@@ -178,8 +181,8 @@ export function pullDown(sheet: HTMLElement, close: () => void): () => void {
   return follow(sheet, 'y', {
     begin: (direction, target) => direction > 0 && !scrolls(target, 'y', direction),
     move: (distance) => { sheet.style.transform = `translateY(${Math.max(0, distance)}px)` },
-    end(distance, flicked) {
-      if (flicked ? flicked > 0 : distance > sheet.offsetHeight / 3) return close()
+    end(_, aim) {
+      if (aim > FAR) return close()
       sheet.animate([{ transform: sheet.style.transform }, { transform: 'none' }], { duration: 250, easing: EASING })
       sheet.style.transform = ''
     }

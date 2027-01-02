@@ -6,12 +6,17 @@ import WebKit
 /// A finger that pulls something. In a web view, some recognizers of WebKit are done after a tenth of a second, such as the one
 /// for what a tap highlights. Any other recognizer would end there, and this one goes on.
 private final class Pull: UIPanGestureRecognizer {
-    /// When the finger last moved, in seconds since the iPhone was started. The app may only hear of it later.
-    private(set) var moved: TimeInterval = 0
+    /// When the finger last moved or left, in seconds since the iPhone was started. The app may only hear of it later.
+    private(set) var at: TimeInterval = 0
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        moved = event.timestamp
+        at = event.timestamp
         super.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        at = event.timestamp
+        super.touchesEnded(touches, with: event)
     }
 
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
@@ -42,7 +47,7 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var isClosed = false
     /// When someone last touched it or typed something, unless that has been used up.
     private var touched = Date.distantPast
-    /// Where a finger came down at the edge of the screen, and when; see `Pull.moved`.
+    /// Where a finger came down at the edge of the screen, and when; see `Pull.at`.
     private var fingerDown = (place: CGPoint.zero, at: TimeInterval.zero)
     /// Where the artifact's own page is, and not one that it has in a frame.
     private var frame: WKFrameInfo?
@@ -122,15 +127,17 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     /// From the edge of the screen, a finger pulls it away, back to the chat. What is around it moves along, so that is up to the page.
     @objc private func pull(_ finger: Pull) {
-        func tell(_ step: String, _ place: CGPoint) { self.tell(["type": "finger", "step": step, "x": place.x, "y": place.y]) }
+        func tell(_ step: String, _ place: CGPoint, _ at: TimeInterval) {
+            self.tell(["type": "finger", "step": step, "x": place.x, "y": place.y, "at": at * 1000])
+        }
         let place = finger.location(in: screen?.view)
         switch finger.state {
         case .began:
-            tell("touchstart", fingerDown.place)
-            tell("touchmove", place)
-        case .changed: tell("touchmove", place)
-        case .ended: tell("touchend", place)
-        default: tell("touchcancel", place)
+            tell("touchstart", fingerDown.place, fingerDown.at)
+            tell("touchmove", place, finger.at)
+        case .changed: tell("touchmove", place, finger.at)
+        case .ended: tell("touchend", place, finger.at)
+        default: tell("touchcancel", place, finger.at)
         }
     }
 
@@ -150,7 +157,7 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         guard let finger = finger as? Pull else { return false }
         let place = finger.location(in: screen?.view)
         // One that rests first is about to select text.
-        return place.x - fingerDown.place.x > abs(place.y - fingerDown.place.y) * 1.3 && finger.moved - fingerDown.at < 0.5
+        return place.x - fingerDown.place.x > abs(place.y - fingerDown.place.y) * 1.3 && finger.at - fingerDown.at < 0.5
     }
 
     /// Nothing in it scrolls before it is clear that the finger doesn't want that.
