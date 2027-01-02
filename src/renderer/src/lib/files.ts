@@ -10,7 +10,8 @@ async function shrink(file: File): Promise<Blob> {
   if (scale < 1 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
     const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale))
     canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    blob = await canvas.convertToBlob(file.type === 'image/jpeg' ? { type: 'image/jpeg', quality: 0.9 } : { type: 'image/png' })
+    // The camera of an iPhone saves photos as HEIC. As PNG they would be several times as large.
+    blob = await canvas.convertToBlob(/^image\/(jpeg|hei[cf])$/.test(file.type) ? { type: 'image/jpeg', quality: 0.9 } : { type: 'image/png' })
   }
   bitmap.close()
   return blob
