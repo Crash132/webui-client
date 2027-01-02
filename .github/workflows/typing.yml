@@ -1,5 +1,5 @@
 # Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
-# The dark theme and everyday use, with the right name of the chat.
+# Typing above the keyboard, and what comes of sharing.
 name: iPhone experiment (temporary)
 
 on:
@@ -17,7 +17,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix: { way: [dark2] }
+      matrix: { way: [edit26] }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -418,6 +418,92 @@ jobs:
               }
           }
           END
+          cat > /tmp/edit.swift <<'END'
+
+              /// What someone is about to type into stays above the keyboard, and a message has its buttons there too.
+              @MainActor func testEditing() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  for round in 1...2 {
+                      send((1...9).map(String.init).joined(separator: "\n") + "\nRound \(round)", in: page)
+                      _ = wait(for: text("Round \(round). That is all.", in: page))
+                  }
+                  sleep(2)
+                  picture("before")
+                  continueAfterFailure = true
+                  func tell(_ name: String, _ box: XCUIElement) {
+                      picture(name)
+                      let keyboard = app.keyboards.firstMatch
+                      let cancel = page.buttons["Cancel"].firstMatch
+                      print("NOTE \(name): box \(box.exists ? "\(box.frame)" : "gone") value \(box.exists ? String(describing: box.value) : ""), cancel \(cancel.exists ? "\(cancel.frame) \(cancel.isHittable)" : "gone"), keyboard \(keyboard.exists ? "\(keyboard.frame)" : "gone"), page \(page.frame)")
+                      if box.exists { XCTAssertLessThanOrEqual(box.frame.maxY, page.frame.maxY, "\(name): it is under the keyboard.") }
+                  }
+                  let edits = page.buttons.matching(NSPredicate(format: "label == 'Edit message'"))
+                  print("NOTE \(edits.count) messages to change, the last at \(edits.element(boundBy: edits.count - 1).frame)")
+                  edits.element(boundBy: edits.count - 1).tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  sleep(3)
+                  let message = page.textViews["Edit message"]
+                  tell("changing a message", message)
+                  message.typeText(" more")
+                  sleep(2)
+                  tell("changed", message)
+                  XCTAssertTrue((message.value as? String ?? "").hasSuffix("Round 2 more"))
+                  page.buttons["Cancel"].firstMatch.tap()
+                  sleep(3)
+                  tell("cancelled", message)
+
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me'")).firstMatch).tap()
+                  sleep(3)
+                  let instructions = page.textViews.matching(NSPredicate(format: "label CONTAINS 'Instructions'")).firstMatch
+                  print("NOTE instructions are there: \(instructions.exists), text views \(page.textViews.allElementsBoundByIndex.map(\.label))")
+                  if instructions.exists {
+                      tell("settings", instructions)
+                      instructions.tap()
+                      _ = wait(for: app.keyboards.firstMatch)
+                      sleep(3)
+                      tell("instructions", instructions)
+                  }
+              }
+          }
+          END
+          cat > /tmp/shared.swift <<'END'
+
+              /// What the app makes of iOS's answer once someone has shared something, or has thought better of it.
+              @MainActor func testShared() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  continueAfterFailure = true
+                  func copy(_ name: String) {
+                      let sheet = app.descendants(matching: .any)["ActivityListView"].firstMatch
+                      print("NOTE \(name): the sheet is there \(sheet.waitForExistence(timeout: 30))")
+                      sleep(3)
+                      picture(name)
+                      let copy = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+                      print("NOTE \(name): Copy is there \(copy.exists)")
+                      if copy.exists { copy.tap() }
+                      sleep(3)
+                      picture("after \(name)")
+                  }
+                  choose("Save as PDF…", in: app)
+                  sleep(8)
+                  picture("dropped")
+                  close(in: app)
+                  sleep(3)
+                  picture("after dropped")
+                  choose("Save as PDF…", in: app)
+                  copy("a PDF")
+                  app.buttons["Back to chat"].tap()
+                  _ = wait(for: app.textViews["Message"])
+                  wait(for: app.descendants(matching: .any)["Options for Make me a packing list"].firstMatch).tap()
+                  wait(for: app.buttons["Export"]).tap()
+                  copy("a chat")
+                  print("NOTE it says so: \(text("Chat exported.", in: app).waitForExistence(timeout: 10))")
+              }
+          }
+          END
           cat > /tmp/patch.py <<'END'
           # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
           import sys
@@ -450,6 +536,9 @@ jobs:
               s=s.replace(old,old+"""        print("NOTE the server got: \\(text("2048", in: page).label)")\n""")
           if way.startswith('dark'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
+          if way.startswith('edit'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/edit.swift').read()
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/shared.swift').read()
           if way.startswith('share'):
               end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/share.swift').read()
           if way.startswith('swipe'):
@@ -910,7 +999,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          dark2) only="-only-testing:YavloUITests/AppTests/testDark -only-testing:YavloUITests/AppTests/testEveryday";;
+          edit26) only="-only-testing:YavloUITests/AppTests/testEditing -only-testing:YavloUITests/AppTests/testShared";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
