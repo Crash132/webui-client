@@ -330,53 +330,55 @@ jobs:
 
               nonisolated(unsafe) static var edge = "web"
 
-              /// Which finger from the edge of the screen is noticed, with its recognizer on the artifact or on the screen.
-              @MainActor func testSwipes() throws {
-                  for way in ["web", "screen"] {
-                      Self.edge = way
-                      continueAfterFailure = false
-                      let app = try connectToArtifacts()
-                      wait(for: app.buttons["Make me a packing list"]).tap()
-                      continueAfterFailure = true
-                      let tries: [(CGFloat, TimeInterval, Bool)] = [(0, 0.1, false), (0, 0, false), (0, 0.1, true), (0, 0.5, false), (0.005, 0.1, false), (0.02, 0.1, false)]
-                      for (x, hold, isSlow) in tries {
-                          let name = "\(way) from \(x) after \(hold) slow \(isSlow)"
-                          wait(for: button("Packing list", in: app)).tap()
-                          _ = wait(for: app.staticTexts["Item 1 on the list"])
-                          sleep(2)
-                          print("NOTE \(name) begins")
-                          app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
-                              .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: isSlow ? .slow : .default, thenHoldForDuration: 0)
-                          let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 8)
-                          print("NOTE \(name): gone \(gone)")
-                          if !gone {
-                              picture(name)
-                              app.buttons["Back to chat"].tap()
-                          }
-                          sleep(1)
-                      }
-                      // On the app's own part of the same screen.
+              /// Which finger from the edge of the screen is noticed: as it was, when nothing may get in its way, and on the screen instead.
+              @MainActor func testSwipesAsBefore() throws { try swipes("web") }
+              @MainActor func testSwipesForSure() throws { try swipes("sure") }
+              @MainActor func testSwipesOnTheScreen() throws { try swipes("screen") }
+
+              @MainActor private func swipes(_ way: String) throws {
+                  Self.edge = way
+                  continueAfterFailure = false
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  continueAfterFailure = true
+                  let tries: [(CGFloat, TimeInterval, Bool)] = [(0, 0.1, false), (0, 0, false), (0, 0.1, true), (0, 0.5, false), (0.005, 0.1, false), (0.02, 0.1, false)]
+                  for (x, hold, isSlow) in tries {
+                      let name = "\(way) from \(x) after \(hold) slow \(isSlow)"
                       wait(for: button("Packing list", in: app)).tap()
                       _ = wait(for: app.staticTexts["Item 1 on the list"])
                       sleep(2)
-                      let bar = app.buttons["Back to chat"].frame.midY
-                      app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 1, dy: bar))
-                          .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 360, dy: bar)))
+                      print("NOTE \(name) begins")
+                      app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+                          .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: isSlow ? .slow : .default, thenHoldForDuration: 0)
                       let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 8)
-                      print("NOTE \(way) in the bar: gone \(gone)")
-                      if gone { wait(for: button("Packing list", in: app)).tap() }
-
-                      choose("Save as PDF…", in: app)
-                      sleep(8)
-                      picture("PDF")
-                      print("NOTE a way to close it: \(app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).count)")
-                      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-                      sleep(3)
-                      picture("after a tap above it")
-                      print("NOTE the sheet is there: \(app.descendants(matching: .any)["ActivityListView"].firstMatch.exists)")
-                      app.buttons["Back to chat"].tap()
-                      print("NOTE back in the chat: \(app.textViews["Message"].waitForExistence(timeout: 20))")
+                      print("NOTE \(name): gone \(gone)")
+                      if !gone {
+                          picture(name)
+                          app.buttons["Back to chat"].tap()
+                      }
+                      sleep(1)
                   }
+                  // On the app's own part of the same screen.
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  sleep(2)
+                  let bar = app.buttons["Back to chat"].frame.midY
+                  app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 1, dy: bar))
+                      .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 360, dy: bar)))
+                  let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 8)
+                  print("NOTE \(way) in the bar: gone \(gone)")
+                  if gone { wait(for: button("Packing list", in: app)).tap() }
+
+                  choose("Save as PDF…", in: app)
+                  sleep(8)
+                  picture("PDF")
+                  print("NOTE a way to close it: \(app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).count)")
+                  app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+                  sleep(3)
+                  picture("after a tap above it")
+                  print("NOTE the sheet is there: \(app.descendants(matching: .any)["ActivityListView"].firstMatch.exists)")
+                  app.buttons["Back to chat"].tap()
+                  print("NOTE back in the chat: \(app.textViews["Message"].waitForExistence(timeout: 20))")
               }
           }
           END
@@ -445,7 +447,11 @@ jobs:
               edit('ios/Yavlo/Artifact.swift',
                 ('import UIKit\n','import UIKit\nimport UIKit.UIGestureRecognizerSubclass\n'),
                 ('final class Artifact: NSObject','''final class LoggedEdge: UIScreenEdgePanGestureRecognizer {
+              private var last = -1, moves = 0
               private func log(_ what: String, _ touches: Set<UITouch>) {
+                  moves = what == "moved" ? moves + 1 : 0
+                  if what == "moved", moves > 3, last == state.rawValue { return }
+                  last = state.rawValue
                   NSLog("YAVLO edge %@ at %@ state %d", what, touches.first.map { NSCoder.string(for: $0.location(in: nil)) } ?? "?", state.rawValue)
               }
               override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesBegan(touches, with: event); log("began", touches) }
@@ -454,7 +460,7 @@ jobs:
               override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { super.touchesCancelled(touches, with: event); log("cancelled", touches) }
               override func reset() { NSLog("YAVLO edge reset in state %d", state.rawValue); super.reset() }
               override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
-                  let can = super.canBePrevented(by: other)
+                  let can = ProcessInfo.processInfo.environment["YAVLO_EDGE"] == "web" && super.canBePrevented(by: other)
                   NSLog("YAVLO edge can be prevented by %@: %d", String(describing: type(of: other)), can ? 1 : 0)
                   return can
               }
@@ -855,7 +861,7 @@ jobs:
           case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
           sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
           case "$WAY" in
-          swipe) only="-only-testing:YavloUITests/AppTests/testSwipes";;
+          swipe) only="-only-testing:YavloUITests/AppTests/testSwipesAsBefore -only-testing:YavloUITests/AppTests/testSwipesForSure -only-testing:YavloUITests/AppTests/testSwipesOnTheScreen";;
           esac
           echo "ROUND 1 begins $(date -u +%T)"
           xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
@@ -877,7 +883,7 @@ jobs:
             echo "TAPS, AS WEBKIT SEES THEM"
             logs 'process == "Yavlo" AND subsystem == "com.apple.WebKit" AND category IN {"ViewGestures", "TextInput", "TextInteraction"}' 220 260
             echo "WHAT MY CODE SAYS"
-            logs 'process == "Yavlo" AND eventMessage BEGINSWITH "YAVLO "' 700 200
+            logs 'process == "Yavlo" AND eventMessage BEGINSWITH "YAVLO "' 700 900
             echo "CONNECTIONS"
             logs 'process == "Yavlo" AND subsystem IN {"com.apple.CFNetwork", "com.apple.network"}' 260 260
           fi
