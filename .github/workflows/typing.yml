@@ -1,4 +1,4 @@
-# Temporary: does the iPhone app's new code compile, and what keeps a simulator busy after its start? To be deleted again.
+# Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
 name: iPhone experiment (temporary)
 
 on:
@@ -9,73 +9,93 @@ permissions:
   contents: read
 
 jobs:
-  compile:
-    runs-on: macos-26
-    timeout-minutes: 30
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
-      - run: npx vite build ios/web
-      - name: Compile
-        working-directory: ios
-        run: |
-          set +e
-          xcodebuild build -quiet -project Yavlo.xcodeproj -scheme Yavlo -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/release" 2>&1
-          echo "RELEASE ended with $?"
-          grep -E "(error|warning):" "$RUNNER_TEMP/release" | sort -u | head -60
-          xcodebuild build-for-testing -quiet -project Yavlo.xcodeproj -scheme Yavlo -destination 'generic/platform=iOS Simulator' > "$RUNNER_TEMP/test" 2>&1
-          echo "TESTS ended with $?"
-          grep -E "(error|warning):" "$RUNNER_TEMP/test" | sort -u | head -60
-          true
-  calm:
+  rehearsal:
     name: ${{ matrix.way }}
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 60
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { way: less, on: macos-26 }
-          - { way: ios18, on: macos-15 }
+      matrix: { way: [one, two] }
     steps:
-      - name: Watch
+      - uses: actions/checkout@v7
+      - run: |
+          id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
+          xcrun simctl boot "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm ci --prefix ios/test
+      - run: npx vite build ios/web
+      - name: Try
+        working-directory: ios
         env: { WAY: '${{ matrix.way }}' }
         run: |
           set +e
-          ls -d /Applications/Xcode*.app; xcodebuild -version
-          xcrun simctl list runtimes
-          if [ "$WAY" = ios18 ]; then
-            id=$(xcrun simctl list devices available | awk '/^-- iOS 18/ {on=1; next} /^--/ {on=0} on' | sed -nE 's/^ +iPhone 16 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
-          else
-            id=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 17 \(([0-9A-F-]+)\).*/\1/p' | tail -1)
-          fi
-          xcrun simctl list devices available | grep -B30 "$id" | grep -E "^--|$id" | tail -2
-          echo "BOOT $(date -u +%T)"
-          xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id" > /dev/null
-          echo "BOOTED $(date -u +%T)"
-          ps -axo pcpu,comm | sort -nr | head -30 | sed 's/^/PS /'
-          if [ "$WAY" = less ]; then
-            xcrun simctl spawn "$id" launchctl print system 2>/dev/null | grep -E "com.apple.(apsd|chronod|healthd|softwareupdate|assistantd|mobileassetd|siri|triald|diagnosticd|Spotlight|duet)" | head -40 | sed 's/^/PRINT /'
-            for s in apsd chronod healthd softwareupdateservicesd mobileassetd assistantd siriinferenced triald duetexpertd amsengagementd BackgroundShortcutRunner modelcatalogd spotlightknowledged; do
-              for d in system user/$(id -u) gui/$(id -u); do
-                xcrun simctl spawn "$id" launchctl bootout "$d/com.apple.$s" > out 2>&1; echo "BOOTOUT $d/com.apple.$s $? $(head -c 120 out)"
-              done
+          node test/server.mjs > "$RUNNER_TEMP/servers" &
+          until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
+          export TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers")
+          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
+          echo "BUILD begins $(date -u +%T)"
+          xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
+          echo "TEST BUILD ended with $? at $(date -u +%T)"
+          grep -E "(error|warning):" "$RUNNER_TEMP/build" | grep -v "not stripping binary" | sort -u | head -40
+
+          calm() {  # Waits until starting something in the simulator is quick, three times in a row.
+            began=$SECONDS; quick=0
+            while [ $quick -lt 3 ] && [ $((SECONDS - began)) -lt 540 ]; do
+              before=$SECONDS; xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null 2>&1; took=$((SECONDS - before))
+              if [ $took -le 2 ]; then quick=$((quick + 1)); else quick=0; fi
+              echo "SPAWN $(date -u +%T) ${took}s"
+              sleep 10
             done
-          fi
-          for ((i = 0; i < 28; i++)); do
-            begin=$(date +%s)
-            top -l 2 -s 3 -n 8 -o cpu -stats command,cpu > "$RUNNER_TEMP/top"
-            last=$(awk '/^Processes:/ {n++} n == 2' "$RUNNER_TEMP/top")
-            before=$(date +%s)
-            xcrun simctl spawn "$id" launchctl version > /dev/null 2>&1
-            took=$(($(date +%s) - before))
-            echo "SAMPLE $(date -u +%T) $(grep '^CPU usage' <<< "$last") spawn ${took}s | $(tail -n 8 <<< "$last" | awk '{printf "%s %s, ", $1, $NF}')"
-            sleep $((15 - ($(date +%s) - begin) > 0 ? 15 - ($(date +%s) - begin) : 1))
+            echo "CALM after $((SECONDS - began))s: $(top -l 2 -s 2 -n 5 -o cpu -stats command,cpu | awk '/^Processes:/ {n++} n == 2' | grep -vE "^(Processes|Load|Shared|MemReg|PhysMem|VM|Networks|Disks|$)" | tr '\n' ' ')"
+          }
+          fresh() {
+            xcrun simctl shutdown "$SIMULATOR"; xcrun simctl erase "$SIMULATOR"; xcrun simctl boot "$SIMULATOR"
+            xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          }
+          pictures() {  # Of a result, those with a name like this.
+            rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
+            python3 -I -c '
+          import json,sys
+          for test in json.load(open("shots/manifest.json")):
+              for a in test["attachments"]:
+                  name=a["suggestedHumanReadableName"].rsplit("_",2)[0]
+                  if a["exportedFileName"].endswith("png") and sys.argv[1] in name: print(a["exportedFileName"], test["testIdentifier"].split("/")[-1].strip("()")+"-"+name.replace(" ","-"))
+          ' "$2" | while read -r file name; do
+              sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
+              echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
+            done
+          }
+          round() {
+            echo "ROUND $1 begins $(date -u +%T)"
+            xcodebuild test-without-building $options -parallel-testing-enabled NO -collect-test-diagnostics never \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+              -resultBundlePath "$RUNNER_TEMP/$1.xcresult" > "$RUNNER_TEMP/$1.log" 2>&1
+            code=$?
+            echo "ROUND $1 ended with $code at $(date -u +%T)"
+            grep -E "^(NOTE|Test Case)|error:|✘|Test run with|skipped" "$RUNNER_TEMP/$1.log" | cut -c1-700
+          }
+
+          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          echo "BOOTED $(date -u +%T)"
+          n=0
+          while [ $SECONDS -lt 1800 ]; do
+            n=$((n + 1))
+            [ $n -gt 1 ] && fresh
+            calm
+            round "round$n"
+            if [ $code -ne 0 ] || { [ $n = 1 ] && [ "$WAY" = one ]; }; then
+              echo "STEPS of round $n"; grep -E "^ +t = " "$RUNNER_TEMP/round$n.log" | cut -c1-210
+              pictures "$RUNNER_TEMP/round$n.xcresult" "$([ $n = 1 ] || echo instead)"
+            fi
+            rm -rf "$RUNNER_TEMP/round$n.xcresult"
           done
-          ps -axo pcpu,args | sort -nr | head -12 | cut -c1-200 | sed 's/^/PS /'
+          echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
+          tail -n +2 $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | head -1) 2>/dev/null | head -c 9000
+          true
