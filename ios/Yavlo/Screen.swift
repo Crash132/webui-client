@@ -179,8 +179,6 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
         return await withCheckedContinuation {
             sharing = $0
             front.present(sheet, animated: true)
-            // iOS shows nothing while something else is coming or going, and then says nothing either.
-            if sheet.presentingViewController == nil { endSharing(false) }
         }
     }
 
