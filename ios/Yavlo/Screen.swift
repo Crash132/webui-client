@@ -74,7 +74,6 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             end
         ])
-        applyTheme()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(leaveScreen), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -87,6 +86,12 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
             UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification
         ] { center.removeObserver(web, name: news, object: nil) }
         web.load(URLRequest(url: PageFiles.start))
+    }
+
+    /// The first time that there is a window.
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        applyTheme()
     }
 
     @objc private func leaveScreen() { bridge.leaveScreen() }
@@ -102,9 +107,9 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, UIScro
         UIView.animate(withDuration: duration, delay: 0, options: .init(rawValue: curve << 16)) { self.view.layoutIfNeeded() }
     }
 
-    /// The page goes by `prefers-color-scheme`, which follows this.
+    /// The page goes by `prefers-color-scheme`, which follows this, as does all that iOS shows here, such as the clock.
     func applyTheme() {
-        overrideUserInterfaceStyle = switch store.theme {
+        view.window?.overrideUserInterfaceStyle = switch store.theme {
         case "light": .light
         case "dark": .dark
         default: .unspecified
