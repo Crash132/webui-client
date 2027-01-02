@@ -2,15 +2,13 @@ import SwiftUI
 
 @main
 struct YavloApp: App {
-    private let screen = Screen()
-
     var body: some Scene {
-        WindowGroup { ScreenView(screen: screen).ignoresSafeArea() }
+        WindowGroup { ScreenView().ignoresSafeArea() }
     }
 }
 
 private struct ScreenView: UIViewControllerRepresentable {
-    let screen: Screen
-    func makeUIViewController(context: Context) -> Screen { screen }
+    // Not any earlier, such as in `YavloApp`: that is made before iOS has set up the application, and a web view needs it.
+    func makeUIViewController(context: Context) -> Screen { Screen() }
     func updateUIViewController(_ screen: Screen, context: Context) {}
 }

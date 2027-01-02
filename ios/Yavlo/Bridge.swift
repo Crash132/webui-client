@@ -16,7 +16,6 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         client.onSignedOut = { [weak self] in self?.screen?.tell("signed-out", $0) }
     }
 
-    // WebKit also has an `async` form of this, but that can hand over the reply on another thread, which ends the app.
     func userContentController(
         _ controller: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
