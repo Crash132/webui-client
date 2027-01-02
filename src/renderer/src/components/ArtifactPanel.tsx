@@ -99,7 +99,8 @@ function Page({ title }: { title: string }) {
     const observer = new ResizeObserver(place)
     observer.observe(box)
     addEventListener('resize', place)
-    return () => { observer.disconnect(); removeEventListener('resize', place) }
+    addEventListener('pulled', place)
+    return () => { observer.disconnect(); removeEventListener('resize', place); removeEventListener('pulled', place) }
   }, [box, covered])
 
   useEffect(() => {

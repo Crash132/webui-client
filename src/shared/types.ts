@@ -155,8 +155,6 @@ export type ArtifactNews = { key: string } & (
   | { type: 'link'; url: string }
   /** It wants to be printed. On the desktop, that happens without us. */
   | { type: 'print' }
-  /** A finger pulled it away from the edge of the screen, back to the chat. Only on a phone. */
-  | { type: 'back' }
   | { type: 'failed'; message: string }
 )
 

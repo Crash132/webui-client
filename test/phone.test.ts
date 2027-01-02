@@ -21,7 +21,8 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   getSelection: () => ({ isCollapsed: true }), getComputedStyle: window.getComputedStyle.bind(window),
   addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window),
-  dispatchEvent: window.dispatchEvent.bind(window)
+  dispatchEvent: window.dispatchEvent.bind(window),
+  requestAnimationFrame: window.requestAnimationFrame.bind(window), cancelAnimationFrame: window.cancelAnimationFrame.bind(window)
 })
 window.HTMLElement.prototype.scrollTo = () => {}
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
@@ -189,16 +190,16 @@ test('an artifact covers the chat, with everything about it in one menu', async 
   await until('the chat', () => !document.querySelector('.artifact'))
   assert.equal(server.artifactView.shown, null)
 
-  // From the edge of the screen it goes back, whether that is the artifact's own page or what is around it.
+  // From the edge of the screen it goes back. The artifact's own page moves along.
   press('.artifact-card')
-  await until('the page', () => server.artifactView.shown)
-  server.artifactView.emit({ key: server.artifactView.key, type: 'back' })
+  await until('the page', () => document.querySelector('.artifact-page') && server.artifactView.shown)
+  server.artifactView.placed = null
+  const moving = pull(find('.artifact'), 150, 0, 10)
+  await until('the pull', () => document.querySelector('.workspace.pulled'))
+  assert.ok(server.artifactView.placed)
+  await moving
   await until('the chat', () => !document.querySelector('.artifact'))
-  store.listArtifacts()
-  await until('the list', () => document.querySelector('.artifact'))
-  await pull(find('.artifact'), 150, 0, 10)
-  await until('the chat', () => !document.querySelector('.artifact'))
-  assert.equal(listIsOpen(), false)
+  assert.deepEqual([listIsOpen(), document.querySelector('.pulled'), server.artifactView.shown], [false, null, null])
 })
 
 test('someone who comes back after iOS ended the app goes on where they were', async () => {

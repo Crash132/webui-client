@@ -106,6 +106,9 @@ input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select {
    What is behind both has the color of the page. */
 body:has(.artifact-page), .artifact:has(.artifact-page) { background: none; }
 .workspace.covered > main { transition: none; }
+/* A finger pulls it away, and there is the chat. */
+.workspace.covered.pulled > .artifact { transform: translateX(var(--pulled)); box-shadow: 0 0 24px #0003; }
+.workspace.covered.pulled > main { visibility: visible; clip-path: inset(0 calc(100% - var(--pulled)) 0 0); }
 .artifact { padding: 0 var(--safe-right) max(0px, var(--safe-bottom) - 12px) var(--safe-left); }
 .workspace.covered .artifact .top { padding-inline: 6px; }
 .artifact h2 { font-size: 1.06em; margin: 0 2px; }

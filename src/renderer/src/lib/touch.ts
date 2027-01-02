@@ -120,22 +120,54 @@ export function pullList(workspace: HTMLElement, open: boolean, settle: (open: b
   })
 }
 
-function pullAway(thing: HTMLElement, axis: 'x' | 'y', begin: Gesture['begin'], close: () => void): () => void {
-  return follow(thing, axis, {
-    begin,
-    move: (distance) => { thing.style.transform = `translate${axis.toUpperCase()}(${Math.max(0, distance)}px)` },
+/**
+ * From the edge, a finger pulls what covers the chat away from it. An artifact's own page is in a view of its own, which
+ * hears about that from `pulled`.
+ */
+export function pullBack(cover: HTMLElement, close: () => void): () => void {
+  const workspace = cover.parentElement!
+  let frame = 0
+  const draw = (distance: number): void => {
+    workspace.classList.toggle('pulled', distance > 0)
+    workspace.style.setProperty('--pulled', `${distance}px`)
+    dispatchEvent(new Event('pulled'))
+  }
+  /** The rest of the way, once the finger is gone. */
+  function glide(from: number, to: number, then = (): void => {}): void {
+    const start = performance.now()
+    const step = (): void => {
+      const left = Math.max(0, 1 - (performance.now() - start) / 250) ** 3
+      draw(to + (from - to) * left)
+      frame = left ? requestAnimationFrame(step) : 0
+      if (!left) then()
+    }
+    step()
+  }
+  const unfollow = follow(cover, 'x', {
+    begin: (direction, target, from) => direction > 0 && from <= EDGE && !frame && !target.closest('dialog, .panel, .shade'),
+    move: (distance) => draw(Math.max(0, distance)),
     end(distance, flicked) {
-      if (flicked ? flicked > 0 : distance > (axis === 'x' ? thing.offsetWidth : thing.offsetHeight) / 3) return close()
-      thing.animate([{ transform: thing.style.transform }, { transform: 'none' }], { duration: 250, easing: EASING })
-      thing.style.transform = ''
+      const gone = flicked ? flicked > 0 : distance > cover.offsetWidth / 3
+      if (gone) glide(distance, cover.offsetWidth, close)
+      else glide(Math.max(0, distance), 0)
     }
   })
+  return () => {
+    unfollow()
+    cancelAnimationFrame(frame)
+    draw(0)
+  }
 }
 
 /** Something that came up from below goes back there when it is pulled down. */
-export const pullDown = (sheet: HTMLElement, close: () => void): (() => void) =>
-  pullAway(sheet, 'y', (direction, target) => direction > 0 && !scrolls(target, 'y', direction), close)
-
-/** From the edge, a finger gets out of the way what covers the chat. An artifact's own page is not in this one; see ios/Yavlo/Artifact.swift. */
-export const pullBack = (cover: HTMLElement, close: () => void): (() => void) =>
-  pullAway(cover, 'x', (direction, _, from) => direction > 0 && from <= EDGE, close)
+export function pullDown(sheet: HTMLElement, close: () => void): () => void {
+  return follow(sheet, 'y', {
+    begin: (direction, target) => direction > 0 && !scrolls(target, 'y', direction),
+    move: (distance) => { sheet.style.transform = `translateY(${Math.max(0, distance)}px)` },
+    end(distance, flicked) {
+      if (flicked ? flicked > 0 : distance > sheet.offsetHeight / 3) return close()
+      sheet.animate([{ transform: sheet.style.transform }, { transform: 'none' }], { duration: 250, easing: EASING })
+      sheet.style.transform = ''
+    }
+  })
+}

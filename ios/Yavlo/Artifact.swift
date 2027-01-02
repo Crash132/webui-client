@@ -14,7 +14,7 @@ import WebKit
 /// - Its files come with a policy. WebKit keeps to that, and says what it was that it stopped.
 /// - A list of rules stops whatever that doesn't cover, such as looking up names.
 /// - The web view has no other way out than the gate, which also makes sure that a name leads out to the internet.
-final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, UIGestureRecognizerDelegate {
     let web: WKWebView
     /// What its dialogs and files are shown on.
     weak var screen: Screen?
@@ -70,6 +70,7 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.scrollView.contentInsetAdjustmentBehavior = .never
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pull))
         edge.edges = .left
+        edge.delegate = self
         web.addGestureRecognizer(edge)
         #if DEBUG
         web.isInspectable = true
@@ -101,19 +102,20 @@ final class Artifact: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.removeFromSuperview()
     }
 
-    /// From the edge of the screen, a finger pulls it away, back to the chat.
+    /// From the edge of the screen, a finger pulls it away, back to the chat. What is around it moves along, so that is up to the page.
     @objc private func pull(_ finger: UIScreenEdgePanGestureRecognizer) {
-        let width = web.bounds.width
-        let distance = max(0, finger.translation(in: web.superview).x)
-        func slide(to distance: CGFloat, _ then: @escaping () -> Void = {}) {
-            UIView.animate(withDuration: 0.25, delay: 0, options: .curveEaseOut) { self.web.transform = .init(translationX: distance, y: 0) } completion: { _ in then() }
-        }
+        let place = finger.location(in: screen?.view)
         switch finger.state {
-        case .began, .changed: web.transform = .init(translationX: distance, y: 0)
-        // A flick counts for more than the way it went.
-        case .ended where distance + finger.velocity(in: web.superview).x / 4 > width / 3: slide(to: width) { self.tell(["type": "back"]) }
-        default: slide(to: 0)
+        case .began: tell(["type": "finger", "step": "touchstart", "x": 0, "y": place.y])
+        case .changed: tell(["type": "finger", "step": "touchmove", "x": place.x, "y": place.y])
+        case .ended: tell(["type": "finger", "step": "touchend", "x": place.x, "y": place.y])
+        default: tell(["type": "finger", "step": "touchcancel", "x": place.x, "y": place.y])
         }
+    }
+
+    /// Nothing in it scrolls before it is clear that the finger doesn't want that.
+    func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other is UIPanGestureRecognizer
     }
 
     // MARK: - Messages

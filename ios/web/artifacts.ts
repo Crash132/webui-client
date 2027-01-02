@@ -42,7 +42,7 @@ type News = { artifact: string } & (
   | { type: 'refused'; site: string; why: Never }
   | { type: 'link'; url: string }
   | { type: 'print' }
-  | { type: 'back' }
+  | { type: 'finger'; step: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel'; x: number; y: number }
   /** `status` is what the server answered with, 0 if it didn't, or nothing if it isn't about the server. */
   | { type: 'failed'; status?: number }
 )
@@ -145,6 +145,13 @@ function tellSites(from: Shown): void {
   }, 150)
 }
 
+/** A finger from the edge of the screen landed on the artifact, but is for what is around it: see `pullBack` in lib/touch.ts. */
+function passOn({ step, x, y }: { step: string; x: number; y: number }): void {
+  const touch = { identifier: -1, clientX: x, clientY: y }
+  const touches = step === 'touchstart' || step === 'touchmove' ? [touch] : []
+  document.querySelector('.artifact')?.dispatchEvent(Object.assign(new Event(step, { bubbles: true, cancelable: true }), { touches, changedTouches: [touch] }))
+}
+
 function remember({ sites, saved }: Shown): void {
   const those = (choice: Site['choice']): string[] => [...sites.values()].filter((site) => site.choice === choice).map((site) => site.name)
   const { [saved.artifact]: _, ...others } = choices
@@ -159,7 +166,8 @@ listen<News>('artifact')((news) => {
   const { key } = from
   if (news.type === 'blocked') return void notice(from, news.url)
   if (news.type === 'link') return tell({ key, type: 'link', url: news.url })
-  if (news.type === 'print' || news.type === 'back') return tell({ key, type: news.type })
+  if (news.type === 'print') return tell({ key, type: 'print' })
+  if (news.type === 'finger') return passOn(news)
   // Only the artifact's own page knows its address.
   if (news.type === 'connect') return news.path.startsWith(from.path) ? tell({ key, type: 'connect', page: news.page }) : undefined
   if (news.type === 'message') {
