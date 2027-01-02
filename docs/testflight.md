@@ -48,7 +48,7 @@ A build runs for 90 days. Its number is the number of the workflow's run. The ve
 
 ## Without GitHub
 
-A Mac with Xcode 26 can do the same:
+A Mac with Xcode 27 can do the same:
 
 ```bash
 npm ci
@@ -72,6 +72,8 @@ open ios/Yavlo.xcodeproj
   higher number than the one before.
 - **"Your team has no devices from which to generate a provisioning profile"**, in Xcode: connect an iPhone to the Mac
   once and choose it next to the name of the app. Xcode then adds it to your account.
+- **"Sandbox: rsync … deny"**, in Xcode: **User Script Sandboxing** is on. Xcode can turn it on when you let it update the
+  project to recommended settings. Set it back to **No** in the project's **Build Settings**.
 - **"A required agreement is missing or has expired"**: sign in at <https://developer.apple.com/account> and accept the
   new agreement.
 - **A key may have leaked**: revoke it on the page where you made it, and make a new one.

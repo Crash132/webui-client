@@ -53,7 +53,7 @@ itself.
 
 ## Working on it
 
-On a Mac with Xcode 26 and Node.js, at the top of the repository:
+On a Mac with Xcode 27 and Node.js, at the top of the repository:
 
 ```bash
 npm ci
@@ -64,7 +64,8 @@ open ios/Yavlo.xcodeproj
 Then pick a simulator and press Run. For your own iPhone, choose your team under **Signing & Capabilities** first.
 
 Without a Mac, push a branch. The **iPhone** workflow builds the app, tests it in a simulator, and keeps pictures of the
-screen under **Artifacts**.
+screen under **Artifacts**. `ios/.xcode-version` says which Xcode it does that with. The upload to TestFlight uses the
+same one.
 
 There are four kinds of tests:
 

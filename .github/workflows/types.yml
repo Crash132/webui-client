@@ -1,5 +1,5 @@
-# Temporary: the iPhone app with Xcode 27. To be deleted again.
-name: iPhone with Xcode 27 (temporary)
+# Temporary: the steps of testflight.yml with a made-up team and key. To be deleted again.
+name: iPhone experiment 2 (temporary)
 
 on:
   push:
@@ -9,15 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  archive27:
-    name: archive27
+  steps:
+    name: steps
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 30
+    continue-on-error: true
+    env: { TEAM: ABCDE12345, APPLE_API_KEY_ID: ABC123DEFG, APPLE_API_ISSUER_ID: 12345678-1234-1234-1234-123456789012 }
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          xcodebuild -version; sw_vers; ls -d /Applications/Xcode*.app
-          xcrun simctl list devices available | head -70
+      - run: sudo xcode-select -s "/Applications/Xcode_$(cat ios/.xcode-version).app"
+      - run: xcodebuild -version
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -25,15 +26,42 @@ jobs:
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: npx vite build ios/web
-      - name: As in Xcode
+      - name: Make up a key
+        run: |
+          { echo "APPLE_API_KEY_P8<<END"; /usr/bin/openssl ecparam -name prime256v1 -genkey -noout | /usr/bin/openssl pkcs8 -topk8 -nocrypt; echo END; } >> "$GITHUB_ENV"
+      - name: Build the app
+        run: |
+          xcodebuild archive -quiet -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER"
+          echo "{\"application-identifier\": \"$TEAM.app.yavlo.ios\", \"com.apple.developer.team-identifier\": \"$TEAM\"}" |
+            plutil -convert xml1 -o "$RUNNER_TEMP/entitlements.plist" -
+          codesign --sign - --entitlements "$RUNNER_TEMP/entitlements.plist" "$RUNNER_TEMP/Yavlo.xcarchive/Products/Applications/Yavlo.app"
+      - name: What it is signed as now
+        run: |
+          app="$RUNNER_TEMP/Yavlo.xcarchive/Products/Applications/Yavlo.app"
+          echo "SIGNED"; codesign -dvv "$app" 2>&1 | grep -E "Identifier|Signature|Team|flags"
+          echo "ENTITLED $(codesign -d --entitlements - --xml "$app" 2> /dev/null | plutil -convert json -o - -)"
+          codesign --verify --strict "$app" && echo "VERIFIED"
+          echo "BUILD NUMBER $(plutil -extract CFBundleVersion raw "$app/Info.plist") OF RUN $GITHUB_RUN_NUMBER"
+      - name: Sign and upload it
+        continue-on-error: true
+        run: |
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          echo "{\"method\": \"app-store-connect\", \"destination\": \"upload\", \"signingStyle\": \"automatic\", \"teamID\": \"$TEAM\"}" |
+            plutil -convert xml1 -o "$RUNNER_TEMP/options.plist" -
+          set -o pipefail
+          # Xcode's errors can have the name in them that the account is under, and anyone can read this log.
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Yavlo.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "${APPLE_API_KEY_ID//[[:space:]]/}" -authenticationKeyIssuerID "${APPLE_API_ISSUER_ID//[[:space:]]/}" \
+            2>&1 | sed -E 's/[Tt]eam "[^"]*"/the team/g'
+      - name: What Xcode made of it
+        if: always()
         run: |
           set +e
-          for sandbox in NO YES; do
-            echo "ARCHIVE with sandbox $sandbox begins $(date -u +%T)"
-            xcodebuild archive -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS \
-              -archivePath "$RUNNER_TEMP/$sandbox.xcarchive" CODE_SIGNING_ALLOWED=NO ENABLE_USER_SCRIPT_SANDBOXING=$sandbox > "$RUNNER_TEMP/log" 2>&1
-            echo "ARCHIVE with sandbox $sandbox ended with $? at $(date -u +%T)"
-            grep -E "(error|warning|note):|Sandbox|^\*\* " "$RUNNER_TEMP/log" | sort -u | cut -c1-500 | head -40
-            ls "$RUNNER_TEMP/$sandbox.xcarchive/Products/Applications/Yavlo.app/Web" | head
+          for log in $(ls -d "${TMPDIR%/}"/*.xcdistributionlogs 2> /dev/null); do
+            echo "LOGS $log"; ls "$log"
+            grep -rhoE "entitlements='[^']*'" "$log" | sort | uniq -c | cut -c1-400 | head
+            grep -rhoE "(teamID|team)='[^']{0,60}'" "$log" | sort | uniq -c | cut -c1-300 | head
+            grep -rhiE "error" "$log" | cut -c1-500 | sort | uniq -c | sort -rn | head -20
           done
-          plutil -p "$RUNNER_TEMP/NO.xcarchive/Products/Applications/Yavlo.app/Info.plist"
+          true

@@ -17,13 +17,15 @@ concurrency:
 jobs:
   app:
     name: ${{ matrix.for }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: { for: [simulator, iphone] }
     steps:
       - uses: actions/checkout@v7
+      # testflight.yml reads the same file, so what gets to TestFlight was built with the Xcode that these tests ran with.
+      - run: sudo xcode-select -s "/Applications/Xcode_$(cat ios/.xcode-version).app"
       # It takes minutes to start on these machines, so that goes on during the rest.
       - if: matrix.for == 'simulator'
         run: |
