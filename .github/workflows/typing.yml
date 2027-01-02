@@ -1,0 +1,1222 @@
+# Temporary: a dress rehearsal for the iPhone app's tests. To be deleted again.
+# The app on iOS 27, built with Xcode 27
+name: iPhone experiment (temporary)
+
+on:
+  push:
+    paths: ['.github/workflows/typing.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: ${{ matrix.way }}
+    runs-on: xcode-27
+    timeout-minutes: 50
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: { way: [all27, finger27, copy27, grow27] }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          xcodebuild -version
+          newest() { xcrun simctl list devices available | awk '/^-- /{new = /iOS 27/} new'; }
+          newest
+          id=$(newest | sed -nE 's/^ +iPhone (18|17|16) \(([0-9A-F-]+)\).*/\2/p' | tail -1)
+          [ -n "$id" ] || id=$(newest | sed -nE 's/^ +iPhone [^(]*\(([0-9A-F-]+)\).*/\1/p' | head -1)
+          xcrun simctl list devices | grep "$id"
+          xcrun simctl boot "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm ci --prefix ios/test
+      - name: Record what happens
+        env: { WAY: '${{ matrix.way }}' }
+        run: |
+          cat >> ios/web/main.ts <<'END'
+          // --- temporary: what the page gets to hear of each tap
+          const heard: string[] = []
+          const note = (text: string): void => { heard.push(`${Math.round(performance.now())} ${text}`); if (heard.length > 260) heard.shift() }
+          const of = (node: unknown): string => node instanceof Element ? `${node.tagName.toLowerCase()}.${(node.getAttribute('class') ?? '').slice(0, 24)}${node.isConnected ? '' : ' GONE'}` : node === window ? 'window' : node === document ? 'document' : '?'
+          for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointercancel', 'mouseover', 'mousemove', 'mousedown', 'mouseup', 'click', 'focus', 'blur', 'scroll', 'resize', 'visibilitychange'])
+            window.addEventListener(type, (e) => note(`${type} ${of(e.target)}${'clientX' in e ? ` ${Math.round((e as MouseEvent).clientX)},${Math.round((e as MouseEvent).clientY)}` : ''}`), { capture: true, passive: true })
+          document.addEventListener('visibilitychange', () => note(`visible ${!document.hidden}`))
+          const can = 'button, a, input, textarea, [role=button]'
+          new MutationObserver((all) => {
+            for (const { type, target, addedNodes, removedNodes, attributeName } of all) {
+              if (type === 'attributes') note(`~ ${of(target)} ${attributeName}`)
+              for (const node of addedNodes) if (node instanceof Element) note(`+ ${of(node)}${node.matches(can) || node.querySelector(can) ? ' CLICKABLE' : ''} in ${of(target)}`)
+              for (const node of removedNodes) if (node instanceof Element) note(`- ${of(node)} in ${of(target)}`)
+            }
+          }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'inert', 'style', 'hidden', 'disabled'] })
+          const board = document.createElement('div')
+          board.setAttribute('role', 'img')
+          board.style.cssText = 'position:fixed;left:0;top:0;width:3px;height:3px;pointer-events:none;z-index:99'
+          document.body.append(board)
+          setInterval(() => board.setAttribute('aria-label', `LOG at ${Math.round(performance.now())}: ` + heard.join(' | ')), 1000)
+          END
+          cat >> ios/web/main.ts <<'END'
+          // --- temporary: where the cursor is, and how large the page is
+          const caretNotes: string[] = []
+          const caretNow = (): string => {
+            const el = document.activeElement
+            const box = document.querySelector('.composer textarea')?.getBoundingClientRect()
+            const on = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? `${el.selectionStart}-${el.selectionEnd}/${el.value.length}` : `${el?.tagName}`
+            return `${on} box ${Math.round(box?.top ?? -1)}-${Math.round(box?.bottom ?? -1)} of ${innerHeight}, seen ${Math.round(visualViewport!.height)}+${Math.round(visualViewport!.offsetTop)}, page ${document.documentElement.clientHeight} scrolled ${Math.round(scrollY)}`
+          }
+          const caretNote = (why: string): void => { caretNotes.push(`${Math.round(performance.now())} ${why}: ${caretNow()}`); if (caretNotes.length > 70) caretNotes.shift() }
+          document.addEventListener('selectionchange', () => caretNote('selectionchange'))
+          addEventListener('resize', () => caretNote('resize'))
+          visualViewport!.addEventListener('resize', () => caretNote('seen resize'))
+          visualViewport!.addEventListener('scroll', () => caretNote('seen scroll'))
+          for (const type of ['touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout', 'input', 'paste'])
+            window.addEventListener(type, (e) => { caretNote(`${type}${'clientY' in e ? ` at ${Math.round((e as MouseEvent).clientX)},${Math.round((e as MouseEvent).clientY)}` : ''}`); setTimeout(() => caretNote(`after ${type}`)) }, true)
+          const caretBoard = document.createElement('div')
+          caretBoard.setAttribute('role', 'img')
+          caretBoard.style.cssText = 'position:fixed;left:5px;top:0;width:3px;height:3px;pointer-events:none;z-index:99'
+          document.body.append(caretBoard)
+          setInterval(() => caretBoard.setAttribute('aria-label', `CARET ${caretNow()} || ` + caretNotes.join(' | ')), 200)
+          END
+          cat > /tmp/caret.swift <<'END'
+
+              @MainActor private func caret(_ what: String, _ last: Int = 24) {
+                  sleep(1)
+                  let all = XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'CARET '")).firstMatch.label
+                  let parts = all.components(separatedBy: " || ")
+                  print("NOTE \(what): \(parts[0])")
+                  print("NOTE heard \(what): \((parts.last ?? "").components(separatedBy: " | ").suffix(last).joined(separator: " | "))")
+              }
+
+              @MainActor func testCaret() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  let message = wait(for: page.textViews["Message"])
+                  let keyboard = app.keyboards.firstMatch
+                  func gap() { print("NOTE gap between the box and the keyboard: \(keyboard.frame.minY - message.frame.maxY)") }
+                  /// Nothing is there that could be tapped.
+                  func leave() {
+                      page.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 230, dy: 95)).tap()
+                      print("NOTE keyboard gone: \(keyboard.waitForNonExistence(timeout: 20))")
+                      sleep(1)
+                  }
+                  func enter() { message.tap(); _ = wait(for: keyboard) }
+                  enter()
+                  caret("first tap")
+                  gap()
+                  message.typeText("Hi there")
+                  caret("typed")
+                  gap()
+                  for round in 1...5 {
+                      leave()
+                      caret("left \(round)", 3)
+                      enter()
+                      caret("round \(round)")
+                      gap()
+                  }
+                  picture("upright")
+                  message.typeText(" again")
+                  caret("typed after round 5", 8)
+                  page.buttons["Send"].tap()
+                  _ = wait(for: text("That is all.", in: page))
+                  caret("sent", 8)
+                  // Sending puts the keyboard away.
+                  XCUIDevice.shared.orientation = .landscapeLeft
+                  sleep(3)
+                  caret("lying down", 8)
+                  enter()
+                  caret("lying, tap", 8)
+                  gap()
+                  picture("lying down")
+                  leave()
+                  caret("lying, left", 4)
+                  enter()
+                  XCUIDevice.shared.orientation = .portrait
+                  sleep(3)
+                  caret("upright again with the keyboard", 8)
+                  gap()
+                  XCUIDevice.shared.press(.home)
+                  sleep(3)
+                  app.activate()
+                  sleep(2)
+                  caret("back from the Home Screen", 8)
+                  print("NOTE keyboard there: \(keyboard.exists)")
+                  picture("back from the Home Screen")
+                  if keyboard.exists { gap(); leave() }
+                  enter()
+                  caret("tap after coming back", 8)
+                  gap()
+              }
+          }
+          END
+          cat > /tmp/polish.swift <<'END'
+
+              /// What Xcode finds to say about a screen.
+              @MainActor private func audit(_ screen: String, _ app: XCUIApplication) {
+                  picture(screen)
+                  do {
+                      try app.performAccessibilityAudit { issue in
+                          let what = issue.element.map { "\($0.elementType.rawValue) '\($0.label.prefix(70))' \($0.frame)" } ?? "nothing named"
+                          print("NOTE audit \(screen): \(issue.compactDescription) | \(what)")
+                          return true
+                      }
+                      print("NOTE audit \(screen) done")
+                  } catch { print("NOTE audit \(screen) stopped: \(error)") }
+              }
+
+              /// Goes through the app's screens.
+              @MainActor private func tour(_ look: (String, XCUIApplication) -> Void) throws {
+                  var (app, page, _) = try connect(to: 0)
+                  _ = wait(for: page.buttons["Use an API key"])
+                  look("sign in", app)
+                  signIn(to: page)
+                  _ = wait(for: page.textViews["Message"])
+                  look("empty chat", app)
+                  send("Hi", in: page)
+                  _ = wait(for: text("Hello.", in: page))
+                  sleep(1)
+                  look("chat", app)
+                  app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Model: '")).firstMatch.tap()
+                  sleep(1)
+                  look("models", app)
+                  page.buttons["Close"].firstMatch.tap()
+                  sleep(1)
+                  app.descendants(matching: .any)["Options for Hi"].firstMatch.tap()
+                  sleep(1)
+                  look("menu", app)
+                  page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+                  sleep(1)
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  sleep(1)
+                  look("list", app)
+                  page.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch.tap()
+                  sleep(1)
+                  look("settings", app)
+                  page.swipeUp()
+                  sleep(1)
+                  look("settings, end", app)
+                  (app, page, _) = try connect(to: 4)
+                  signIn(to: page)
+                  wait(for: app.buttons["Show sidebar"]).tap()
+                  wait(for: app.buttons["Plan the team trip"]).tap()
+                  _ = wait(for: button("Team calendar", in: app))
+                  sleep(1)
+                  look("cards", app)
+                  button("Packing list", in: app).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  sleep(1)
+                  look("artifact", app)
+              }
+              @MainActor func testAudit() throws { try tour { self.audit($0, $1) } }
+              @MainActor func testTour() throws { try tour { name, _ in self.picture(name) } }
+          }
+          END
+          cat > /tmp/later.swift <<'END'
+
+              /// The steps of testArtifact that nobody has seen work yet, each whatever became of the one before.
+              @MainActor func testLater() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  continueAfterFailure = true
+                  func there(_ name: String) {
+                      picture(name)
+                      let lines = app.debugDescription.split(separator: "\n").filter { line in ["Button", "NavigationBar", "Sheet", "Alert", "Keyboard,", "TextField", "Link"].contains { line.contains($0) } }
+                      for line in lines.prefix(45) { print("NOTE there, \(name): \(line.trimmingCharacters(in: .whitespaces).prefix(190))") }
+                  }
+                  func end(_ name: String) {
+                      let button = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
+                      if button.waitForExistence(timeout: 10) { button.tap() } else {
+                          print("NOTE nothing to close \(name) with")
+                          app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+                      }
+                      sleep(3)
+                      there("after " + name)
+                  }
+                  sleep(4)
+                  app.buttons["Print"].firstMatch.tap()
+                  sleep(7)
+                  there("print")
+                  end("print")
+
+                  choose("Save as PDF…", in: app)
+                  sleep(7)
+                  there("PDF")
+                  end("PDF")
+
+                  app.links["A link"].tap()
+                  sleep(3)
+                  there("link")
+                  end("link")
+
+                  // Typing in an artifact.
+                  let note = app.textFields["Note"]
+                  note.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  sleep(2)
+                  note.typeText("Socks")
+                  sleep(1)
+                  there("typing")
+                  print("NOTE note \(note.frame) keyboard \(app.keyboards.firstMatch.frame) value \(String(describing: note.value))")
+                  app.staticTexts["Item 119 on the list"].tap()
+                  sleep(3)
+                  print("NOTE note after \(note.frame) keyboard \(app.keyboards.firstMatch.exists)")
+                  there("no longer typing")
+
+                  XCUIDevice.shared.orientation = .landscapeLeft
+                  sleep(3)
+                  there("lying down")
+                  XCUIDevice.shared.orientation = .portrait
+                  sleep(3)
+
+                  // A finger from the edge of the screen: once not far enough, once all the way.
+                  let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                  edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 1)
+                  sleep(2)
+                  there("pulled a little")
+                  edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+                  sleep(2)
+                  there("pulled away")
+                  XCTAssertTrue(app.textViews["Message"].isHittable)
+
+                  // Out to the browser and back.
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  sleep(4)
+                  choose("Open in browser", in: app)
+                  sleep(8)
+                  print("NOTE the app is in state \(app.state.rawValue)")
+                  picture("in the browser")
+                  app.activate()
+                  sleep(3)
+                  there("back from the browser")
+              }
+          }
+          END
+          cat > /tmp/dark.swift <<'END'
+              /// The app is set to Dark on an iPhone that isn't: what does everything that belongs to iOS look like?
+              @MainActor func testDark() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test User'")).firstMatch).tap()
+                  wait(for: app.descendants(matching: .any)["Dark"].firstMatch).tap()
+                  sleep(2)
+                  picture("dark settings")
+                  app.buttons["Close"].firstMatch.tap()
+                  wait(for: app.buttons["Plan the team trip"]).tap()
+                  _ = wait(for: button("Team calendar", in: app))
+                  sleep(2)
+                  picture("dark chat")
+                  wait(for: app.descendants(matching: .any)["Options for Plan the team trip"].firstMatch).tap()
+                  wait(for: app.buttons["Export"]).tap()
+                  sleep(6)
+                  picture("dark share sheet")
+                  app.terminate()
+                  app.launch()
+                  _ = wait(for: app.textViews["Message"])
+                  picture("dark after a start")
+                  // Its cursor and what is selected are in the app's own color.
+                  let message = app.textViews["Message"]
+                  type("Some words", into: message)
+                  picture("dark cursor")
+                  message.doubleTap()
+                  sleep(2)
+                  picture("dark selection")
+              }
+          }
+          END
+          cat > /tmp/finger.swift <<'END'
+
+              /// Which fingers pull an artifact away, back to the chat, and which ones don't.
+              @MainActor func testFingers() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  continueAfterFailure = true
+                  func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)) }
+                  let tries: [(String, CGFloat, TimeInterval, CGFloat, CGFloat, XCUIGestureVelocity, TimeInterval, Bool)] = [
+                      ("at once", 1, 0, 350, 430, .default, 0, true),
+                      ("after a tenth", 1, 0.1, 350, 430, .default, 0, true),
+                      ("after a quarter", 1, 0.25, 350, 430, .default, 0, true),
+                      ("slowly", 1, 0.1, 350, 430, .slow, 0, true),
+                      ("quickly", 1, 0, 350, 430, .fast, 0, true),
+                      ("a short flick", 1, 0, 110, 430, .fast, 0, true),
+                      ("another", 1, 0, 110, 430, .fast, 0, true),
+                      ("a third one", 1, 0, 90, 430, .fast, 0, true),
+                      ("a gentle one", 1, 0, 110, 430, .default, 0, true),
+                      ("a flick that rests", 1, 0, 90, 430, .fast, 0.5, false),
+                      ("from 10", 10, 0.1, 350, 430, .default, 0, true),
+                      ("from 20", 20, 0, 350, 440, .default, 0, true),
+                      ("from 40", 40, 0, 350, 430, .default, 0, false),
+                      ("after a rest", 1, 0.9, 350, 430, .default, 0, false),
+                      ("not far enough", 1, 0.1, 70, 430, .slow, 1, false),
+                      ("steep", 1, 0, 90, 700, .default, 0, false)
+                  ]
+                  var isOpen = false
+                  for (name, x, hold, toX, toY, speed, rest, expected) in tries {
+                      if !isOpen { wait(for: button("Packing list", in: app)).tap() }
+                      _ = wait(for: app.staticTexts["Item 1 on the list"])
+                      sleep(2)
+                      at(x, 430).press(forDuration: hold, thenDragTo: at(toX, toY), withVelocity: speed, thenHoldForDuration: rest)
+                      let gone = app.buttons["Back to chat"].waitForNonExistence(timeout: 6)
+                      isOpen = !gone
+                      print("NOTE \(name): gone \(gone), which is \(gone == expected ? "right" : "WRONG")")
+                      if gone != expected { picture(name); XCTFail("\(name): gone \(gone)") }
+                  }
+                  if !isOpen { wait(for: button("Packing list", in: app)).tap() }
+                  let first = wait(for: app.staticTexts["Item 1 on the list"])
+                  sleep(2)
+                  for x: CGFloat in [6, 200] {
+                      at(x, 600).press(forDuration: 0, thenDragTo: at(x, 150))
+                      sleep(3)
+                      print("NOTE scrolling from \(x): item 1 is at \(first.frame.minY), to be seen \(first.isHittable)")
+                      if first.isHittable { picture("no scrolling from \(x)"); XCTFail("It doesn't scroll from \(x).") } else { goToTop(toSee: first) }
+                  }
+                  // A tap so close to the edge is for the artifact.
+                  at(20, 197).tap()
+                  sleep(2)
+                  picture("the end")
+              }
+          }
+          END
+          cat > /tmp/share.swift <<'END'
+
+              /// What iOS says when someone starts something in the share sheet, drops it, and closes the sheet.
+              @MainActor func testShare() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  continueAfterFailure = true
+                  func there(_ name: String) {
+                      picture(name)
+                      let lines = app.debugDescription.split(separator: "\n").filter { line in ["Button", "NavigationBar", "Sheet", "Cell"].contains { line.contains($0) } }
+                      for line in lines.prefix(40) { print("NOTE there, \(name): \(line.trimmingCharacters(in: .whitespaces).prefix(170))") }
+                  }
+                  for round in 1...2 {
+                      choose("Save as PDF…", in: app)
+                      sleep(8)
+                      there("share \(round)")
+                      let save = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
+                      print("NOTE Save to Files is there: \(save.exists)")
+                      if save.exists { save.tap() }
+                      sleep(6)
+                      there("files \(round)")
+                      let cancel = app.buttons["Cancel"].firstMatch
+                      print("NOTE Cancel is there: \(cancel.exists)")
+                      if cancel.exists { cancel.tap() }
+                      sleep(4)
+                      there("cancelled \(round)")
+                      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                      sleep(3)
+                      there("closed \(round)")
+                      print("NOTE round \(round): the app is in state \(app.state.rawValue)")
+                  }
+                  app.buttons["Back to chat"].tap()
+                  print("NOTE back in the chat: \(app.textViews["Message"].waitForExistence(timeout: 20))")
+              }
+          }
+          END
+          cat > /tmp/edit.swift <<'END'
+
+              /// What someone is about to type into stays above the keyboard, and a message has its buttons there too.
+              @MainActor func testEditing() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  for round in 1...2 {
+                      send((1...9).map(String.init).joined(separator: "\n") + "\nRound \(round)", in: page)
+                      _ = wait(for: text("Round \(round). That is all.", in: page))
+                  }
+                  sleep(2)
+                  picture("before")
+                  continueAfterFailure = true
+                  func tell(_ name: String, _ box: XCUIElement) {
+                      picture(name)
+                      let keyboard = app.keyboards.firstMatch
+                      let cancel = page.buttons["Cancel"].firstMatch
+                      print("NOTE \(name): box \(box.exists ? "\(box.frame)" : "gone") value \(box.exists ? String(describing: box.value) : ""), cancel \(cancel.exists ? "\(cancel.frame) \(cancel.isHittable)" : "gone"), keyboard \(keyboard.exists ? "\(keyboard.frame)" : "gone"), page \(page.frame)")
+                      if box.exists { XCTAssertLessThanOrEqual(box.frame.maxY, page.frame.maxY, "\(name): it is under the keyboard.") }
+                  }
+                  let edits = page.buttons.matching(NSPredicate(format: "label == 'Edit message'"))
+                  print("NOTE \(edits.count) messages to change, the last at \(edits.element(boundBy: edits.count - 1).frame)")
+                  edits.element(boundBy: edits.count - 1).tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  sleep(3)
+                  let message = page.textViews["Edit message"]
+                  tell("changing a message", message)
+                  message.typeText(" more")
+                  sleep(2)
+                  tell("changed", message)
+                  XCTAssertTrue((message.value as? String ?? "").hasSuffix("Round 2 more"))
+                  page.buttons["Cancel"].firstMatch.tap()
+                  sleep(3)
+                  tell("cancelled", message)
+
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  wait(for: page.buttons.matching(NSPredicate(format: "label CONTAINS 'Me'")).firstMatch).tap()
+                  sleep(3)
+                  let instructions = page.textViews.matching(NSPredicate(format: "label CONTAINS 'Instructions'")).firstMatch
+                  print("NOTE instructions are there: \(instructions.exists), text views \(page.textViews.allElementsBoundByIndex.map(\.label))")
+                  if instructions.exists {
+                      tell("settings", instructions)
+                      instructions.tap()
+                      _ = wait(for: app.keyboards.firstMatch)
+                      sleep(3)
+                      tell("instructions", instructions)
+                  }
+              }
+          }
+          END
+          cat > /tmp/grow.swift <<'END'
+
+              /// A finger on a reply that is being written: its words are replaced all the time.
+              @MainActor func testGrowing() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  continueAfterFailure = true
+                  func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)) }
+                  let lines = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Line 1 of'")).firstMatch
+                  let (stop, hide) = (page.buttons["Stop"], page.buttons["Hide sidebar"])
+                  func ask() {
+                      send("Long", in: page)
+                      _ = wait(for: lines)
+                      sleep(3)
+                  }
+                  func again() {
+                      if stop.exists { stop.tap() }
+                      sleep(1)
+                      page.buttons["New chat"].firstMatch.tap()
+                      sleep(2)
+                  }
+                  let tries: [(String, TimeInterval, XCUIGestureVelocity, TimeInterval)] = [("at once", 0, .default, 0), ("slowly", 0.1, .slow, 0.3), ("quickly", 0, .fast, 0)]
+                  for (name, hold, speed, rest) in tries {
+                      ask()
+                      at(60, 400).press(forDuration: hold, thenDragTo: at(330, 405), withVelocity: speed, thenHoldForDuration: rest)
+                      let writing = stop.exists
+                      sleep(1)
+                      let isOpen = hide.exists && hide.isHittable
+                      print("NOTE \(name): the list is open \(isOpen), still writing \(writing), which is \(isOpen ? "right" : "WRONG")")
+                      picture(name)
+                      if isOpen { hide.tap() } else { XCTFail("\(name): the list didn't open.") }
+                      sleep(1)
+                      again()
+                  }
+
+                  ask()
+                  at(60, 400).press(forDuration: 0.4)
+                  sleep(4)
+                  let (end, box) = (lines.frame.maxY, page.textViews["Message"].frame.minY)
+                  print("NOTE after a rest: the reply reaches down to \(end), the message box begins at \(box), still writing \(stop.exists), which is \(end < box + 40 ? "right" : "WRONG")")
+                  picture("after a rest")
+                  XCTAssertTrue(end < box + 40, "The chat no longer goes along with the reply.")
+
+                  at(200, 300).press(forDuration: 0, thenDragTo: at(200, 650))
+                  sleep(2)
+                  /// The words are replaced all the time, so they can be missing for a moment.
+                  func start() -> CGFloat {
+                      for _ in 0..<20 where !lines.exists { usleep(100_000) }
+                      let places = (0..<5).map { _ in lines.frame.minY }
+                      return places.first { $0.isFinite } ?? .infinity
+                  }
+                  let before = start()
+                  sleep(3)
+                  let after = start()
+                  print("NOTE after scrolling up: the reply begins at \(before), then at \(after), still writing \(stop.exists), which is \(abs(after - before) < 2 ? "right" : "WRONG")")
+                  picture("scrolled up")
+                  XCTAssertTrue(abs(after - before) < 2, "The chat moves although somebody reads further up.")
+              }
+          }
+          END
+          cat > /tmp/shared.swift <<'END'
+
+              /// What the app makes of iOS's answer once someone has shared something, or has thought better of it.
+              @MainActor func testShared() throws {
+                  let app = try connectToArtifacts()
+                  wait(for: app.buttons["Make me a packing list"]).tap()
+                  wait(for: button("Packing list", in: app)).tap()
+                  _ = wait(for: app.staticTexts["Item 1 on the list"])
+                  continueAfterFailure = true
+                  func copy(_ name: String) {
+                      let sheet = app.descendants(matching: .any)["ActivityListView"].firstMatch
+                      print("NOTE \(name): the sheet is there \(sheet.waitForExistence(timeout: 30))")
+                      sleep(3)
+                      picture(name)
+                      let copy = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+                      print("NOTE \(name): Copy is there \(copy.exists)")
+                      if copy.exists { copy.tap() }
+                      sleep(3)
+                      picture("after \(name)")
+                  }
+                  choose("Save as PDF…", in: app)
+                  sleep(8)
+                  picture("dropped")
+                  app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+                  XCTAssertTrue(app.buttons["Back to chat"].wait(for: \.isHittable, toEqual: true, timeout: 60))
+                  sleep(3)
+                  picture("after dropped")
+                  choose("Save as PDF…", in: app)
+                  copy("a PDF")
+                  app.buttons["Back to chat"].tap()
+                  _ = wait(for: app.textViews["Message"])
+                  wait(for: app.descendants(matching: .any)["Options for Make me a packing list"].firstMatch).tap()
+                  wait(for: app.buttons["Export"]).tap()
+                  copy("a chat")
+                  print("NOTE it says so: \(text("Chat exported.", in: app).waitForExistence(timeout: 10))")
+              }
+          }
+          END
+          cat > /tmp/paste.swift <<'END'
+
+              /// A picture that was copied in another app goes into the message box. Text in a chat can be picked and copied.
+              @MainActor func testPaste() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  let message = wait(for: page.textViews["Message"])
+                  let paste = app.descendants(matching: .any)["Paste"].firstMatch
+                  /// Everything in iOS's own menu.
+                  func menu() -> [String] { app.menuItems.allElementsBoundByIndex.map(\.label) }
+                  func copy(_ width: CGFloat, _ height: CGFloat) {
+                      let format = UIGraphicsImageRendererFormat()
+                      format.scale = 1
+                      UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image {
+                          UIColor.systemTeal.setFill()
+                          $0.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                          UIColor.systemPink.setFill()
+                          $0.fill(CGRect(x: 40, y: 40, width: 90, height: 120))
+                      }
+                  }
+                  copy(320, 200)
+                  print("NOTE copied: \(UIPasteboard.general.types) strings \(UIPasteboard.general.hasStrings) urls \(UIPasteboard.general.hasURLs)")
+                  message.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  message.press(forDuration: 1.5)
+                  sleep(3)
+                  print("NOTE offered for a picture: \(paste.exists) \(menu())")
+                  picture("paste is offered")
+                  if !paste.exists { message.press(forDuration: 1.5) }
+                  wait(for: paste).tap()
+                  _ = wait(for: button("Remove ", in: app))
+                  sleep(1)
+                  picture("pasted picture")
+                  message.typeText("Look")
+                  check(message, has: "Look")
+                  page.buttons["Send"].tap()
+                  let answer = wait(for: text("You said: Look", in: page))
+                  print("NOTE the server got: \(answer.label)")
+                  picture("pasted picture in a chat")
+
+                  // With words around it, those are meant.
+                  UIPasteboard.general.string = "Words from elsewhere"
+                  message.tap()
+                  sleep(2)
+                  message.press(forDuration: 1.5)
+                  wait(for: paste).tap()
+                  check(message, has: "Words from elsewhere")
+                  picture("pasted words")
+
+                  // Text in a chat is still only there to be copied.
+                  copy(10, 10)
+                  for _ in 0..<2 {
+                      answer.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 1.2)
+                      sleep(3)
+                      print("NOTE for text: \(menu()) paste \(paste.exists) keyboard \(app.keyboards.firstMatch.exists)")
+                      picture("text in a chat")
+                      if app.menuItems["Copy"].exists { break }
+                  }
+                  if app.menuItems["Copy"].exists { app.menuItems["Copy"].tap() }
+                  sleep(1)
+                  print("NOTE copied from the chat: \(UIPasteboard.general.string ?? "nothing")")
+                  picture("text copied")
+
+                  // In the search box, a picture would be lost.
+                  wait(for: page.buttons["Show sidebar"]).tap()
+                  let search = wait(for: page.textFields["Search chats"])
+                  search.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  copy(10, 10)
+                  search.press(forDuration: 1.5)
+                  sleep(3)
+                  print("NOTE for the search box: \(menu()) paste \(paste.exists)")
+                  picture("search box")
+              }
+          }
+          END
+          cat > /tmp/copy.swift <<'END'
+
+              /// Someone picks a word of a reply, copies it and pastes it into the message box.
+              @MainActor func testCopying() throws {
+                  let (app, page, _) = try connect(to: 1)
+                  let message = wait(for: page.textViews["Message"])
+                  let paste = app.descendants(matching: .any)["Paste"].firstMatch, copy = app.menuItems["Copy"].firstMatch
+                  func menu() -> [String] { app.menuItems.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
+                  bringUpKeyboard(for: message)
+                  message.typeText("Parsley")
+                  check(message, has: "Parsley")
+                  page.buttons["Send"].tap()
+                  let answer = wait(for: text("You said: Parsley. That is all.", in: page))
+                  sleep(3)
+                  print("NOTE the answer is at \(answer.frame), buttons: \(page.buttons.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" })")
+                  picture("reply")
+
+                  func pick(_ name: String) -> Bool {
+                      for n in 1...3 {
+                          answer.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 1.2)
+                          let there = copy.waitForExistence(timeout: 8)
+                          print("NOTE \(name), press \(n): \(menu()) keyboard \(app.keyboards.firstMatch.exists)")
+                          picture("\(name) picked \(n)")
+                          if there { return true }
+                      }
+                      return false
+                  }
+                  func putIn(_ name: String) {
+                      bringUpKeyboard(for: message)
+                      sleep(1)
+                      message.press(forDuration: 1.5)
+                      if !paste.waitForExistence(timeout: 10) { message.press(forDuration: 1.5) }
+                      print("NOTE \(name), offered: \(menu())")
+                      if paste.waitForExistence(timeout: 10) { paste.tap() }
+                      sleep(2)
+                      print("NOTE \(name), THE BOX HAS \(message.value ?? "nothing")")
+                      picture("\(name) pasted")
+                  }
+                  func after(_ name: String) {
+                      print("NOTE \(name), right after: \(menu())")
+                      picture("\(name) right after")
+                      sleep(3)
+                      print("NOTE \(name), after 3 s: \(menu())")
+                      picture("\(name) after 3 s")
+                  }
+
+                  UIPasteboard.general.string = "[old 1]"
+                  if pick("A tap") { copy.tap(); after("A tap"); putIn("A tap") }
+                  UIPasteboard.general.string = "[old 2]"
+                  if pick("A longer tap") { copy.press(forDuration: 0.15); after("A longer tap"); putIn("A longer tap") }
+                  UIPasteboard.general.string = "[old 3]"
+                  if pick("At the place") {
+                      app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: copy.frame.midX, dy: copy.frame.midY)).tap()
+                      after("At the place")
+                      putIn("At the place")
+                  }
+                  // With the keyboard open, as the first time in the other test.
+                  UIPasteboard.general.string = "[old 4]"
+                  bringUpKeyboard(for: message)
+                  if pick("From the keyboard") { copy.tap(); after("From the keyboard"); putIn("From the keyboard") }
+                  // The app's own button.
+                  UIPasteboard.general.string = "[old 5]"
+                  let button = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Copy'")).allElementsBoundByIndex.last
+                  if let button { button.tap(); sleep(2); picture("the button"); putIn("The button") }
+              }
+
+              /// The same in Safari, to compare.
+              @MainActor func testSafariCopying() throws {
+                  guard let servers = ProcessInfo.processInfo.environment["YAVLO_SERVERS"]?.split(separator: " ") else { throw XCTSkip("No servers to sign in to.") }
+                  continueAfterFailure = false
+                  let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+                  safari.launch()
+                  sleep(8)
+                  picture("safari started")
+                  XCUIDevice.shared.system.open(URL(string: servers[1] + "/api/config")!)
+                  sleep(10)
+                  picture("safari page")
+                  let words = safari.webViews.staticTexts.firstMatch, copy = safari.menuItems["Copy"].firstMatch
+                  print("NOTE safari has \(words.exists) \(words.exists ? words.label : "") \(words.exists ? "\(words.frame)" : "")")
+                  func menu() -> [String] { safari.menuItems.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
+                  for round in 1...2 {
+                      words.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 1.2)
+                      let there = copy.waitForExistence(timeout: 8)
+                      print("NOTE safari \(round): \(menu())")
+                      picture("safari picked \(round)")
+                      guard there else { continue }
+                      copy.tap()
+                      print("NOTE safari \(round), right after: \(menu())")
+                      picture("safari right after \(round)")
+                      sleep(3)
+                      print("NOTE safari \(round), after 3 s: \(menu())")
+                      picture("safari after 3 s \(round)")
+                      sleep(2)
+                  }
+              }
+          }
+          END
+          cat > /tmp/patch.py <<'END'
+          # What only an experiment needs, put into the checkout on the Mac. patch.py <way>
+          import sys
+          way=sys.argv[1]
+          def edit(p,*pairs):
+              s=open(p).read()
+              for old,new in pairs:
+                  assert s.count(old)==1,(p,s.count(old),old); s=s.replace(old,new)
+              open(p,'w').write(s)
+          tests='ios/YavloUITests/AppTests.swift'
+          s=open(tests).read(); a='            picture("instead")\n'; assert s.count(a)==2
+          heard='{ let heard = XCUIApplication().descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH \'%s \'")).firstMatch; return heard.exists ? heard.label : "nothing" }()'
+          s=s.replace(a,a+'            print("NOTE heard \\(%s)")\n            print("NOTE heard \\(%s)")\n' % (heard%'LOG',heard%'CARET'))
+          if way.startswith('everyday'):
+              old='        message.typeText(" again")\n'; assert s.count(old)==1
+              s=s.replace(old,'        caret("before typing", 60)\n'+old)
+          if way.startswith('audit') or way.startswith('large'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/polish.swift').read()
+          if way.startswith('caret') or way.startswith('everyday'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/caret.swift').read()
+          if way.startswith('photo'):
+              old="""        press(wait(for: app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch))\n"""; assert s.count(old)==1
+              s=s.replace(old,"""        let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '"))
+                  _ = wait(for: photos.firstMatch)
+                  sleep(3)
+                  print("NOTE photos: \\(photos.allElementsBoundByIndex.map(\\.label))")
+                  press(photos.element(boundBy: photos.count - 1))
+          """)
+              old="""        picture("photo in a chat")\n"""; assert s.count(old)==1
+              s=s.replace(old,old+"""        print("NOTE the server got: \\(text("2048", in: page).label)")\n""")
+          if way.startswith('dark'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/dark.swift').read()
+          if way.startswith('finger'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/finger.swift').read()
+          if 'grow' in way:
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/grow.swift').read()
+              edit('ios/test/server.mjs',('    const words = `You said:',"    const words = content === 'Long' ? Array.from({ length: 200 }, (_, i) => `Line ${i + 1} of a long reply that goes on and on. `) : `You said:"))
+          if way.startswith('edit'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/edit.swift').read()
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/shared.swift').read()
+          if way.startswith('paste'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/paste.swift').read()
+          if way.startswith('copy') or way.startswith('safari'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/copy.swift').read()
+          if way.startswith('share'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/share.swift').read()
+          if way.startswith('later'):
+              end=s.rstrip(); assert end.endswith('}'); s=end[:-1]+open('/tmp/later.swift').read()
+          if way.startswith('artifact'):
+              old='        picture("back in the chat")\n'; assert s.count(old)==1
+              s=s.replace(old,old+'''
+                  // Typing in an artifact.
+                  wait(for: button("Packing list", in: app)).tap()
+                  let note = wait(for: app.textFields["Note"])
+                  print("NOTE note before \\(note.frame)")
+                  note.tap()
+                  _ = wait(for: app.keyboards.firstMatch)
+                  sleep(2)
+                  note.typeText("Socks")
+                  sleep(1)
+                  picture("typing in an artifact")
+                  print("NOTE note \\(note.frame) keyboard \\(app.keyboards.firstMatch.frame) value \\(String(describing: note.value)) heading \\(app.staticTexts["Item 1 on the list"].frame)")
+                  app.staticTexts["Item 119 on the list"].tap()
+                  sleep(3)
+                  print("NOTE note after \\(note.frame) keyboard \\(app.keyboards.firstMatch.exists)")
+                  picture("no longer typing")
+          ''')
+          open(tests,'w').write(s)
+          if way.startswith(('artifact', 'later')):
+              edit('ios/Yavlo/Artifact.swift',
+                ('    private func policy(for url: URL, _ action: WKNavigationAction) -> WKNavigationActionPolicy {\n','''    private func policy(for url: URL, _ action: WKNavigationAction) -> WKNavigationActionPolicy {
+                  let (from, to) = (action.sourceFrame, action.targetFrame)
+                  NSLog("YAVLO policy %@ type %d | from %@ main %d | to %@ main %d | touched %.2f ago | frame %@", url.absoluteString, action.navigationType.rawValue,
+                        from.request.url?.absoluteString ?? "nil", from.isMainFrame ? 1 : 0, to?.request.url?.absoluteString ?? "nil", to?.isMainFrame == true ? 1 : 0, -touched.timeIntervalSinceNow, frame?.request.url?.absoluteString ?? "nil")
+          '''),
+                ('        guard message.webView === web, let news = message.body as? Object else { return }\n','''        guard message.webView === web, let news = message.body as? Object else { return }
+                  NSLog("YAVLO message %@ by %@ main %d", String(describing: news["type"]), String(describing: news["by"]), message.frameInfo.isMainFrame ? 1 : 0)
+          '''))
+          edit('ios/Yavlo/Screen.swift',('{ [weak self] _, isDone, _, _ in self?.endSharing(isDone) }','{ [weak self] what, isDone, _, error in\n            NSLog("YAVLO shared %@ %d, somebody waits %d, error %@", what?.rawValue ?? "nothing", isDone ? 1 : 0, self?.sharing == nil ? 0 : 1, String(describing: error))\n            self?.endSharing(isDone)\n        }'))
+          edit('ios/Yavlo/Artifact.swift',
+            ('    @objc private func pull(_ finger: Pull) {\n','''    @objc private func pull(_ finger: Pull) {
+                  NSLog("YAVLO pull %d at %.0f", finger.state.rawValue, finger.location(in: screen?.view).x)
+          '''),
+            ('        guard place.x <= 24 else { return false }\n','''        NSLog("YAVLO finger down at %.0f, %.0f", place.x, place.y)
+                  guard place.x <= 24 else { return false }
+          '''),
+            ('        // One that rests first is about to select text.\n','''        // One that rests first is about to select text.
+                  NSLog("YAVLO finger at %.0f, %.0f after %.3f, heard after %.3f", place.x, place.y, finger.at - fingerDown.at, ProcessInfo.processInfo.systemUptime - fingerDown.at)
+          '''))
+          END
+          python3 -I /tmp/patch.py "$WAY" && git diff --stat
+      - run: npx vite build ios/web
+      - name: A photo that is stored lying on its side
+        if: startsWith(matrix.way, 'photo')
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          base64 -D > "$RUNNER_TEMP/photo.jpg" <<'END'
+          /9j/4AAQSkZJRgABAQAAAQABAAD/4QCGRXhpZgAATU0AKgAAAAgABAEPAAIAAAAGAAAAPgESAAMAAAABAAYAAAEyAAIAAAAUAAAARIdpAAQAAAABAAAAWAAAAABBcHBsZQAyMDAxOjAxOjAxIDEyOjAwOjAwAAAB
+          kAMAAgAAABQAAABqAAAAADIwMDE6MDE6MDEgMTI6MDA6MDAA/9sAQwANCQoLCggNCwoLDg4NDxMgFRMSEhMnHB4XIC4pMTAuKS0sMzpKPjM2RjcsLUBXQUZMTlJTUjI+WmFaUGBKUVJP/9sAQwEODg4TERMmFRUm
+          TzUtNU9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09P/8IAEQgHCAlgAwEiAAIRAQMRAf/EABoAAQEBAAMBAAAAAAAAAAAAAAAFBgIDBAH/xAAZAQEBAQEBAQAAAAAAAAAA
+          AAAAAwUCAQT/2gAMAwEAAhADEAAAAfEPn1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADJCOuAAAAAAAAAAAAAAAAAryK/UawpnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZIR1wAAAAAAAAAAAAAAAAFeRX6jWFM4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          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
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSEdcAAAAAAAAAAAAAAAABXkV+o1hTOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyQjrgAAAAAAAAAAAAAAAAK8iv1GsKZwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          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
+          bcTqdbEyr5wZ+M2106CxpOh14M/Gba6dVWRs6p4K/GbaTqbIyfnBX4zbFnRNlaP7cFfjNsd/5sqd+Cvxm2PbcqfjNse+WYbcEfjNse+WYbcEfjNse25U/GbY7/zZU78FfjNsWNU2VoftwV+M20jQ2RkfeCvxm2uj
+          9rI2NE8FfjNtdGosaRqdODPxm3KGh0sTKfvBn4zbnk/bCBqdKA0GnBn4zb1J7TpYGk/eDvxm3uI7h76E9x4Q/Gbg6j6PdA1pKe0cIfjNxcRp+fcbR28JfjNycb7fabb7eFPxm5ra0/I9cAnakI7eFvxm6Lb12ogj
+          f1EtlVBIG3DH4zdSAd6Uz/PRSgqpLQHDn4zdykHeiz/KKFD/AEDSjQaA4g/Gb0Ug0WRXhrwqrxKrxKrxKrwmvDQaSK04k/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/G
+          cLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLPxnCz8Zws/GcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcLdTEcCf//EAB4RAAMAAwADAQEAAAAAAAAA
+          AAIxcAEEMxFQYCBA/9oACAECAQE/Af4hcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWF/BeflBcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXF
+          hcWF+sz9UL9Zn6oX6zP1QuLC4sLiwuLC4sLiwuLC4sLiwuLC4sLiwuLC4sLiwuLC4sL954/Xj5QXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFhcWFxYXFtbp
+          iLa3TEW1umItrdMRbW6Yi2t0xFtbpiLa3TEW1umItrdMRbW6Yi2t0xFtbpiCf//EAC8QAAECBQEIAgEEAwEAAAAAAAIBgQARYHCAMRIhIkFQUWGRMnGhAxNAYiMwUsD/2gAIAQEABj8C6KbYWG2FhthYbYWG2Fht
+          hYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2FhthYbYWG2Fht
+          hYbYWG2FhthYbYWG2FhthYbYWG2FhtW+809xrNo0KPh+Y3CkaDGgxoMbxSPh+Y3isaqkfNLUm1Z6z+o4R9xrL6jeqr/umiyj5e44h9RrL7iaLO0htWGs/qOGQxxKq/xtyqkb+KN/DaI2q2ZLKOBHWOIp/wAzhWUc
+          aOkcKzs+bVXMllEv00dYmSz6BNFlH+RJ+Y4VnZ02qqQb4mSz6JNFlEv1PcTRZ2bNqo369o7J26Rw+oloXazRtU8v09/mJqs+ly/U92ZNqlmukSTcnTu6do2hsubVJMlia+uobQxu17WWNqjmvqNoupTTWP7WVNqi
+          mvqNouqTTWP7WUNqhmvqNourTTWP7WTNqg2iia+usbQxNPVkjaoP6pp1qaeommlkTan/ANsX65sr8VsibU9u+S6de2F1TSyBtTs10hSXr001hCSx5tTuwi7udASVeFbHm1OT9UFv1SxxtTkuQ0Ei8udjjam1Xnyo
+          SXMbGm1Ny5DQiLy52NNqaUu1DJ30sYbU0gPQ2z/1Yw2ppSoZF7Qi97Fm1Ml6oiXaxZtTIg9EbPexZtTJeqIQu1izamFXtRQrYo2phfNFKnZbFG1MClFElijamETxRSebFG1MLRQfdijamCn3oqaWKNqYJU70XNLE
+          m1ow+rEm1ow+rEm1ow+rEm1ow+rEm1MF93UNqYL7opE72KNqYXzRQy72KNqYFfFFJ4sUbUwK+aKJbFG1MFRU+62KNqYksSWiRSxRtTK+d9EClizamRNqIUu1izamSSiPvfYs2ppU5UMg94klizamkNqGU+1jDaml
+          HvEloVE52MNqb2k0WhPCWNNqbUaE8rY02pzaTRaC8JY42pzZWJLQPldbHG1O/uI9Aba6JY82p6XrryCnOEFOVjzanpc+XXpr8lsgbU/+4nLXrn7i8tLIm1QbSfFeteE1skbVBJdI8Lp1jZSNkbJG1Q7JRJffVtkY
+          knuyZtUWyUSX31TZGJJ7sobVHslEl99S2RiSe7Km1SSXSO49+obtO8bI2WNqmn+nv8dOmW4Ykmllzap5puWJEkulSTWJnvXtZk2qiRJEx3j0ieg944fdmjaqp6LHEnROFJxMuJbOG1WTDhWOJOgcKTj/ACLPxEkS
+          VnTart3DGk/r+ZuR1jjWcSRJWfNqw4hSOAvcbxX+NwiscayjcNojas+IUjhVUjhVFj4L/u+CxvkkcSqsbhS0ptXHwSPj+Y1KNxrHz/EfP8R8/wARvP8AEalGk3j4JEkSVqTbCw2wsNsLDbCw2wsNsLDbCw2wsNsL
+          DbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsLDbCw2wsNsL
+          DbCw2wsNsLDbCw2/9yn/AP/EACsQAAEDAgYCAgIDAQEBAAAAAAERgfAAgCExQVFgcFBhcbGR8UCh0cEwwP/aAAgBAQABPyHwsz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM
+          9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2WTPZZM9lkz2W
+          TPZZM/N1fI5igCgfoKFHBZqj+tHnCj3jX6I/7X6I/wC1+iP+1mFHrCo/rWQU+saGKfQIpUB0p1TM/MiQApKAUpZw0xVmj4yX/KUso6YKPKY9lf8A2USLcVkRkKuqtFnHMqzMjVMFIJBuOpJn5hh2K6srA/JpIwTc
+          r/GPKY9FKwQgHusEIl7oEEKCoPUMz8tQwD3QASF4ZVmN6fzFgehAAF4ZUsB9Ppn5WhgHus2gKYF78AokW4rBkGzOlgPp1M/KSQApKAUWRB76UpgXvwiiRbilMFPWkEg3HTcz8oxUVOG6i6E+l4hSFhuy6bkJn5OH
+          FgtdlKJFufFAkFQUIpFD4Jh/ugQQoKg9MTPyU5OgZmszfnz8cdR0aBiKPrpeZ+SYbGw1NZORps8gDEQ/dKMk1ah0tM/I83J03UTEU/Xkhk6Bka2iGY6VmfkWbk6bqJiKfrygydAyNbRDMdKTPyHNydN1ExFP15YZ
+          OgZGtohmOk5n5ATEQfdZORps8wDEQ/dZOTrs6Smfj5IAUlAKRQOJg39+azcjXdQydSyPSMz8fXKgTX/zzmKYBMzoekZn48NEpMfPBAX7g6QmfjpydAzNaiGQ2Hnhk6Bka1EMxsej5n47omaN+AZJt3Q9HzPxxSzn
+          IPdEklSVJ4DhuzPv30dM/HMH7D68CXXNh8Ojpn42mubD5cExfsNp0bM/G8H7D68EXXNh8OjZn416SYfNEklSVJ4KsiVDF0ZM/GvvnBl7Y+ujJn4176OHBigcyWggcgXouZ+MqLBSM3vhGgsadFzPxnHcT88IXtA/
+          3F6LmfjKixQHN64RndiUp0XM/GAkcgWiSSpKk8JzMyQr0VM/GM/ocA4UqpxyNhF6KmfjCaXMqvx++FJpcwq/H76KmfjBtkFcKIAjQQeipn4wZKpyRPxwoyEimHoqZ+MEJ3BwogswFR0VM/GBZQJEcLALIIUdEzP1
+          H/S/XRMz9R/0v10TM/Uf9L9dEzP1H/S/XRMz8YEAYCAH98LAACAIB0TM/GDin2/OPCigcyToqZ+MEBToBHCiA7B6KmfjBxoSifnhRyhoJP10VM/GBnUhE/HCgnVgAT8dFTPxjDwUjHhS4Q9m46KmfjADZBCGiGzA
+          UPCcDUIGI99FTPxnIaDA4RgaoJxHrouZ+M4bifnhCoaf7PRcz8ZMNzReEEETr6LTPxpC/YfHBiCtSUAWQAg6LmfjSgmYxfHBlE9R89GTPxoBrQlENmAoeCqX7H56MmfjeAW788EQ1GuejZn42DUNPmiCChCEcDQ1
+          GuejZn45gFu/PAkNRrno6Z+OHGAuR2ohswFDwHBzvf46Omfjq6Ayw4Bw82fno+Z+OkAhCFBo5Tyz+Hns0mmUiCdHzPx4JsCcx0oggoQhHncKP+I26Qmfj++IYEz85tiWBM+kZn5Bvafg+aMgqZygAAgCAdIzPyA5
+          GpZijIKuc8xkI1J2FAwEH30lM/ISYCj6rNyNN3lgYCn6rNydd3Scz8iJgKPqs3I03eUBgKfqs3J13dKTPyMmAo+qzcjTd5IGAp+qzcnXd0rM/JDkalmKLiAdDZ8+QQYJq0CgYCD76WmfkpAIQhQaLgyGuzxyEulh
+          uaGRoGQ6Xmfk+Rvx51jnPFDI1LIUgJofAdMzPyjHY2Oopd3o7jxMghAx3Z9NTPyokj5wM6PaO+nhEgen4FNOnJn5WQCEIUGlQno0o9o76eASB6Yso2ZUgkGw6dmflpAIQhQaKEmS9ZVsO/8Amaej4BQQEh7DAUgk
+          Gw6fmfmGNEHfI0f/AIUAqm9Y/wAbGiBvkKJxD6DGsgCdzj1FM/M1VUTqmP5pUUfyKVEH8GjaFkLRBBQhCP8A1RAdCV7C6laB3TTCva5VOPUsz83IBCEKDSILISiYJg9qr9kP8o84QewtR/eo/vUf3rNIj0iv2Q/y
+          gEE/Y0FoHQtIJBsOqZnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7L
+          JnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmeyyZ7LJnssmf/AO5TAAAAf//aAAwDAQACAAMAAAAQ++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++
+          ++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++
+          pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++
+          ++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++
+          pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDHEMfe99cvvNPDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDLPN99999999998fkCDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDO3c999999999999999tMLDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDV99999999999999999999qPDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDGO99999999
+          99999999999999tADDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDGn9999999999999999999
+          999998tDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDCu999999999999999999999999998kDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD+99999999999999999999999999999KDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA999999999999999999999999999999sKDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDCV9999999999999999999999999999999PDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDN99999999999999999999999999999999tLDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDGU999999999999999999999999999999999KDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDV99999999999999999999999999999999999DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++
+          ++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDX99999999999999999999999999999999999ADDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++
+          pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD199999999999999999999999999999999999ODDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDC999999999999999999999999999999999999rDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDB999999999999999999999999999999999999pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDQ9999999999999999999999999999999999998LDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDW9999999999999999999999999999999999999DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDW99999
+          99999999999999999999999999999999DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDE999999999999999
+          9999999999999999999998jDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDE9999999999999999999999999
+          999999999999DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDG99999999999999999999999999999999999
+          9uDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDT899999999999999999999999999999999999qDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD399999999999999999999999999999999999gDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDU99999999999999999999999999999999999jDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD8999999999999999999999999999999999rDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDk999999999999999999999999999999999DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDC99999999999999999999999999999999oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++
+          ++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD10999999999999999999999999999995jDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++
+          pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDX99999999999999999999999999999LDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD3999999999999999999999999994JDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDDDDDDDDDDC29999999999999999999999994YDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDDDDDDDDDDD699999999999999999999998gDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDDDDDDDDDD189999999999999999999+iDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+          DDDTa0999999999999999wYDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDi1099
+          9999999943wjDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD++++++++++++++++++pDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDwfy/wD8u+cY
+          gwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          www/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvv
+          vvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvv
+          vqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          www/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvv
+          vvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvv
+          vqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww/vvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+          QQQfvvvvvvvvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvv
+          vvvvvvvvvvvqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvv
+          vqQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQfvvvvvvvvvvvvvvvvvqQQQQQQQQ
+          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
+          END
+          xcrun simctl addmedia "$SIMULATOR" "$RUNNER_TEMP/photo.jpg" && echo PHOTO ADDED
+      - name: Try
+        working-directory: ios
+        env: { WAY: '${{ matrix.way }}' }
+        run: |
+          set +e
+          node test/server.mjs > "$RUNNER_TEMP/servers" &
+          until [ -s "$RUNNER_TEMP/servers" ]; do sleep 1; done
+          export TEST_RUNNER_YAVLO_SERVERS=$(cat "$RUNNER_TEMP/servers")
+          options="-project Yavlo.xcodeproj -scheme Yavlo -destination id=$SIMULATOR -destination-timeout 300"
+          echo "BUILD begins $(date -u +%T)"
+          xcodebuild build-for-testing $options > "$RUNNER_TEMP/build" 2>&1
+          built=$?
+          echo "TEST BUILD ended with $built at $(date -u +%T)"
+          grep -E "(error|warning):" "$RUNNER_TEMP/build" | grep -v "not stripping binary" | sort -u | head -40
+          [ $built -eq 0 ] || exit 0
+
+          calm() {  # Waits until starting something in the simulator is quick, three times in a row.
+            began=$SECONDS; quick=0
+            while [ $quick -lt 3 ] && [ $((SECONDS - began)) -lt 540 ]; do
+              before=$SECONDS; xcrun simctl spawn "$SIMULATOR" launchctl version > /dev/null 2>&1; took=$((SECONDS - before))
+              if [ $took -le 2 ]; then quick=$((quick + 1)); else quick=0; fi
+              echo "SPAWN $(date -u +%T) ${took}s"
+              sleep 10
+            done
+            echo "CALM after $((SECONDS - began))s"
+          }
+          pictures() {  # Of a result, those with a name like this.
+            rm -rf shots; xcrun xcresulttool export attachments --path "$1" --output-path shots > /dev/null
+            python3 -I -c '
+          import json,sys
+          for test in json.load(open("shots/manifest.json")):
+              for a in test["attachments"]:
+                  name=a["suggestedHumanReadableName"].rsplit("_",2)[0]
+                  if a["exportedFileName"].endswith("png") and sys.argv[1] in name: print(a["exportedFileName"], test["testIdentifier"].split("/")[-1].strip("()")+"-"+name.replace(" ","-"))
+          ' "$2" | while read -r file name; do
+              sips -s format jpeg -s formatOptions 60 -Z 900 "shots/$file" --out small.jpg > /dev/null
+              echo "PICTURE $name.png $(base64 -i small.jpg | tr -d '\n')"
+            done
+          }
+
+          xcrun simctl bootstatus "$SIMULATOR" > /dev/null
+          echo "BOOTED $(date -u +%T)"
+          calm
+          case "$WAY" in large*) xcrun simctl ui "$SIMULATOR" content_size accessibility-large; echo "TEXT SIZE $(xcrun simctl ui "$SIMULATOR" content_size)";; esac
+          sudo tcpdump -i any -l -n port 53 > "$RUNNER_TEMP/names" 2> /dev/null &
+          case "$WAY" in
+          all27) only="";;
+          finger27) only="-only-testing:YavloUITests/AppTests/testFingers";;
+          copy27) only="-only-testing:YavloUITests/AppTests/testCopying";;
+          grow27) only="-only-testing:YavloUITests/AppTests/testGrowing";;
+          esac
+          echo "ROUND 1 begins $(date -u +%T)"
+          xcodebuild test-without-building $options $only -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -resultBundlePath "$RUNNER_TEMP/round1.xcresult" > "$RUNNER_TEMP/round1.log" 2>&1
+          code=$?
+          echo "ROUND 1 ended with $code at $(date -u +%T)"
+          grep "^NOTE heard" "$RUNNER_TEMP/round1.log" | cut -c1-30000
+          grep -E "^(NOTE|Test Case)|error:|✘|✔|Test run with|skipped" "$RUNNER_TEMP/round1.log" | cut -c1-700
+          echo "NAMES LOOKED UP: $(grep -oE '(A|AAAA|HTTPS|Type65)[?] [^ ]+' "$RUNNER_TEMP/names" | awk '{print $2}' | sort | uniq -c | sort -rn | head -60 | tr '\n' ' ')"
+          echo "NAMES OF THE ARTIFACT: $(grep -c 'example[.]com' "$RUNNER_TEMP/names")"
+          echo "STEPS of round 1"; grep -E "^ +t = " "$RUNNER_TEMP/round1.log" | cut -c1-210
+          pictures "$RUNNER_TEMP/round1.xcresult" ""
+          for f in shots/*.txt; do echo "TEXT $f"; head -c 30000 "$f"; done 2>/dev/null
+          if true; then
+            echo "WHAT IOS SAYS"
+            logs() { xcrun simctl spawn "$SIMULATOR" log show --last 25m --style compact --predicate "$1" 2> /dev/null | cut -c1-"$2" | tail -"$3"; }
+            logs '(process == "Yavlo" OR process BEGINSWITH "com.apple.WebKit") AND (messageType == error OR messageType == fault) AND NOT subsystem CONTAINS "Accessibility" AND NOT sender == "CoreHaptics"' 330 100
+            echo "TAPS, AS WEBKIT SEES THEM"
+            logs 'process == "Yavlo" AND subsystem == "com.apple.WebKit" AND category IN {"ViewGestures", "TextInput", "TextInteraction"}' 220 260
+            echo "WHAT MY CODE SAYS"
+            logs 'process == "Yavlo" AND eventMessage BEGINSWITH "YAVLO "' 700 900
+            echo "THE MENU"
+            logs 'process == "Yavlo" AND (eventMessage CONTAINS[c] "menu" OR eventMessage CONTAINS[c] "pasteboard") AND NOT subsystem CONTAINS "xctest" AND NOT eventMessage CONTAINS "Automation type"' 330 160
+            echo "CONNECTIONS"
+            logs 'process == "Yavlo" AND subsystem IN {"com.apple.CFNetwork", "com.apple.network"}' 260 260
+          fi
+          echo "APP STOPPED: $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | wc -l)"
+          tail -n +2 $(ls ~/Library/Logs/DiagnosticReports/Yavlo-*.ips 2>/dev/null | head -1) 2>/dev/null | head -c 9000
+          true

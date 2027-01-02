@@ -1,0 +1,39 @@
+# Temporary: the iPhone app with Xcode 27. To be deleted again.
+name: iPhone with Xcode 27 (temporary)
+
+on:
+  push:
+    paths: ['.github/workflows/types.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  archive27:
+    name: archive27
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          xcodebuild -version; sw_vers; ls -d /Applications/Xcode*.app
+          xcrun simctl list devices available | head -70
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npx vite build ios/web
+      - name: As in Xcode
+        run: |
+          set +e
+          for sandbox in NO YES; do
+            echo "ARCHIVE with sandbox $sandbox begins $(date -u +%T)"
+            xcodebuild archive -project ios/Yavlo.xcodeproj -scheme Yavlo -destination generic/platform=iOS \
+              -archivePath "$RUNNER_TEMP/$sandbox.xcarchive" CODE_SIGNING_ALLOWED=NO ENABLE_USER_SCRIPT_SANDBOXING=$sandbox > "$RUNNER_TEMP/log" 2>&1
+            echo "ARCHIVE with sandbox $sandbox ended with $? at $(date -u +%T)"
+            grep -E "(error|warning|note):|Sandbox|^\*\* " "$RUNNER_TEMP/log" | sort -u | cut -c1-500 | head -40
+            ls "$RUNNER_TEMP/$sandbox.xcarchive/Products/Applications/Yavlo.app/Web" | head
+          done
+          plutil -p "$RUNNER_TEMP/NO.xcarchive/Products/Applications/Yavlo.app/Info.plist"
